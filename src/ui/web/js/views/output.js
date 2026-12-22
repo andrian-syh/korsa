@@ -4,9 +4,6 @@ import { fileList, splitName } from '../file-list.js';
 import { bytes, harnessName, link } from '../format.js';
 import { t } from '../i18n.js';
 
-const iconName = 'bot';
-export { iconName as icon };
-
 export const load = () => get('/api/lens');
 
 function groupByHarness(writes, drift) {
@@ -23,7 +20,7 @@ function groupByHarness(writes, drift) {
 function detail(path, file) {
   if (!path) return empty(t('files.choose'), t('output.chooseText'));
   const head = (meta) => h('div', { class: 'detail-head' }, h('div', {},
-    h('a', { class: 'back-link', href: link('output') }, icon('arrow-left'), t('output.all')),
+    h('a', { class: 'back-link', href: link('output') }, icon('back'), t('output.all')),
     h('h2', { tabindex: '-1', 'data-route-focus': true }, path), meta && h('p', { class: 'muted' }, meta)));
   if (!file) return [head(), empty(t('output.gone'), t('output.goneText'))];
   const meta = t('output.meta', { agent: harnessName(file.harness), lines: t('output.lines', { count: file.lines }), size: bytes(file.bytes), tokens: file.tokens });

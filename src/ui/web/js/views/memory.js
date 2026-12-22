@@ -3,9 +3,6 @@ import { empty, h, notice, pageHead } from '../dom.js';
 import { dateTime, link } from '../format.js';
 import { errorText, t } from '../i18n.js';
 
-const iconName = 'brain';
-export { iconName as icon };
-
 const DEBOUNCE_MS = 200;
 const LIMIT = 20;
 

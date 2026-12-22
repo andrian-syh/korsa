@@ -28,14 +28,13 @@ export function icon(name) {
 export const richText = (text) =>
   text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? h('code', {}, part) : part));
 
-const TONE_ICON = { ok: 'circle-check', warn: 'triangle-alert', error: 'circle-x', info: 'info' };
-
-export const status = (tone, label) => h('span', { class: `status is-${tone}` }, icon(TONE_ICON[tone]), label);
+/** A tone is ok, warn, error, or info, and has an icon of the same name. */
+export const status = (tone, label, iconName = tone) => h('span', { class: `status is-${tone}` }, icon(iconName), label);
 
 /** `content` is text or nodes, such as the result of rich(). */
 export function notice(tone, content, ...actions) {
   return h('div', { class: `notice is-${tone}`, role: tone === 'error' ? 'alert' : null },
-    icon(TONE_ICON[tone]), h('p', {}, content), ...actions);
+    icon(tone), h('p', {}, content), ...actions);
 }
 
 export const empty = (title, text, ...actions) =>

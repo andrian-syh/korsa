@@ -16,6 +16,8 @@ test('Dashboard files run under the strict CSP and every file they reference exi
   assert.doesNotMatch(html, /<style|<script(?![^>]*\ssrc=)/i);
   for (const [, ref] of html.matchAll(/(?:href|src)="(\/[^"]+)"/g)) assert.ok(assets.has(ref), `index.html: ${ref}`);
 
+  const views = /const VIEWS = \{ ([^}]+) \}/.exec(text('/js/main.js'))![1].split(', ');
+  const used = new Set([...views, 'ok', 'warn', 'error', 'info', 'off']);
   const icons = new Set([...text('/icons.svg').matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
   for (const url of urls('.js')) {
     const js = text(url);
@@ -23,12 +25,13 @@ test('Dashboard files run under the strict CSP and every file they reference exi
     for (const [, ref] of js.matchAll(/from '(\.[^']+)'/g)) {
       assert.ok(assets.has(path.posix.join(path.posix.dirname(url), ref)), `${url}: ${ref}`);
     }
-    for (const [, name] of js.matchAll(/(?:\bicon\(|iconName = )'([^']+)'/g)) assert.ok(icons.has(name), `${url}: icon ${name}`);
+    for (const [, name] of js.matchAll(/\bicon\('([^']+)'/g)) used.add(name);
   }
   for (const url of urls('.css')) {
     for (const [, ref] of text(url).matchAll(/url\("([^"]+)"\)/g)) assert.ok(assets.has(ref), `${url}: ${ref}`);
     if (url !== '/css/tokens.css') assert.doesNotMatch(text(url), /#[0-9a-f]{3,8}\b/i, `${url} must use tokens, not raw colours`);
   }
+  assert.deepEqual([...icons].sort(), [...used].sort(), 'icons.svg must hold exactly the icons in use');
   assert.ok(!assets.has('/fonts/LICENSE-plus-jakarta-sans.txt'));
 });
 
@@ -131,5 +134,5 @@ test('Line diff rebuilds both versions exactly', async () => {
 
 test('Static assets come from a fixed map, so no request path reaches the file system', () => {
   assert.ok(fs.existsSync(path.join(WEB_DIR, 'index.html')));
-  for (const probe of ['/../server.js', '/index.html', '/LICENSE-lucide.txt', '/js/../../server.js']) assert.ok(!assets.has(probe));
+  for (const probe of ['/../server.js', '/index.html', '/js/../../server.js']) assert.ok(!assets.has(probe));
 });

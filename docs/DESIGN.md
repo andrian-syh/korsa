@@ -45,7 +45,19 @@ The user's choices are device settings (`ui.*`). The server writes them on `<htm
 - The system monospace font for paths, code, and file contents.
 - Weight and brightness mark the key phrase of a headline. Italics are not used.
 
-The font ships with the package under the SIL Open Font License, and its license file sits beside it. Icons come from Lucide (ISC).
+The font ships with the package under the SIL Open Font License, and its license file sits beside it. 
+## Logo and icons
+
+The logo is a K built from the idea of korsa: one upright stem, the vault, branches out to nodes, the agents that read it. `assets/logo.svg` is its only source. The build copies it for the dashboard and the Antigravity plugin.
+
+The icons in `src/ui/web/icons.svg` were drawn for korsa and repeat that idea. They share four rules:
+
+- A 24px grid with a 1.75px line and round ends.
+- A soft fill, 16 percent of the text color, on the part that holds content.
+- A solid dot for the source: the current fact, the file, the vault in the middle of a sync.
+- Names by meaning. Each screen has the icon with its own name, and each status has `ok`, `warn`, `error`, `info`, or `off`.
+
+Icons take the color of the text beside them and are hidden from screen readers, so the label always says the same thing.
 
 ## Text and translation
 
@@ -68,7 +80,7 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 
 ## Add a screen
 
-1. Create `src/ui/web/js/views/<name>.js`. Export `icon` (a symbol in `icons.svg`), `load(route, app)`, and `render(data, route, app)`.
+1. Create `src/ui/web/js/views/<name>.js`. Export `load(route, app)` and `render(data, route, app)`, and draw a symbol with the same name in `icons.svg`.
 2. Add it to `VIEWS` in `main.js` and its name to the locale files as `nav.<name>`. The navigation and the router read that table.
 3. Add its data to `API_ROUTES` in `src/ui/api.ts` when no route has it yet.
 

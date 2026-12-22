@@ -1,4 +1,5 @@
-// Router and app shell. A view is { icon, load(route, app), render(data, route, app) }; its name is nav.<view>.
+// Router and app shell. A view is { load(route, app), render(data, route, app) }.
+// Its label is the message nav.<view>, and its icon is the symbol <view> in icons.svg.
 
 import { ApiError, get, mutate, subscribe } from './api.js';
 import { actionButton, empty, h, icon, notice } from './dom.js';
@@ -153,9 +154,9 @@ async function show({ quiet = false } = {}) {
   }
 }
 
-document.getElementById('nav').append(...Object.entries(VIEWS).map(([name, view]) => {
+document.getElementById('nav').append(...Object.keys(VIEWS).map((name) => {
   counts[name] = h('span', { class: 'count badge is-warn', hidden: true });
-  return h('li', {}, h('a', { href: link(name), 'data-view': name }, icon(view.icon), t(`nav.${name}`), counts[name]));
+  return h('li', {}, h('a', { href: link(name), 'data-view': name }, icon(name), t(`nav.${name}`), counts[name]));
 }));
 
 document.querySelector('.skip-link').addEventListener('click', (event) => {

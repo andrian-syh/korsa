@@ -2,9 +2,6 @@ import { h, richText, status } from '../dom.js';
 import { clock, harnessName, isVaultPath, link, listOf, modeName } from '../format.js';
 import { number, rich, t } from '../i18n.js';
 
-const iconName = 'layout-dashboard';
-export { iconName as icon };
-
 const VISIBLE_ISSUES = 5;
 const NEAR_LIMIT = 0.8;
 

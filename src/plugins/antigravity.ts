@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { KORSA_VERSION } from '../core/version.js';
+import { WEB_DIR } from '../ui/static.js';
 import { buildSessionContext, secretWriteReason } from './hook-core.js';
 import {
   createBundleWriter,
@@ -22,13 +23,6 @@ export interface AntigravityHookPayload {
   workspacePaths?: string[];
   toolCall?: { name?: string; args?: Record<string, unknown> };
 }
-
-const FALLBACK_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Korsa logo">
-  <rect width="128" height="128" rx="28" fill="#111827"/>
-  <path d="M36 34v60M36 64l30-30M48 52l38 42" fill="none" stroke="#f8fafc" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="92" cy="36" r="8" fill="#38bdf8"/>
-</svg>
-`;
 
 /**
  * Evaluates Korsa's Antigravity hooks. `allow` still leaves the normal permission checks in place;
@@ -142,8 +136,7 @@ export function buildAntigravityPlugin(options: PluginOptions): PluginResult {
     ),
   );
 
-  const packageLogo = path.resolve(import.meta.dirname, '..', '..', 'assets', 'logo.svg');
-  emit('assets/logo.svg', fs.existsSync(packageLogo) ? fs.readFileSync(packageLogo) : FALLBACK_LOGO_SVG);
+  emit('assets/logo.svg', fs.readFileSync(path.join(WEB_DIR, 'favicon.svg')));
 
   return { pluginDir, written, skipped };
 }

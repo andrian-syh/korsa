@@ -4,13 +4,10 @@ import { confirmAction, h, pageHead, status } from '../dom.js';
 import { bytes, dateTime, link, listOf, modeName } from '../format.js';
 import { errorText, rich, t } from '../i18n.js';
 
-const iconName = 'cloud';
-export { iconName as icon };
-
 export const load = () => get('/api/conflicts');
 
 function places({ plan, lastSyncedAt }) {
-  const row = (name, on, label, text) => h('li', {}, h('b', {}, name), status(on ? 'ok' : 'info', label), h('p', { class: 'muted' }, text));
+  const row = (name, on, label, text) => h('li', {}, h('b', {}, name), status(on ? 'ok' : 'info', label, on ? 'ok' : 'off'), h('p', { class: 'muted' }, text));
   const provider = (id, note) => {
     const on = plan.active.includes(id);
     const folders = on && t('sync.folders', { folders: listOf(plan.folders[id].map((f) => `${f}/`)) });

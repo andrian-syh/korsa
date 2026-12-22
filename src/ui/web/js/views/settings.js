@@ -2,9 +2,6 @@ import { get, mutate } from '../api.js';
 import { h, pageHead } from '../dom.js';
 import { errorText, t } from '../i18n.js';
 
-const iconName = 'settings';
-export { iconName as icon };
-
 /** Settings the page itself shows at once, and the attribute on <html> that carries each. */
 const LOOK = { 'ui.theme': 'theme', 'ui.accent': 'accent', 'ui.textSize': 'text', 'ui.density': 'density' };
 

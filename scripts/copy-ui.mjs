@@ -11,3 +11,5 @@ if (!outDir) {
 const target = path.join(outDir, 'ui', 'web');
 fs.rmSync(target, { recursive: true, force: true });
 fs.cpSync(path.join('src', 'ui', 'web'), target, { recursive: true });
+// The logo has one source file, and the dashboard serves it as its favicon.
+fs.copyFileSync(path.join('assets', 'logo.svg'), path.join(target, 'favicon.svg'));

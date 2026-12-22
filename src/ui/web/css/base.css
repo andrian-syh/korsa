@@ -37,7 +37,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .icon { flex: none; inline-size: 18px; block-size: 18px; }
+  .icon { flex: none; inline-size: 20px; block-size: 20px; }
 
   .skip-link {
     position: absolute;

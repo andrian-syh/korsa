@@ -22,7 +22,7 @@ export function fileList({ id, label, groups, activePath }) {
     const key = `${id}:${group.name}`;
     const section = h('details', { open: !closedGroups.has(key) },
       h('summary', { onclick: () => (section.open ? closedGroups.add(key) : closedGroups.delete(key)) },
-        icon('chevron-right'), t('list.group', { name: group.name, count: group.items.length })),
+        icon('chevron'), t('list.group', { name: group.name, count: group.items.length })),
       h('ul', {}, items));
     return { section, items, key };
   });

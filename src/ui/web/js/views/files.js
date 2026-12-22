@@ -5,9 +5,6 @@ import { fileList, splitName } from '../file-list.js';
 import { clock, link } from '../format.js';
 import { errorText, t } from '../i18n.js';
 
-const iconName = 'file-text';
-export { iconName as icon };
-
 const savedAt = new Map();
 
 export async function load({ path }) {
@@ -40,7 +37,7 @@ function groupFiles(files) {
   return [...groups].map(([name, items]) => ({ name, items }));
 }
 
-const backLink = () => h('a', { class: 'back-link', href: link('files') }, icon('arrow-left'), t('files.all'));
+const backLink = () => h('a', { class: 'back-link', href: link('files') }, icon('back'), t('files.all'));
 
 function editor(doc, app) {
   const draft = getDraft(doc.path);
