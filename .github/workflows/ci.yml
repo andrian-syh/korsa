@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Nothing here writes to the repository, so every job keeps read-only permissions.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ["20", "22", "24"]
+        exclude:
+          # Keep PR minutes lean while covering every OS and every supported Node line.
+          - os: macos-latest
+            node: "20"
+          - os: macos-latest
+            node: "24"
+          - os: windows-latest
+            node: "20"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build and run test suite
+        run: npm test
+
+      - name: Verify npm tarball contents
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '22'
+        shell: bash
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          node -e '
+            const fs = require("fs");
+            const files = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))[0].files.map((f) => f.path);
+            const forbidden = files.filter((p) => /^(tests|dist-test|\.github|src)\//.test(p));
+            const required = ["dist/cli.js", "README.md", "INSTALL.md", "SECURITY.md", "CHANGELOG.md", "LICENSE", "assets/logo.svg"];
+            const missing = required.filter((p) => !files.includes(p));
+            for (const p of forbidden) console.log(`::error::tarball includes non-release file ${p}`);
+            for (const p of missing) console.log(`::error::tarball missing required file ${p}`);
+            process.exit(forbidden.length + missing.length > 0 ? 1 : 0);
+          ' "$RUNNER_TEMP/pack.json"

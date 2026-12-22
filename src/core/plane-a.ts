@@ -1,0 +1,58 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { toPosixRelPath } from './paths.js';
+import { compareAscii } from './sort.js';
+
+const PLANE_A_TIERS: readonly string[] = ['core', 'projects', 'shared', 'skills'];
+
+const TEXT_EXTENSIONS = new Set([
+  '.md', '.txt', '.json', '.jsonl', '.yaml', '.yml', '.toml', '.ts', '.js', '.mjs', '.cjs',
+  '.sh', '.py', '.css', '.html', '.xml', '.svg', '.luau',
+]);
+
+/** Files that are LF-normalized before hashing, compiling, and uploading. */
+export function isTextFile(relPath: string, content?: Buffer): boolean {
+  return TEXT_EXTENSIONS.has(path.extname(relPath).toLowerCase()) && !content?.includes(0);
+}
+
+export function isPlaneARelPath(relPath: string): boolean {
+  return relPath === 'korsa.yaml' || PLANE_A_TIERS.includes(relPath.split('/')[0]);
+}
+
+export function isDerivedCatalogRelPath(relPath: string): boolean {
+  return /^projects\/[^/]+\/catalog\.yaml$/.test(relPath);
+}
+
+/** Whether a harness tool call that names `filePath` would write inside Plane A of `vaultDir`. */
+export function isPlaneATarget(filePath: string, vaultDir: string): boolean {
+  const root = path.resolve(vaultDir);
+  const rel = path.relative(root, path.resolve(root, filePath));
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  const posix = toPosixRelPath(rel);
+  return isPlaneARelPath(process.platform === 'win32' ? posix.toLowerCase() : posix);
+}
+
+export function listPlaneAFiles(vaultDir: string): Array<{ relPath: string; bytes: number; updatedAt: string }> {
+  const out: Array<{ relPath: string; bytes: number; updatedAt: string }> = [];
+  const push = (abs: string) => {
+    const stat = fs.statSync(abs);
+    out.push({
+      relPath: toPosixRelPath(path.relative(vaultDir, abs)),
+      bytes: stat.size,
+      updatedAt: stat.mtime.toISOString(),
+    });
+  };
+  const walk = (dir: string) => {
+    if (!fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isSymbolicLink() || e.name === '.git' || e.name === '.gitkeep') continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.isFile()) push(full);
+    }
+  };
+  const configFile = path.join(vaultDir, 'korsa.yaml');
+  if (fs.existsSync(configFile)) push(configFile);
+  for (const tier of PLANE_A_TIERS) walk(path.join(vaultDir, tier));
+  return out.sort((a, b) => compareAscii(a.relPath, b.relPath));
+}

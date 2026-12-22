@@ -1,0 +1,125 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline/promises';
+import { loadMachineConfig, loadVaultConfig, saveMachineConfig } from '../core/config.js';
+import { defaultDeviceSlug, resolvePlaneBPaths, validateKebabSlug } from '../core/paths.js';
+import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
+import { connectHarnessMcp, type ConnectResult } from './connect.js';
+
+export interface SetupOptions {
+  homeDir?: string;
+  vaultDir?: string;
+  deviceId?: string;
+  author?: string;
+  connectHarnesses?: string[];
+  yes?: boolean;
+}
+
+export interface SetupResult {
+  configFile: string;
+  deviceId: string;
+  author: string;
+  defaultVaultDir?: string;
+  connected: ConnectResult[];
+}
+
+export async function runSetup(options: SetupOptions): Promise<SetupResult> {
+  const homeDir = path.resolve(options.homeDir ?? os.homedir());
+  const existing = loadMachineConfig(homeDir);
+  const defaultDevice = defaultDeviceSlug(options.deviceId, existing.deviceId);
+  const defaultAuthor =
+    options.author?.trim() ||
+    existing.author?.trim() ||
+    process.env.USER?.trim() ||
+    process.env.USERNAME?.trim() ||
+    'operator';
+  const candidateVault = options.vaultDir
+    ? path.resolve(options.vaultDir)
+    : existing.defaultVaultDir
+      ? path.resolve(existing.defaultVaultDir)
+      : fs.existsSync(path.join(process.cwd(), 'korsa.yaml'))
+        ? path.resolve(process.cwd())
+        : undefined;
+
+  let deviceId = defaultDevice;
+  let author = defaultAuthor;
+  let defaultVaultDir = candidateVault;
+
+  const interactive = !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  if (interactive) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const dIn = (await rl.question(`Device ID [${deviceId}]: `)).trim();
+      if (dIn) deviceId = dIn;
+      const aIn = (await rl.question(`Author [${author}]: `)).trim();
+      if (aIn) author = aIn;
+      const vIn = (await rl.question(`Default vault directory [${defaultVaultDir ?? 'none'}]: `)).trim();
+      if (vIn && vIn.toLowerCase() !== 'none') defaultVaultDir = path.resolve(vIn);
+    } finally {
+      rl.close();
+    }
+  }
+
+  deviceId = validateKebabSlug(defaultDeviceSlug(deviceId), 'deviceId');
+  saveMachineConfig(
+    {
+      version: 1,
+      deviceId,
+      author,
+      ...(defaultVaultDir ? { defaultVaultDir } : {}),
+    },
+    homeDir,
+  );
+
+  const connected: ConnectResult[] = [];
+  const targets = options.connectHarnesses ?? [];
+  if (targets.length > 0) {
+    if (!defaultVaultDir) {
+      throw new Error('Cannot connect MCP servers without a vault directory. Pass --vault <dir>.');
+    }
+    const vaultCfg = loadVaultConfig(defaultVaultDir);
+    for (const harness of targets) {
+      connected.push(
+        connectHarnessMcp({
+          harness,
+          vaultDir: defaultVaultDir,
+          project: vaultCfg.defaultProject,
+          homeDir,
+        }),
+      );
+    }
+  }
+
+  return {
+    configFile: resolvePlaneBPaths({ homeDir }).configFile,
+    deviceId,
+    author,
+    ...(defaultVaultDir ? { defaultVaultDir } : {}),
+    connected,
+  };
+}
+
+export async function cmdSetup(args: ParsedArgs): Promise<number> {
+  const res = await runSetup({
+    homeDir: stringFlag(args.flags, 'home'),
+    vaultDir: stringFlag(args.flags, 'vault'),
+    deviceId: stringFlag(args.flags, 'device-id'),
+    author: stringFlag(args.flags, 'actor') ?? stringFlag(args.flags, 'by'),
+    connectHarnesses: csvFlag(args.flags, 'connect'),
+    yes: boolFlag(args.flags, 'yes'),
+  });
+
+  if (boolFlag(args.flags, 'json')) {
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    console.log(`Saved machine config at ${res.configFile}`);
+    console.log(`  deviceId: ${res.deviceId}`);
+    console.log(`  author:   ${res.author}`);
+    if (res.defaultVaultDir) console.log(`  vault:    ${res.defaultVaultDir}`);
+    for (const c of res.connected) {
+      console.log(`  connected ${c.harness} MCP -> ${c.configPath} (${c.status})`);
+    }
+  }
+  return 0;
+}

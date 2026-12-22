@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Korsa logo">
+  <rect width="128" height="128" rx="28" fill="#111827"/>
+  <rect x="10" y="10" width="108" height="108" rx="20" fill="none" stroke="#38bdf8" stroke-width="3" opacity="0.35"/>
+  <path d="M36 34v60M36 64l30-30M48 52l38 42" fill="none" stroke="#f8fafc" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="92" cy="36" r="8" fill="#38bdf8"/>
+  <circle cx="92" cy="64" r="6" fill="#34d399"/>
+</svg>

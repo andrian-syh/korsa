@@ -1,0 +1,55 @@
+{
+  "name": "korsa",
+  "version": "1.0.0",
+  "description": "Plain-text AI agent context and memory compiler for AAIF harnesses with optional Google Drive sync.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/andrian-syh/korsa.git"
+  },
+  "homepage": "https://github.com/andrian-syh/korsa#readme",
+  "bugs": {
+    "url": "https://github.com/andrian-syh/korsa/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "agents-md",
+    "mcp",
+    "claude-code",
+    "antigravity",
+    "codex",
+    "cursor",
+    "copilot",
+    "context-orchestrator",
+    "memory"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "korsa": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "assets/logo.svg",
+    "README.md",
+    "INSTALL.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && tsc -p tsconfig.test.json && cd dist-test && node --test"
+  },
+  "dependencies": {
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.2"
+  }
+}

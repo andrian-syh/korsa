@@ -1,0 +1,828 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
+import { atomicWriteFileSync } from './fs-atomic.js';
+import { assertNoSymlinkEscape, toPosixRelPath, validateKebabSlug, validatePortableSegment } from './paths.js';
+import { assertNoSecrets, redactPrivate } from './secrets.js';
+import { compareAscii } from './sort.js';
+
+export const SIMILAR_ENTRY_THRESHOLD = 0.6;
+export const DECISION_FILE_RE = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+
+const TOPIC_LINE_RE =
+  /^- \[id:([a-f0-9]{6})\]\[ts:([^\]]+)\]\[by:([^\]]+)\](?:\[supersedes:([a-f0-9]{6}(?:,[a-f0-9]{6})*)\])?\s+(.+)$/;
+
+export interface TopicEntry {
+  id: string;
+  timestamp: string;
+  by: string;
+  supersedes: string[];
+  text: string;
+  rawLine: string;
+}
+
+export interface MemoryTopicDoc {
+  slug: string;
+  title: string;
+  status: string;
+  updated: string;
+  tags: string[];
+  aliases: string[];
+  summary: string;
+  entries: TopicEntry[];
+  idCollisions: string[];
+  relPath: string;
+  sourcePath: string;
+  scope: 'project' | 'shared';
+}
+
+export interface MemoryDecisionDoc {
+  id: string;
+  title: string;
+  status: string;
+  date: string;
+  tags: string[];
+  aliases: string[];
+  summary: string;
+  supersedes: string[];
+  body: string;
+  relPath: string;
+  sourcePath: string;
+  scope: 'project' | 'shared';
+}
+
+export interface MemoryWorkingDoc {
+  device: string;
+  harness: string;
+  branch: string;
+  updatedAt: string;
+  status: string;
+  summary: string;
+  body: string;
+  relPath: string;
+  sourcePath: string;
+}
+
+export interface MemoryRecallEntry {
+  id: string;
+  timestamp: string;
+  device: string;
+  harness: string;
+  branch?: string;
+  kind: 'fact' | 'gotcha' | 'decision' | 'todo';
+  topics: string[];
+  text: string;
+  relPath: string;
+}
+
+export interface LoadedProjectMemory {
+  vaultDir: string;
+  project: string;
+  topics: MemoryTopicDoc[];
+  decisions: MemoryDecisionDoc[];
+  working: MemoryWorkingDoc[];
+  recall: MemoryRecallEntry[];
+  sourceHash: string;
+}
+
+export function computeEntryId(text: string): string {
+  const normalized = text.trim().replace(/\s+/g, ' ');
+  return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex').slice(0, 6);
+}
+
+export function supersededIds(entries: ReadonlyArray<{ supersedes: readonly string[] }>): Set<string> {
+  const out = new Set<string>();
+  for (const e of entries) {
+    for (const s of e.supersedes) out.add(s);
+  }
+  return out;
+}
+
+const wordSet = (text: string): Set<string> =>
+  new Set(text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]{2,}/gu) ?? []);
+
+export function findSimilarEntry(
+  entries: readonly TopicEntry[],
+  text: string,
+  ignoreIds: ReadonlySet<string> = new Set(),
+): { id: string; score: number } | undefined {
+  const words = wordSet(text);
+  if (words.size === 0) return undefined;
+  const replaced = supersededIds(entries);
+  let best: { id: string; score: number } | undefined;
+  for (const entry of entries) {
+    if (replaced.has(entry.id) || ignoreIds.has(entry.id)) continue;
+    const other = wordSet(entry.text);
+    let shared = 0;
+    for (const w of words) if (other.has(w)) shared += 1;
+    const union = words.size + other.size - shared;
+    const score = union > 0 ? shared / union : 0;
+    if (score >= SIMILAR_ENTRY_THRESHOLD && (!best || score > best.score)) {
+      best = { id: entry.id, score };
+    }
+  }
+  return best;
+}
+
+function countUnparsedTopicLines(body: string): number {
+  let count = 0;
+  for (const rawLine of body.split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (!TOPIC_LINE_RE.test(trimmed)) count += 1;
+  }
+  return count;
+}
+
+function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: string[] } {
+  const byId = new Map<string, TopicEntry>();
+  const collisions = new Set<string>();
+  for (const rawLine of body.split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const m = TOPIC_LINE_RE.exec(trimmed);
+    if (!m) continue;
+    const [, id, timestamp, by, supRaw, text] = m;
+    const cleanText = text.trim();
+    const prev = byId.get(id);
+    if (prev) {
+      if (prev.text !== cleanText) collisions.add(id);
+    } else {
+      byId.set(id, {
+        id,
+        timestamp,
+        by,
+        supersedes: supRaw ? supRaw.split(',').filter(Boolean) : [],
+        text: cleanText,
+        rawLine: trimmed,
+      });
+    }
+  }
+  const entries = [...byId.values()].sort(
+    (a, b) => compareAscii(a.timestamp, b.timestamp) || compareAscii(a.id, b.id),
+  );
+  return { entries, idCollisions: [...collisions].sort(compareAscii) };
+}
+
+function renderTopicLine(entry: Omit<TopicEntry, 'rawLine'>): string {
+  const supTag = entry.supersedes.length > 0 ? `[supersedes:${entry.supersedes.join(',')}]` : '';
+  return `- [id:${entry.id}][ts:${entry.timestamp}][by:${entry.by}]${supTag} ${entry.text}`;
+}
+
+/** Every id that `id` replaces directly or through entries it replaced, nearest first. */
+function transitiveSupersedes(id: string, entries: readonly TopicEntry[]): string[] {
+  const direct = new Map(entries.map((e) => [e.id, e.supersedes]));
+  const out = new Set<string>(direct.get(id));
+  for (const next of out) {
+    for (const s of direct.get(next) ?? []) if (s !== id) out.add(s);
+  }
+  return [...out];
+}
+
+function toStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((v) => String(v).trim()).filter(Boolean) : [];
+}
+
+function listMarkdownFiles(dirAbs: string, vaultDir: string): string[] {
+  if (!fs.existsSync(dirAbs)) return [];
+  const entries = fs.readdirSync(dirAbs, { withFileTypes: true });
+  const files: string[] = [];
+  for (const e of entries) {
+    if (e.isSymbolicLink()) throw new Error(`Symlink rejected in vault: "${path.join(dirAbs, e.name)}"`);
+    if (e.name === '.gitkeep') continue;
+    validatePortableSegment(e.name, dirAbs);
+    if (e.isFile() && e.name.endsWith('.md')) {
+      const full = path.join(dirAbs, e.name);
+      assertNoSymlinkEscape(vaultDir, full, e.name);
+      files.push(full);
+    }
+  }
+  return files.sort((a, b) => compareAscii(path.basename(a), path.basename(b)));
+}
+
+function extractWorkingSummary(body: string): string {
+  const lines = body.split('\n').map((l) => l.trim());
+  let inObjective = false;
+  for (const line of lines) {
+    if (!line) continue;
+    if (/^##\s+(?:Current Objective|Active Goal)\b/i.test(line)) {
+      inObjective = true;
+      continue;
+    }
+    if (line.startsWith('#')) {
+      if (inObjective) break;
+      continue;
+    }
+    if (inObjective) return line.replace(/^[-*]\s+/, '').slice(0, 160);
+  }
+  const fallback = lines.find((l) => l && !l.startsWith('#'));
+  return (fallback ?? 'No active summary').replace(/^[-*]\s+/, '').slice(0, 160);
+}
+
+export function loadProjectMemory(vaultDir: string, project: string): LoadedProjectMemory {
+  const resolvedVault = path.resolve(vaultDir);
+  validateKebabSlug(project, 'project');
+  const hashInputs: Array<{ relPath: string; content: string }> = [];
+
+  const topics: MemoryTopicDoc[] = [];
+  const loadTopics = (dirAbs: string, scope: 'project' | 'shared') => {
+    for (const fileAbs of listMarkdownFiles(dirAbs, resolvedVault)) {
+      const slug = validateKebabSlug(path.basename(fileAbs, '.md'), 'topic slug');
+      const relPath = toPosixRelPath(path.relative(resolvedVault, fileAbs));
+      const raw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+      assertNoSecrets(raw, relPath);
+      const { data, body } = parseFrontmatter(raw, { strict: true, label: relPath });
+      const { entries, idCollisions } = parseTopicBody(body);
+      hashInputs.push({ relPath, content: raw });
+      topics.push({
+        slug,
+        title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : slug,
+        status: typeof data.status === 'string' ? data.status.trim() : 'active',
+        updated: typeof data.updated === 'string' ? data.updated.trim() : (entries.at(-1)?.timestamp.slice(0, 10) ?? ''),
+        tags: toStringList(data.tags),
+        aliases: toStringList(data.aliases),
+        summary: typeof data.summary === 'string' ? data.summary.replace(/\s+/g, ' ').trim() : '',
+        entries,
+        idCollisions,
+        relPath,
+        sourcePath: fileAbs,
+        scope,
+      });
+    }
+  };
+  loadTopics(path.join(resolvedVault, 'projects', project, 'topics'), 'project');
+  loadTopics(path.join(resolvedVault, 'shared', 'topics'), 'shared');
+  topics.sort((a, b) => compareAscii(a.slug, b.slug) || compareAscii(a.scope, b.scope));
+
+  const decisions: MemoryDecisionDoc[] = [];
+  const loadDecisions = (dirAbs: string, scope: 'project' | 'shared') => {
+    for (const fileAbs of listMarkdownFiles(dirAbs, resolvedVault)) {
+      const stem = path.basename(fileAbs, '.md');
+      if (!DECISION_FILE_RE.test(stem)) {
+        throw new Error(`Invalid decision filename "${stem}.md": expected NNNN-<kebab-slug>.md`);
+      }
+      const relPath = toPosixRelPath(path.relative(resolvedVault, fileAbs));
+      const raw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+      assertNoSecrets(raw, relPath);
+      const { data, body } = parseFrontmatter(raw, { strict: true, label: relPath });
+      hashInputs.push({ relPath, content: raw });
+      decisions.push({
+        id: typeof data.id === 'string' && data.id.trim() ? data.id.trim() : stem,
+        title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : stem,
+        status: typeof data.status === 'string' ? data.status.trim() : 'accepted',
+        date: typeof data.date === 'string' ? data.date.trim() : '',
+        tags: toStringList(data.tags),
+        aliases: toStringList(data.aliases),
+        summary: typeof data.summary === 'string' ? data.summary.replace(/\s+/g, ' ').trim() : '',
+        supersedes: toStringList(data.supersedes),
+        body: body.trim(),
+        relPath,
+        sourcePath: fileAbs,
+        scope,
+      });
+    }
+  };
+  loadDecisions(path.join(resolvedVault, 'projects', project, 'decisions'), 'project');
+  loadDecisions(path.join(resolvedVault, 'shared', 'decisions'), 'shared');
+  decisions.sort((a, b) => compareAscii(a.id, b.id));
+
+  const working: MemoryWorkingDoc[] = [];
+  const workingDir = path.join(resolvedVault, 'projects', project, 'working');
+  for (const fileAbs of listMarkdownFiles(workingDir, resolvedVault)) {
+    const device = validateKebabSlug(path.basename(fileAbs, '.md'), 'working device');
+    const relPath = toPosixRelPath(path.relative(resolvedVault, fileAbs));
+    const raw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+    assertNoSecrets(raw, relPath);
+    const { data, body } = parseFrontmatter(raw, { strict: true, label: relPath });
+    hashInputs.push({ relPath, content: raw });
+    working.push({
+      device,
+      harness: typeof data.harness === 'string' ? data.harness.trim() : 'cli',
+      branch: typeof data.branch === 'string' ? data.branch.trim() : 'main',
+      updatedAt: typeof data.updated_at === 'string' ? data.updated_at.trim() : '',
+      status: typeof data.status === 'string' ? data.status.trim() : 'active',
+      summary: extractWorkingSummary(body),
+      body: body.trim(),
+      relPath,
+      sourcePath: fileAbs,
+    });
+  }
+  working.sort((a, b) => {
+    const aAct = a.status !== 'completed';
+    const bAct = b.status !== 'completed';
+    if (aAct !== bAct) return aAct ? -1 : 1;
+    return compareAscii(b.updatedAt, a.updatedAt) || compareAscii(a.device, b.device);
+  });
+
+  const recall: MemoryRecallEntry[] = [];
+  const recallDir = path.join(resolvedVault, 'projects', project, 'recall');
+  if (fs.existsSync(recallDir)) {
+    const dirEntries = fs.readdirSync(recallDir, { withFileTypes: true });
+    const files: string[] = [];
+    for (const e of dirEntries) {
+      if (e.isSymbolicLink()) {
+        throw new Error(`Symlink rejected in vault: "${path.join(recallDir, e.name)}" (zero-symlink policy)`);
+      }
+      if (e.isFile() && e.name.endsWith('.jsonl')) files.push(e.name);
+    }
+    files.sort(compareAscii);
+    for (const file of files) {
+      validatePortableSegment(file, recallDir);
+      const fileAbs = path.join(recallDir, file);
+      assertNoSymlinkEscape(resolvedVault, fileAbs, file);
+      const relPath = toPosixRelPath(path.relative(resolvedVault, fileAbs));
+      const raw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+      assertNoSecrets(raw, relPath);
+      hashInputs.push({ relPath, content: raw });
+      for (const line of raw.split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed) as Partial<MemoryRecallEntry>;
+          if (typeof parsed.text !== 'string' || !parsed.text.trim()) continue;
+          recall.push({
+            id: typeof parsed.id === 'string' ? parsed.id : computeEntryId(parsed.text),
+            timestamp: typeof parsed.timestamp === 'string' ? parsed.timestamp : '',
+            device: typeof parsed.device === 'string' ? parsed.device : 'unknown',
+            harness: typeof parsed.harness === 'string' ? parsed.harness : 'cli',
+            branch: typeof parsed.branch === 'string' ? parsed.branch : undefined,
+            kind: (parsed.kind === 'gotcha' || parsed.kind === 'decision' || parsed.kind === 'todo'
+              ? parsed.kind
+              : 'fact'),
+            topics: toStringList(parsed.topics),
+            text: parsed.text.trim(),
+            relPath,
+          });
+        } catch {
+          // Skip malformed trailing JSONL line gracefully without crashing recall.
+        }
+      }
+    }
+  }
+  recall.sort((a, b) => compareAscii(b.timestamp, a.timestamp) || compareAscii(a.id, b.id));
+
+  hashInputs.sort((a, b) => compareAscii(a.relPath, b.relPath));
+  const hasher = crypto.createHash('sha256');
+  for (const item of hashInputs) {
+    hasher.update(`${item.relPath}\0${item.content}\0`, 'utf8');
+  }
+
+  return {
+    vaultDir: resolvedVault,
+    project,
+    topics,
+    decisions,
+    working,
+    recall,
+    sourceHash: hasher.digest('hex'),
+  };
+}
+
+/**
+ * ACE anti-collapse itemized append to projects/<project>/topics/<slug>.md (or shared/topics/<slug>.md).
+ * Never rewrites existing lines; supports [supersedes:id] corrections and warns on similar entries.
+ */
+export function addTopicEntry(options: {
+  vaultDir: string;
+  project: string;
+  topic: string;
+  text: string;
+  actor: string;
+  scope?: 'project' | 'shared';
+  title?: string;
+  summary?: string;
+  tags?: string[];
+  aliases?: string[];
+  supersedes?: string[];
+  timestamp?: string;
+}): {
+  action: 'appended' | 'unchanged';
+  id: string;
+  relPath: string;
+  similarTo?: { id: string; score: number };
+} {
+  const slug = validateKebabSlug(options.topic, 'topic');
+  const scope = options.scope ?? 'project';
+  const cleanText = redactPrivate(normalizeLf(options.text)).replace(/\s+/g, ' ').trim();
+  if (!cleanText) throw new Error('Topic entry text cannot be empty');
+  assertNoSecrets(cleanText, `topic ${slug}`);
+
+  const supersedes = (options.supersedes ?? []).map((s) => s.trim()).filter(Boolean);
+  for (const s of supersedes) {
+    if (!/^[a-f0-9]{6}$/.test(s)) throw new Error(`Invalid supersedes id "${s}": expected 6 lowercase hex chars`);
+  }
+
+  const timestamp = options.timestamp ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const id = computeEntryId(cleanText);
+  const safeActor = options.actor.replace(/[\[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() || 'user';
+  const vaultRoot = path.resolve(options.vaultDir);
+  const baseDir = scope === 'shared'
+    ? path.join(vaultRoot, 'shared', 'topics')
+    : path.join(vaultRoot, 'projects', validateKebabSlug(options.project, 'project'), 'topics');
+  const fileAbs = path.join(baseDir, `${slug}.md`);
+  const relPath = toPosixRelPath(path.relative(vaultRoot, fileAbs));
+
+  const line = renderTopicLine({ id, timestamp, by: safeActor, supersedes, text: cleanText });
+
+  if (!fs.existsSync(fileAbs)) {
+    const cleanScalar = (v: string) => redactPrivate(normalizeLf(v)).replace(/\s+/g, ' ').trim();
+    const fm: Record<string, unknown> = {
+      id: slug,
+      type: 'topic',
+      title: options.title?.trim() ? cleanScalar(options.title) : slug,
+      status: 'active',
+      updated: timestamp.slice(0, 10),
+      tags: (options.tags ?? []).map(cleanScalar).filter(Boolean),
+      aliases: (options.aliases ?? []).map(cleanScalar).filter(Boolean),
+      summary: (options.summary?.trim() ? cleanScalar(options.summary) : `Reference facts for ${slug}.`).slice(0, 160),
+    };
+    const rendered = formatMarkdownWithFrontmatter(fm, line);
+    assertNoSecrets(rendered, relPath);
+    assertNoSymlinkEscape(vaultRoot, fileAbs, relPath);
+    fs.mkdirSync(baseDir, { recursive: true });
+    try {
+      fs.writeFileSync(fileAbs, rendered, { flag: 'wx' });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      return addTopicEntry(options);
+    }
+    return { action: 'appended', id, relPath };
+  }
+
+  assertNoSymlinkEscape(vaultRoot, fileAbs, relPath);
+  const existingRaw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+  const { body } = parseFrontmatter(existingRaw, { strict: true, label: relPath });
+  const { entries } = parseTopicBody(body);
+
+  const sameId = entries.find((e) => e.id === id);
+  if (sameId && sameId.text !== cleanText) {
+    throw new Error(`Topic "${slug}" already uses [id:${id}] for a different fact; reword the new text`);
+  }
+  if (supersededIds(entries).has(id)) {
+    throw new Error(`Topic "${slug}" already superseded this exact text as [id:${id}]; reword it to record it again`);
+  }
+  if (sameId) {
+    if (supersedes.length > 0) {
+      throw new Error(`Topic "${slug}" already contains this exact text as [id:${id}]; reword to supersede`);
+    }
+    return { action: 'unchanged', id, relPath };
+  }
+
+  const similarTo = findSimilarEntry(entries, cleanText, new Set(supersedes));
+  const sep = existingRaw.endsWith('\n') ? '' : '\n';
+  // O_APPEND keeps entries that other harness processes add at the same time.
+  fs.appendFileSync(fileAbs, `${sep}${line}\n`);
+  return {
+    action: 'appended',
+    id,
+    relPath,
+    ...(similarTo ? { similarTo } : {}),
+  };
+}
+
+/** Write immutable numbered MADR decision record (0001-<slug>.md). Never overwrites existing ADRs. */
+export function createDecision(options: {
+  vaultDir: string;
+  project: string;
+  slug: string;
+  title: string;
+  summary: string;
+  context: string;
+  decision: string;
+  optionsConsidered?: string[];
+  consequences?: string[];
+  supersedes?: string[];
+  tags?: string[];
+  scope?: 'project' | 'shared';
+  date?: string;
+}): { id: string; relPath: string } {
+  const cleanSlug = validateKebabSlug(options.slug, 'decision slug');
+  const scope = options.scope ?? 'project';
+  const dirAbs = scope === 'shared'
+    ? path.join(path.resolve(options.vaultDir), 'shared', 'decisions')
+    : path.join(path.resolve(options.vaultDir), 'projects', validateKebabSlug(options.project, 'project'), 'decisions');
+  fs.mkdirSync(dirAbs, { recursive: true });
+
+  let maxNum = 0;
+  for (const name of fs.readdirSync(dirAbs)) {
+    const m = /^(\d{4})-/.exec(name);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+  const id = `${String(maxNum + 1).padStart(4, '0')}-${cleanSlug}`;
+  const fileAbs = path.join(dirAbs, `${id}.md`);
+  if (fs.existsSync(fileAbs)) {
+    throw new Error(`Decision "${id}" already exists; accepted ADRs are immutable`);
+  }
+
+  const date = options.date ?? new Date().toISOString().slice(0, 10);
+  const clean = (s: string) => redactPrivate(normalizeLf(s)).trim();
+  const bodyLines = [
+    `# ${clean(options.title)}`,
+    '',
+    '## Context',
+    clean(options.context),
+    '',
+    '## Decision',
+    clean(options.decision),
+  ];
+  if (options.optionsConsidered && options.optionsConsidered.length > 0) {
+    bodyLines.push('', '## Considered Options', ...options.optionsConsidered.map((o) => `- ${clean(o)}`));
+  }
+  if (options.consequences && options.consequences.length > 0) {
+    bodyLines.push('', '## Consequences', ...options.consequences.map((c) => `- ${clean(c)}`));
+  }
+
+  const fm: Record<string, unknown> = {
+    id,
+    type: 'decision',
+    title: clean(options.title),
+    status: 'accepted',
+    date,
+    tags: options.tags ?? [],
+    aliases: [],
+    summary: clean(options.summary).slice(0, 160),
+    ...(options.supersedes && options.supersedes.length > 0 ? { supersedes: options.supersedes } : {}),
+  };
+  const rendered = formatMarkdownWithFrontmatter(fm, bodyLines.join('\n'));
+  const relPath = toPosixRelPath(path.relative(path.resolve(options.vaultDir), fileAbs));
+  assertNoSecrets(rendered, relPath);
+  atomicWriteFileSync(fileAbs, rendered);
+  return { id, relPath };
+}
+
+/** Single-writer working handoff under projects/<project>/working/<device>.md (zero Drive write conflicts). */
+export function writeWorkingHandoff(options: {
+  vaultDir: string;
+  project: string;
+  device: string;
+  harness: string;
+  branch?: string;
+  status?: 'active' | 'paused' | 'completed';
+  objective: string;
+  nextSteps?: string[];
+  activeFiles?: string[];
+  blockers?: string[];
+  updatedAt?: string;
+}): { relPath: string } {
+  const project = validateKebabSlug(options.project, 'project');
+  const device = validateKebabSlug(options.device, 'device');
+  const harness = validateKebabSlug(options.harness, 'harness');
+  const updatedAt = options.updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const clean = (s: string) => redactPrivate(normalizeLf(s)).trim();
+
+  const bodyLines = [
+    '## Current Objective',
+    clean(options.objective) || 'No active objective recorded.',
+    '',
+    '## Next Steps',
+    ...(options.nextSteps?.length ? options.nextSteps.map((s) => `- ${clean(s)}`) : ['- None recorded.']),
+    '',
+    '## Active Files',
+    ...(options.activeFiles?.length ? options.activeFiles.map((s) => `- ${toPosixRelPath(clean(s))}`) : ['- None recorded.']),
+    '',
+    '## Blockers',
+    ...(options.blockers?.length ? options.blockers.map((s) => `- ${clean(s)}`) : ['- None.']),
+  ];
+
+  const fm: Record<string, unknown> = {
+    device,
+    harness,
+    branch: (options.branch ?? 'main').trim() || 'main',
+    status: options.status ?? 'active',
+    updated_at: updatedAt,
+  };
+  const fileAbs = path.join(path.resolve(options.vaultDir), 'projects', project, 'working', `${device}.md`);
+  const relPath = toPosixRelPath(path.relative(path.resolve(options.vaultDir), fileAbs));
+  const rendered = formatMarkdownWithFrontmatter(fm, bodyLines.join('\n'));
+  assertNoSecrets(rendered, relPath);
+  atomicWriteFileSync(fileAbs, rendered);
+  return { relPath };
+}
+
+/** Append one immutable episodic entry into projects/<project>/recall/YYYY-MM-DD-<device>.jsonl. */
+export function appendRecallLog(options: {
+  vaultDir: string;
+  project: string;
+  device: string;
+  harness: string;
+  branch?: string;
+  kind?: 'fact' | 'gotcha' | 'decision' | 'todo';
+  topics?: string[];
+  text: string;
+  timestamp?: string;
+}): { id: string; relPath: string } {
+  const project = validateKebabSlug(options.project, 'project');
+  const device = validateKebabSlug(options.device, 'device');
+  const harness = validateKebabSlug(options.harness, 'harness');
+  const timestamp = options.timestamp ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const day = timestamp.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    throw new Error(`Invalid recall timestamp "${timestamp}": expected ISO YYYY-MM-DD prefix`);
+  }
+  const text = redactPrivate(normalizeLf(options.text)).replace(/\s+/g, ' ').trim();
+  if (!text) throw new Error('Recall log text cannot be empty');
+  assertNoSecrets(text, 'recall log');
+
+  const id = computeEntryId(`${timestamp}|${device}|${text}`);
+  const record = {
+    id,
+    timestamp,
+    device,
+    harness,
+    ...(options.branch ? { branch: options.branch } : {}),
+    kind: options.kind ?? 'fact',
+    topics: (options.topics ?? []).map((t) => validateKebabSlug(t, 'topic')),
+    text,
+  };
+  const line = `${JSON.stringify(record)}\n`;
+  assertNoSecrets(line, 'recall jsonl');
+
+  const fileAbs = path.join(path.resolve(options.vaultDir), 'projects', project, 'recall', `${day}-${device}.jsonl`);
+  const relPath = toPosixRelPath(path.relative(path.resolve(options.vaultDir), fileAbs));
+  assertNoSymlinkEscape(options.vaultDir, fileAbs, relPath);
+  fs.mkdirSync(path.dirname(fileAbs), { recursive: true });
+  const existing = fs.existsSync(fileAbs) ? fs.readFileSync(fileAbs, 'utf8') : '';
+  const sep = existing && !existing.endsWith('\n') ? '\n' : '';
+  fs.appendFileSync(fileAbs, `${sep}${line}`);
+  return { id, relPath };
+}
+
+/** Render deterministic Tier-1 JIT pointer index (`projects/<project>/catalog.yaml`). */
+export function renderProjectCatalog(memory: LoadedProjectMemory): string {
+  const catalog = {
+    version: 1,
+    project: memory.project,
+    source_hash: memory.sourceHash,
+    topics: memory.topics
+      .filter((t) => t.status === 'active')
+      .map((t) => {
+        const replaced = supersededIds(t.entries);
+        const live = t.entries.filter((e) => !replaced.has(e.id)).length;
+        return {
+          id: t.slug,
+          path: t.relPath,
+          entries: live,
+          tags: t.tags,
+          summary: t.summary.slice(0, 160),
+        };
+      }),
+    decisions: memory.decisions
+      .filter((d) => d.status === 'accepted' || d.status === 'active')
+      .map((d) => ({
+        id: d.id,
+        path: d.relPath,
+        date: d.date,
+        summary: d.summary.slice(0, 160),
+      })),
+    working: memory.working
+      .filter((w) => w.status !== 'completed')
+      .map((w) => ({
+        device: w.device,
+        branch: w.branch,
+        status: w.status,
+        updated_at: w.updatedAt,
+        summary: w.summary.slice(0, 160),
+      })),
+  };
+  return `${YAML.stringify(catalog, { lineWidth: 0 }).trimEnd()}\n`;
+}
+
+/** Refresh projects/<project>/catalog.yaml atomically from current Plane A memory. */
+export function refreshProjectCatalog(vaultDir: string, project: string): string {
+  const memory = loadProjectMemory(vaultDir, project);
+  const fileAbs = path.join(path.resolve(vaultDir), 'projects', validateKebabSlug(project, 'project'), 'catalog.yaml');
+  atomicWriteFileSync(fileAbs, renderProjectCatalog(memory));
+  return toPosixRelPath(path.relative(path.resolve(vaultDir), fileAbs));
+}
+
+/**
+ * Compacts an append-only topic file (the only controlled exception to append-only):
+ * removes superseded lines, keeps prose lines, and moves the ids a removed line superseded onto
+ * the surviving line so cross-device union-merge never resurrects deleted lines.
+ */
+export function compactTopic(options: {
+  vaultDir: string;
+  project: string;
+  topic: string;
+  scope?: 'project' | 'shared';
+}): { relPath: string; removed: number; kept: number } {
+  const slug = validateKebabSlug(options.topic, 'topic');
+  const scope = options.scope ?? 'project';
+  const baseDir = scope === 'shared'
+    ? path.join(path.resolve(options.vaultDir), 'shared', 'topics')
+    : path.join(path.resolve(options.vaultDir), 'projects', validateKebabSlug(options.project, 'project'), 'topics');
+  const fileAbs = path.join(baseDir, `${slug}.md`);
+  if (!fs.existsSync(fileAbs)) {
+    throw new Error(`Topic "${slug}" not found at "${fileAbs}"`);
+  }
+  const relPath = toPosixRelPath(path.relative(path.resolve(options.vaultDir), fileAbs));
+  const raw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+  assertNoSecrets(raw, relPath);
+  const { data, body } = parseFrontmatter(raw, { strict: true, label: relPath });
+  const { entries, idCollisions } = parseTopicBody(body);
+  if (idCollisions.length > 0) {
+    throw new Error(`Topic "${slug}" has different facts sharing id ${idCollisions.join(', ')}; reword one before compacting`);
+  }
+  const replaced = supersededIds(entries);
+  const surviving = entries.filter((e) => !replaced.has(e.id));
+  const removed = entries.length - surviving.length;
+  if (removed > 0) {
+    const nextFm: Record<string, unknown> = {
+      ...data,
+      updated: surviving.at(-1)?.timestamp.slice(0, 10) || String(data.updated ?? ''),
+    };
+    const pending = new Map(
+      surviving.map((e) => [e.id, renderTopicLine({ ...e, supersedes: transitiveSupersedes(e.id, entries) })]),
+    );
+    const nextLines = body.split('\n').flatMap((line) => {
+      const id = TOPIC_LINE_RE.exec(line.trim())?.[1];
+      if (!id) return [line];
+      const rendered = pending.get(id);
+      pending.delete(id);
+      return rendered ? [rendered] : [];
+    });
+    atomicWriteFileSync(fileAbs, formatMarkdownWithFrontmatter(nextFm, nextLines.join('\n')));
+  }
+  return { relPath, removed, kept: surviving.length };
+}
+
+/** Lossless append-only CRDT-like union-merge for topic Markdown files across devices (Drive/Git sync). */
+export function mergeTopicMarkdown(
+  localRaw: string,
+  remoteRaw: string,
+  label = 'topic',
+): { ok: true; content: string; addedFromRemote: number } | { ok: false; reason: string } {
+  try {
+    const localLf = normalizeLf(localRaw);
+    const remoteLf = normalizeLf(remoteRaw);
+    assertNoSecrets(localLf, `${label} (local)`);
+    assertNoSecrets(remoteLf, `${label} (remote)`);
+    const localParsed = parseFrontmatter(localLf, { strict: true, label: `${label} (local)` });
+    const remoteParsed = parseFrontmatter(remoteLf, { strict: true, label: `${label} (remote)` });
+
+    if (countUnparsedTopicLines(localParsed.body) > 0 || countUnparsedTopicLines(remoteParsed.body) > 0) {
+      return { ok: false, reason: 'Topic contains non-itemized prose lines; manual conflict resolution required' };
+    }
+
+    const nextFm: Record<string, unknown> = { ...localParsed.data };
+    for (const field of ['title', 'summary', 'status'] as const) {
+      const lv = typeof localParsed.data[field] === 'string' ? (localParsed.data[field] as string).trim() : '';
+      const rv = typeof remoteParsed.data[field] === 'string' ? (remoteParsed.data[field] as string).trim() : '';
+      if (lv && rv && lv !== rv) {
+        return { ok: false, reason: `Conflicting frontmatter field "${field}"` };
+      }
+      if (!lv && rv) nextFm[field] = rv;
+    }
+
+    const { entries: localEntries, idCollisions: localCollisions } = parseTopicBody(localParsed.body);
+    const { entries: remoteEntries, idCollisions: remoteCollisions } = parseTopicBody(remoteParsed.body);
+    const collisions = [...localCollisions, ...remoteCollisions];
+    if (collisions.length > 0) {
+      return { ok: false, reason: `Different facts share id ${collisions.join(', ')}; manual conflict resolution required` };
+    }
+
+    const localSup = supersededIds(localEntries);
+    const remoteSup = supersededIds(remoteEntries);
+    const localIds = new Set(localEntries.map((e) => e.id));
+    const remoteIds = new Set(remoteEntries.map((e) => e.id));
+
+    const merged = new Map<string, TopicEntry>();
+    const keyOf = (e: TopicEntry) => `${e.id}\0${e.text.replace(/\s+/g, ' ')}`;
+
+    for (const e of localEntries) {
+      if (remoteSup.has(e.id) && !remoteIds.has(e.id)) continue;
+      merged.set(keyOf(e), e);
+    }
+
+    let addedFromRemote = 0;
+    for (const e of remoteEntries) {
+      if (localSup.has(e.id) && !localIds.has(e.id)) continue;
+      const k = keyOf(e);
+      const local = merged.get(k);
+      if (local) {
+        merged.set(k, { ...local, supersedes: [...new Set([...local.supersedes, ...e.supersedes])] });
+        continue;
+      }
+      merged.set(k, e);
+      addedFromRemote += 1;
+    }
+
+    const mergedEntries = [...merged.values()].sort((a, b) => compareAscii(a.timestamp, b.timestamp) || compareAscii(a.id, b.id));
+    const mergedTags = [...new Set([...toStringList(localParsed.data.tags), ...toStringList(remoteParsed.data.tags)])].sort(compareAscii);
+    const mergedAliases = [...new Set([...toStringList(localParsed.data.aliases), ...toStringList(remoteParsed.data.aliases)])].sort(compareAscii);
+    const latestDate = mergedEntries.at(-1)?.timestamp.slice(0, 10) || String(localParsed.data.updated ?? '');
+    nextFm.updated = latestDate;
+    nextFm.tags = mergedTags;
+    nextFm.aliases = mergedAliases;
+
+    return {
+      ok: true,
+      content: formatMarkdownWithFrontmatter(nextFm, mergedEntries.map(renderTopicLine).join('\n')),
+      addedFromRemote,
+    };
+  } catch (err) {
+    return { ok: false, reason: (err as Error).message };
+  }
+}

@@ -1,0 +1,348 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { syncClaudeNativeMemoryPointer } from '../adapters/claude-code-plugin.js';
+import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
+import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
+import { resolvePlaneAPaths, resolvePlaneBPaths } from '../core/paths.js';
+import type { CompileScope, Diagnostic, HarnessId, SyncBackendMode } from '../core/types.js';
+import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
+import { initVault } from './init.js';
+import { runCompilePipeline } from './pipeline.js';
+
+function resolvePaths(flags: Record<string, string | boolean>) {
+  const homeDir = path.resolve(stringFlag(flags, 'home') ?? os.homedir());
+  const machine = loadMachineConfig(homeDir);
+  const vaultDir = path.resolve(stringFlag(flags, 'vault') ?? machine.defaultVaultDir ?? process.cwd());
+  const workspaceDir = path.resolve(stringFlag(flags, 'workspace') ?? vaultDir);
+  const scopeRaw = boolFlag(flags, 'global') ? 'global' : (stringFlag(flags, 'scope') ?? 'project');
+  if (scopeRaw !== 'project' && scopeRaw !== 'global') {
+    throw new Error(`Invalid --scope "${scopeRaw}": expected project | global`);
+  }
+  const targets = [...csvFlag(flags, 'target'), ...csvFlag(flags, 'targets')] as HarnessId[];
+  return {
+    homeDir,
+    vaultDir,
+    workspaceDir,
+    project: stringFlag(flags, 'project'),
+    scope: scopeRaw as CompileScope,
+    targets: targets.length > 0 ? targets : undefined,
+    strict: boolFlag(flags, 'strict'),
+    force: boolFlag(flags, 'force'),
+    outDir: stringFlag(flags, 'out'),
+    dryRun: boolFlag(flags, 'dry-run'),
+    asJson: boolFlag(flags, 'json'),
+    pruneOrphans: !boolFlag(flags, 'no-prune'),
+  };
+}
+
+function printDiagnostics(diagnostics: readonly Diagnostic[]): void {
+  for (const d of diagnostics) {
+    const tag = d.severity.toUpperCase();
+    const loc = d.path ? ` (${d.path})` : '';
+    const line = `[${tag}] ${d.code}${loc}: ${d.message}`;
+    if (d.severity === 'error') console.error(line);
+    else if (d.severity === 'warn') console.warn(line);
+    else console.log(line);
+  }
+}
+
+export function cmdInit(args: ParsedArgs): number {
+  const vaultDir = path.resolve(args.positional[0] ?? stringFlag(args.flags, 'vault') ?? process.cwd());
+  const rawSync = stringFlag(args.flags, 'sync') ?? 'gdrive';
+  if (rawSync !== 'local' && rawSync !== 'gdrive' && rawSync !== 'git' && rawSync !== 'hybrid') {
+    throw new Error(`Invalid --sync "${rawSync}": expected local | gdrive | git | hybrid`);
+  }
+  const targets = [...csvFlag(args.flags, 'target'), ...csvFlag(args.flags, 'targets')] as HarnessId[];
+  const res = initVault({
+    vaultDir,
+    vaultName: stringFlag(args.flags, 'name'),
+    project: stringFlag(args.flags, 'project'),
+    sync: rawSync as SyncBackendMode,
+    targets: targets.length > 0 ? targets : undefined,
+    force: boolFlag(args.flags, 'force'),
+  });
+
+  if (boolFlag(args.flags, 'json')) {
+    console.log(JSON.stringify(res, null, 2));
+  } else {
+    console.log(`Initialized Korsa vault "${res.vaultId}" at ${res.vaultDir} (project: ${res.project})`);
+    console.log(`Created ${res.created.length} file(s), skipped ${res.skipped.length}.`);
+  }
+  return 0;
+}
+
+export async function cmdSync(args: ParsedArgs): Promise<number> {
+  const opts = resolvePaths(args.flags);
+  const compiled = await runCompilePipeline({
+    vaultDir: opts.vaultDir,
+    workspaceDir: opts.workspaceDir,
+    project: opts.project,
+    scope: opts.scope,
+    targets: opts.targets,
+    strict: opts.strict,
+    homeDir: opts.homeDir,
+    refreshCatalog: !opts.dryRun,
+  });
+
+  if (!compiled.ok) {
+    if (opts.asJson) {
+      console.log(JSON.stringify({ ok: false, diagnostics: compiled.allDiagnostics, budget: compiled.budget }, null, 2));
+    } else {
+      printDiagnostics(compiled.allDiagnostics);
+    }
+    return 1;
+  }
+
+  if (opts.dryRun) {
+    if (opts.asJson) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            dryRun: true,
+            planned: compiled.writes.map((w) => ({ path: w.path, harness: w.harness, kind: w.kind })),
+            diagnostics: compiled.allDiagnostics,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      printDiagnostics(compiled.allDiagnostics);
+      console.log(`Dry run: ${compiled.writes.length} planned output(s) for project "${compiled.ir.project}".`);
+    }
+    return 0;
+  }
+
+  const writeRes = await applyPlannedWrites(opts.workspaceDir, compiled.writes, {
+    scope: opts.scope,
+    homeDir: opts.homeDir,
+    outDir: opts.outDir,
+    pruneOrphans: opts.pruneOrphans,
+    force: opts.force,
+    activeHarnesses: compiled.activeHarnesses,
+  });
+
+  const claudeNativeMemory = boolFlag(args.flags, 'claude-native-memory')
+    ? syncClaudeNativeMemoryPointer({
+        workspaceDir: opts.workspaceDir,
+        vaultDir: opts.vaultDir,
+        project: compiled.ir.project,
+        homeDir: opts.homeDir,
+      })
+    : undefined;
+
+  if (opts.asJson) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          project: compiled.ir.project,
+          scope: opts.scope,
+          ...writeRes,
+          ...(claudeNativeMemory ? { claudeNativeMemory } : {}),
+          diagnostics: compiled.allDiagnostics,
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    printDiagnostics(compiled.allDiagnostics);
+    if (claudeNativeMemory) {
+      console.log(
+        `Claude native memory pointer: ${claudeNativeMemory.status}${claudeNativeMemory.path ? ` (${claudeNativeMemory.path})` : ''}${claudeNativeMemory.reason ? ` — ${claudeNativeMemory.reason}` : ''}`,
+      );
+    }
+    for (const backup of writeRes.backups) console.log(`Comments and layout were rewritten; original saved at ${backup}`);
+    console.log(
+      `Synced "${compiled.ir.project}" (${opts.scope}): ${writeRes.written.length} written, ${writeRes.skipped.length} unchanged, ${writeRes.pruned.length} pruned.`,
+    );
+  }
+  return 0;
+}
+
+export async function cmdBuild(args: ParsedArgs): Promise<number> {
+  const opts = resolvePaths(args.flags);
+  if (opts.scope === 'global') {
+    throw new Error('korsa build writes to an output folder and has no global scope; preview with "korsa sync --global --dry-run"');
+  }
+  const outDir = opts.outDir ?? '.korsa-build';
+  const compiled = await runCompilePipeline({
+    vaultDir: opts.vaultDir,
+    workspaceDir: opts.workspaceDir,
+    project: opts.project,
+    scope: opts.scope,
+    targets: opts.targets,
+    strict: opts.strict,
+    homeDir: opts.homeDir,
+    refreshCatalog: false,
+  });
+
+  if (!compiled.ok) {
+    if (opts.asJson) {
+      console.log(JSON.stringify({ ok: false, diagnostics: compiled.allDiagnostics }, null, 2));
+    } else {
+      printDiagnostics(compiled.allDiagnostics);
+    }
+    return 1;
+  }
+
+  const writeRes = await applyPlannedWrites(opts.workspaceDir, compiled.writes, {
+    scope: opts.scope,
+    homeDir: opts.homeDir,
+    outDir,
+    pruneOrphans: opts.pruneOrphans,
+    force: opts.force,
+  });
+
+  if (opts.asJson) {
+    console.log(JSON.stringify({ ok: true, outDir, ...writeRes, diagnostics: compiled.allDiagnostics }, null, 2));
+  } else {
+    printDiagnostics(compiled.allDiagnostics);
+    console.log(`Built "${compiled.ir.project}" into ${outDir}: ${writeRes.written.length} written, ${writeRes.skipped.length} unchanged.`);
+  }
+  return 0;
+}
+
+export async function cmdCheck(args: ParsedArgs): Promise<number> {
+  const opts = resolvePaths(args.flags);
+  const compiled = await runCompilePipeline({
+    vaultDir: opts.vaultDir,
+    workspaceDir: opts.workspaceDir,
+    project: opts.project,
+    scope: opts.scope,
+    targets: opts.targets,
+    strict: opts.strict,
+    homeDir: opts.homeDir,
+    refreshCatalog: false,
+  });
+
+  const drift = checkDrift(opts.workspaceDir, compiled.writes, {
+    scope: opts.scope,
+    homeDir: opts.homeDir,
+    outDir: opts.outDir,
+    activeHarnesses: compiled.activeHarnesses,
+  });
+
+  const ok = compiled.ok && drift.ok;
+  if (opts.asJson) {
+    console.log(JSON.stringify({ ok, drift, budget: compiled.budget, diagnostics: compiled.allDiagnostics }, null, 2));
+  } else {
+    printDiagnostics(compiled.allDiagnostics);
+    if (!drift.ok) {
+      if (drift.missing.length > 0) console.error(`DRIFT missing: ${drift.missing.join(', ')}`);
+      if (drift.modified.length > 0) console.error(`DRIFT modified/orphan: ${drift.modified.join(', ')}`);
+    } else if (ok) {
+      console.log(`Check OK for "${compiled.ir.project}" (${compiled.writes.length} files in sync).`);
+    }
+  }
+  return ok ? 0 : 1;
+}
+
+export async function cmdBudget(args: ParsedArgs): Promise<number> {
+  const opts = resolvePaths(args.flags);
+  const compiled = await runCompilePipeline({
+    vaultDir: opts.vaultDir,
+    workspaceDir: opts.workspaceDir,
+    project: opts.project,
+    scope: opts.scope,
+    targets: opts.targets,
+    strict: opts.strict,
+    homeDir: opts.homeDir,
+    refreshCatalog: false,
+  });
+
+  if (opts.asJson) {
+    console.log(JSON.stringify(compiled.budget, null, 2));
+  } else {
+    const m = compiled.budget.metrics;
+    const l = compiled.budget.limits;
+    console.log(`Budget report for "${compiled.ir.project}" (${opts.scope}): ${compiled.budget.ok ? 'PASS' : 'FAIL'}`);
+    console.log(`  AGENTS.md:        ${m.rootAgentsLines}/${l.agentsMdMaxLines} lines, ${m.rootAgentsBytes}/${l.agentsMdMaxBytes} B`);
+    console.log(`  Codex chain:      ${m.codexTotalChainBytes}/${l.codexMaxChainBytes} B (safe ${l.codexSafeChainBytes} B)`);
+    console.log(`  Skill catalog:    ${m.canonicalSkillCatalogChars}/${l.codexMaxSkillChars} chars`);
+    console.log(`  Antigravity tok:  ${m.antigravityAggregateTokens}/${l.antigravityEffectiveTokens} tok`);
+    console.log(`  Claude agent tok: ${m.claudeAgentTokens}/${l.claudeEffectiveAgentTokens} tok`);
+    if (compiled.budget.demoted.length > 0) {
+      console.log(`  Demoted rules:    ${compiled.budget.demoted.join(', ')}`);
+    }
+    printDiagnostics(compiled.budget.diagnostics);
+  }
+  return compiled.budget.ok ? 0 : 1;
+}
+
+export async function cmdDoctor(args: ParsedArgs): Promise<number> {
+  const opts = resolvePaths(args.flags);
+  const planeA = resolvePlaneAPaths(opts.vaultDir);
+  const planeB = resolvePlaneBPaths({ homeDir: opts.homeDir });
+  const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
+
+  const hasConfig = fs.existsSync(planeA.vaultConfigFile);
+  checks.push({
+    name: 'vault-config',
+    ok: hasConfig,
+    detail: hasConfig ? planeA.vaultConfigFile : `Missing korsa.yaml at ${planeA.vaultConfigFile} (run "korsa init")`,
+  });
+
+  if (hasConfig) {
+    const cfg = loadVaultConfig(opts.vaultDir);
+    checks.push({
+      name: 'storage-mode',
+      ok: true,
+      detail: `sync=${cfg.storage.sync}, targets=[${cfg.targets.join(', ')}], gitRequired=false`,
+    });
+
+    const compiled = await runCompilePipeline({
+      vaultDir: opts.vaultDir,
+      workspaceDir: opts.workspaceDir,
+      project: opts.project,
+      scope: opts.scope,
+      targets: opts.targets,
+      strict: opts.strict,
+      homeDir: opts.homeDir,
+      refreshCatalog: false,
+    });
+    const drift = checkDrift(opts.workspaceDir, compiled.writes, {
+      scope: opts.scope,
+      homeDir: opts.homeDir,
+      activeHarnesses: compiled.activeHarnesses,
+    });
+    checks.push({
+      name: 'compile-and-budget',
+      ok: compiled.ok,
+      detail: `${compiled.writes.length} planned writes, ${compiled.allDiagnostics.filter((d) => d.severity === 'error').length} error(s), ${compiled.allDiagnostics.filter((d) => d.severity === 'warn').length} warning(s)`,
+    });
+    checks.push({
+      name: 'workspace-drift',
+      ok: drift.ok,
+      detail: drift.ok ? 'All generated projections match lock' : `${drift.missing.length} missing, ${drift.modified.length} modified`,
+    });
+    checks.push({
+      name: 'plane-b-paths',
+      ok: true,
+      detail: `config=${planeB.configDir} | cache=${planeB.cacheDir} | state=${planeB.stateDir}`,
+    });
+
+    const ok = checks.every((c) => c.ok);
+    if (opts.asJson) {
+      console.log(JSON.stringify({ ok, checks, diagnostics: compiled.allDiagnostics }, null, 2));
+    } else {
+      for (const c of checks) {
+        console.log(`[${c.ok ? 'OK' : 'FAIL'}] ${c.name}: ${c.detail}`);
+      }
+      printDiagnostics(compiled.allDiagnostics);
+    }
+    return ok ? 0 : 1;
+  }
+
+  if (opts.asJson) {
+    console.log(JSON.stringify({ ok: false, checks }, null, 2));
+  } else {
+    for (const c of checks) {
+      console.log(`[${c.ok ? 'OK' : 'FAIL'}] ${c.name}: ${c.detail}`);
+    }
+  }
+  return 1;
+}

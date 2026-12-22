@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-test/
+.korsa/
+*.local.md
+*.local.json
+.DS_Store
+Thumbs.db

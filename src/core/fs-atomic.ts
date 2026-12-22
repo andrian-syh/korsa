@@ -1,0 +1,304 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { normalizeLf } from './frontmatter.js';
+import { assertNoSymlinkEscape, resolveInside, resolvePlaneBPaths, toPosixRelPath } from './paths.js';
+import { compareAscii } from './sort.js';
+import { losesTomlLayout } from './toml.js';
+import type { CompileScope, DriftReport, KorsaLockFile, LockEntry, PlannedWrite, WriteResult } from './types.js';
+
+const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+let tempCounter = 0;
+
+export function sha256(data: string | Buffer): string {
+  const buf = typeof data === 'string' ? Buffer.from(normalizeLf(data), 'utf8') : data;
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+export function toWriteBuffer(content: string | Buffer): Buffer {
+  return typeof content === 'string' ? Buffer.from(normalizeLf(content), 'utf8') : content;
+}
+
+function diskMatches(absPath: string, expectedSha: string): boolean {
+  const bytes = fs.readFileSync(absPath);
+  return sha256(bytes) === expectedSha || sha256(bytes.toString('utf8')) === expectedSha;
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Atomic same-directory temp + rename write with Windows EPERM/EBUSY exponential backoff,
+ * SHA-256 skip-unchanged optimization, and strict zero-symlink refusal.
+ * Replacing a file keeps its POSIX mode unless `mode` is given, so private configs stay private.
+ */
+export function atomicWriteFileSync(absPath: string, content: string | Buffer, mode?: number): 'written' | 'skipped' {
+  const buf = toWriteBuffer(content);
+  const nextHash = sha256(buf);
+
+  let existingStat: fs.Stats | null = null;
+  try {
+    existingStat = fs.lstatSync(absPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  if (existingStat) {
+    if (existingStat.isSymbolicLink()) {
+      throw new Error(`Refusing to overwrite symlink at "${absPath}" (zero-symlink policy)`);
+    }
+    if (existingStat.isDirectory()) {
+      throw new Error(`Refusing to overwrite directory at "${absPath}"`);
+    }
+    if (sha256(fs.readFileSync(absPath)) === nextHash) {
+      return 'skipped';
+    }
+  }
+
+  const dir = path.dirname(absPath);
+  fs.mkdirSync(dir, { recursive: true });
+
+  const tmpPath = path.join(dir, `.${path.basename(absPath)}.${process.pid}.${++tempCounter}.tmp`);
+  fs.writeFileSync(tmpPath, buf, { mode: mode ?? (existingStat ? existingStat.mode & 0o777 : 0o666) });
+
+  let delayMs = 20;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.renameSync(tmpPath, absPath);
+      return 'written';
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      if (!RETRY_CODES.has(code) || attempt === 4) {
+        if (fs.existsSync(tmpPath)) {
+          try {
+            fs.unlinkSync(tmpPath);
+          } catch {
+            // Best-effort temp cleanup.
+          }
+        }
+        throw err;
+      }
+      sleepSync(delayMs);
+      delayMs *= 2;
+    }
+  }
+  return 'written';
+}
+
+/** Writes `content`, then restores the previous bytes and rethrows when `validate` rejects. */
+export async function writeWithRollback(
+  absPath: string,
+  content: string,
+  validate: () => Promise<unknown>,
+): Promise<'written' | 'skipped'> {
+  const previous = fs.existsSync(absPath) ? fs.readFileSync(absPath) : null;
+  const status = atomicWriteFileSync(absPath, content);
+  try {
+    await validate();
+    return status;
+  } catch (err) {
+    if (previous) atomicWriteFileSync(absPath, previous);
+    else fs.unlinkSync(absPath);
+    throw err;
+  }
+}
+
+export function getLockFilePath(workspaceDir: string, scope: CompileScope, homeDir = os.homedir()): string {
+  if (scope === 'project') {
+    return path.join(path.resolve(workspaceDir), 'korsa.lock.json');
+  }
+  const planeB = resolvePlaneBPaths({ homeDir });
+  return path.join(planeB.stateDir, 'global.lock.json');
+}
+
+export function readLockFile(lockPath: string): KorsaLockFile {
+  if (!fs.existsSync(lockPath)) {
+    return { version: 1, entries: {} };
+  }
+  let parsed: Partial<KorsaLockFile>;
+  try {
+    parsed = JSON.parse(normalizeLf(fs.readFileSync(lockPath, 'utf8'))) as Partial<KorsaLockFile>;
+  } catch (err) {
+    throw new Error(`Cannot parse "${lockPath}" (${(err as Error).message}). Fix it or restore a valid copy.`);
+  }
+  return {
+    version: 1,
+    entries: parsed.entries && typeof parsed.entries === 'object' ? parsed.entries : {},
+  };
+}
+
+export function lockKeyForWrite(write: PlannedWrite): string {
+  if (write.scope === 'project') {
+    return toPosixRelPath(write.path);
+  }
+  return path.resolve(write.path).split(path.sep).join('/');
+}
+
+export function absTargetPath(workspaceDir: string, write: PlannedWrite): string {
+  if (write.scope === 'project') {
+    const abs = resolveInside(workspaceDir, write.path, 'Planned write');
+    assertNoSymlinkEscape(workspaceDir, abs, 'Planned write');
+    return abs;
+  }
+  return path.resolve(write.path);
+}
+
+function absPathForLockKey(workspaceDir: string, key: string, scope: CompileScope): string {
+  if (scope === 'project') {
+    const abs = resolveInside(workspaceDir, key, 'Lock entry');
+    assertNoSymlinkEscape(workspaceDir, abs, 'Lock entry');
+    return abs;
+  }
+  return path.resolve(key);
+}
+
+function isMergedWrite(write: PlannedWrite): boolean {
+  return write.mergeStrategy !== undefined && write.mergeStrategy !== 'overwrite';
+}
+
+export async function applyPlannedWrites(
+  workspaceDir: string,
+  writes: readonly PlannedWrite[],
+  options?: {
+    scope?: CompileScope;
+    homeDir?: string;
+    outDir?: string;
+    pruneOrphans?: boolean;
+    force?: boolean;
+    activeHarnesses?: readonly string[];
+  },
+): Promise<WriteResult> {
+  const scope: CompileScope = options?.scope ?? 'project';
+  const pruneOrphans = options?.pruneOrphans ?? true;
+  const force = options?.force ?? false;
+  const activeSet = options?.activeHarnesses ? new Set(options.activeHarnesses) : null;
+  const targetRoot = options?.outDir
+    ? resolveInside(workspaceDir, options.outDir, 'Output directory')
+    : path.resolve(workspaceDir);
+  const lockPath = getLockFilePath(targetRoot, scope, options?.homeDir);
+
+  const prevLock = readLockFile(lockPath);
+  const nextEntries: Record<string, LockEntry> = {};
+  const written: string[] = [];
+  const skipped: string[] = [];
+  const pruned: string[] = [];
+  const backups: string[] = [];
+
+  const scopedWrites = writes.filter((w) => w.scope === scope);
+  const targets = scopedWrites.map((w) => ({
+    write: w,
+    key: lockKeyForWrite(w),
+    abs: absTargetPath(targetRoot, w),
+  }));
+  const plannedKeys = new Set(targets.map((t) => t.key));
+
+  // Verify every overwrite and prune before writing so a refusal leaves disk untouched.
+  const unmanaged = force
+    ? []
+    : targets.filter(
+        ({ write, key, abs }) =>
+          !isMergedWrite(write) &&
+          !prevLock.entries[key] &&
+          fs.existsSync(abs) &&
+          !diskMatches(abs, sha256(toWriteBuffer(write.content))),
+      );
+  if (unmanaged.length > 0) {
+    throw new Error(
+      `Refusing to overwrite file(s) Korsa did not generate: ${unmanaged.map((t) => t.key).join(', ')}. ` +
+        'Move their content into the vault, then re-run with --force to replace them.',
+    );
+  }
+
+  const toPrune: Array<{ key: string; abs: string }> = [];
+  for (const [oldKey, oldEntry] of Object.entries(prevLock.entries)) {
+    if (plannedKeys.has(oldKey)) continue;
+    if (activeSet && !activeSet.has(oldEntry.harness)) {
+      nextEntries[oldKey] = oldEntry;
+      continue;
+    }
+    if (!pruneOrphans || oldEntry.merged) continue;
+    const absOld = absPathForLockKey(targetRoot, oldKey, scope);
+    if (!fs.existsSync(absOld)) continue;
+    if (!force && !diskMatches(absOld, oldEntry.sha256)) {
+      throw new Error(`Refusing to prune hand-modified orphan "${oldKey}" without --force`);
+    }
+    toPrune.push({ key: oldKey, abs: absOld });
+  }
+
+  for (const { write, key, abs } of targets) {
+    const buf = toWriteBuffer(write.content);
+    if (write.mergeStrategy === 'toml-merge' && fs.existsSync(abs) && !diskMatches(abs, sha256(buf))) {
+      const existing = fs.readFileSync(abs);
+      // Skipping files Korsa rendered keeps an earlier backup that still has the user's comments.
+      if (losesTomlLayout(existing.toString('utf8'))) {
+        atomicWriteFileSync(`${abs}.bak`, existing, fs.statSync(abs).mode & 0o777);
+        backups.push(`${key}.bak`);
+      }
+    }
+    const status = atomicWriteFileSync(abs, buf);
+    if (status === 'written') written.push(key);
+    else skipped.push(key);
+    nextEntries[key] = isMergedWrite(write)
+      ? { sha256: sha256(buf), harness: write.harness, merged: true, managed: write.managed ?? [] }
+      : { sha256: sha256(buf), harness: write.harness };
+  }
+
+  for (const { key, abs } of toPrune) {
+    fs.unlinkSync(abs);
+    pruned.push(key);
+  }
+
+  const sortedEntries: Record<string, LockEntry> = {};
+  for (const key of Object.keys(nextEntries).sort(compareAscii)) {
+    sortedEntries[key] = nextEntries[key];
+  }
+  atomicWriteFileSync(lockPath, `${JSON.stringify({ version: 1, entries: sortedEntries }, null, 2)}\n`);
+
+  return { written, skipped, pruned, backups, lockPath };
+}
+
+export function checkDrift(
+  workspaceDir: string,
+  writes: readonly PlannedWrite[],
+  options?: { scope?: CompileScope; homeDir?: string; outDir?: string; activeHarnesses?: readonly string[] },
+): DriftReport {
+  const scope: CompileScope = options?.scope ?? 'project';
+  const activeSet = options?.activeHarnesses ? new Set(options.activeHarnesses) : null;
+  const targetRoot = options?.outDir
+    ? resolveInside(workspaceDir, options.outDir, 'Output directory')
+    : path.resolve(workspaceDir);
+  const lockPath = getLockFilePath(targetRoot, scope, options?.homeDir);
+  const lock = readLockFile(lockPath);
+  const modified: string[] = [];
+  const missing: string[] = [];
+  const plannedKeys = new Set<string>();
+
+  for (const w of writes.filter((item) => item.scope === scope)) {
+    const key = lockKeyForWrite(w);
+    plannedKeys.add(key);
+    const abs = absTargetPath(targetRoot, w);
+    if (!fs.existsSync(abs)) {
+      missing.push(key);
+      continue;
+    }
+    if (!diskMatches(abs, sha256(toWriteBuffer(w.content)))) {
+      modified.push(key);
+    }
+  }
+
+  for (const [oldKey, oldEntry] of Object.entries(lock.entries)) {
+    if (!plannedKeys.has(oldKey) && !oldEntry.merged && (!activeSet || activeSet.has(oldEntry.harness))) {
+      const absOld = absPathForLockKey(targetRoot, oldKey, scope);
+      if (fs.existsSync(absOld)) {
+        modified.push(oldKey);
+      }
+    }
+  }
+
+  return {
+    ok: modified.length === 0 && missing.length === 0,
+    modified: modified.sort(compareAscii),
+    missing: missing.sort(compareAscii),
+  };
+}

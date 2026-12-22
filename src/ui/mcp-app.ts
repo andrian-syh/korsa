@@ -1,0 +1,334 @@
+// Self-contained SEP-1865 MCP App (`ui://korsa/inspector.html`) for Antigravity aux_pane & global sidebar.
+// Zero external CDN dependencies, zero persistent browser storage (persists eagerly via app-only tools).
+
+import { KORSA_VERSION } from '../core/version.js';
+
+export const MCP_APP_URI = 'ui://korsa/inspector.html';
+export const MCP_APP_MIME = 'text/html;profile=mcp-app';
+
+export function renderMcpAppHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Korsa Inspector</title>
+<style>
+  :root {
+    --bg: var(--color-background-primary, #0f131a);
+    --panel: var(--color-background-secondary, #171d27);
+    --border: var(--color-border-primary, #2a3342);
+    --text: var(--color-text-primary, #e6edf5);
+    --muted: var(--color-text-secondary, #8d9bb0);
+    --accent: var(--color-ring-primary, #38bdf8);
+    --ok: var(--color-text-success, #34d399);
+    --warn: var(--color-text-warning, #fbbf24);
+    --err: var(--color-text-danger, #f87171);
+    --font: var(--font-sans, system-ui, -apple-system, Segoe UI, sans-serif);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
+  .tab.active, .btn.primary { border-color: var(--accent); font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .metric { font-family: var(--mono); font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .muted { color: var(--muted); font-size: 11.5px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .input { flex: 1; min-width: 140px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12.5px; }
+  textarea { width: 100%; min-height: 220px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-family: var(--mono); font-size: 12px; }
+  pre { margin: 6px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow: auto; }
+  .pill { display: inline-block; padding: 1px 6px; border-radius: 99px; font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--border); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Korsa Inspector</h1>
+      <div class="muted" id="meta">Connecting to host...</div>
+    </div>
+    <div class="row">
+      <button class="btn" id="btn-refresh">Refresh</button>
+      <button class="btn primary" id="btn-sync">Sync</button>
+    </div>
+  </header>
+  <nav class="tabs" id="tabs" aria-label="Inspector views">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="recall">Recall</button>
+    <button class="tab" data-tab="files">Plane A</button>
+    <button class="tab" data-tab="conflicts">Conflicts</button>
+  </nav>
+  <main id="view"></main>
+  <div class="muted" id="status" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  let reqId = 1;
+  const pending = new Map();
+  let hostCaps = {};
+  let activeTab = 'overview';
+  let overview = null;
+  let activeDoc = null;
+
+  const viewEl = document.getElementById('view');
+  const metaEl = document.getElementById('meta');
+  const statusEl = document.getElementById('status');
+
+  function applyHostContext(ctx) {
+    if (!ctx) return;
+    if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === 'object') {
+      for (const [k, v] of Object.entries(vars)) {
+        if (typeof v === 'string') document.documentElement.style.setProperty(k, v);
+      }
+    }
+  }
+
+  function rpc(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = reqId++;
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ jsonrpc: '2.0', id, method, params: params || {} }, '*');
+    });
+  }
+
+  function notify(method, params) {
+    window.parent.postMessage({ jsonrpc: '2.0', method, params: params || {} }, '*');
+  }
+
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || msg.jsonrpc !== '2.0') return;
+    if (msg.id !== undefined && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message || 'RPC error'));
+      else resolve(msg.result);
+      return;
+    }
+    if (msg.method === 'ui/notifications/host-context-changed') {
+      applyHostContext(msg.params);
+    } else if (msg.method === 'ui/notifications/tool-result' && msg.params && msg.params.structuredContent) {
+      overview = msg.params.structuredContent;
+      render();
+    }
+  });
+
+  async function callTool(name, args) {
+    const res = await rpc('tools/call', { name, arguments: args || {} });
+    if (res && res.isError) throw new Error((res.content && res.content[0] && res.content[0].text) || 'Tool failed');
+    return (res && res.structuredContent) ? res.structuredContent : res;
+  }
+
+  function el(tag, cls, text, children) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    for (const c of (children || [])) n.appendChild(c);
+    return n;
+  }
+
+  async function refreshOverview() {
+    statusEl.textContent = 'Loading vault status...';
+    overview = await callTool('korsa_app_overview', {});
+    metaEl.textContent = overview.project + ' · ' + overview.syncMode + ' · ' + overview.vaultId;
+    statusEl.textContent = '';
+    render();
+  }
+
+  async function pinToChat(label, text) {
+    if (!hostCaps.updateModelContext) {
+      statusEl.textContent = 'Pin to Chat is available in conversation side pane.';
+      return;
+    }
+    await rpc('ui/update-model-context', {
+      content: [{ type: 'text', text, _meta: { 'com.google.antigravity/ui': { label } } }],
+    });
+    statusEl.textContent = 'Pinned "' + label + '" to next chat message.';
+  }
+
+  async function openInAuxPane(fileUri) {
+    try {
+      const r = await rpc('com.google.antigravity/toggle-aux-pane', { tabType: 'fileView', uri: fileUri });
+      if (r && r.isError) statusEl.textContent = 'Side-pane file preview unavailable on this view.';
+    } catch {
+      statusEl.textContent = 'Side-pane file preview unsupported on this host.';
+    }
+  }
+
+  function renderOverview() {
+    if (!overview) { viewEl.textContent = 'No overview data yet.'; return; }
+    const m = overview.metrics || {};
+    const grid = el('div', 'grid', null, [
+      el('div', 'card', null, [el('div', 'muted', 'AGENTS.md'), el('div', 'metric', (m.rootAgentsLines || 0) + 'L / ' + (m.rootAgentsBytes || 0) + 'B')]),
+      el('div', 'card', null, [el('div', 'muted', 'Antigravity'), el('div', 'metric', (m.antigravityAggregateTokens || 0) + ' tok')]),
+      el('div', 'card', null, [el('div', 'muted', 'Drift'), el('div', 'metric ' + (overview.driftOk ? 'ok' : 'warn'), overview.driftOk ? 'IN SYNC' : 'DRIFT')]),
+      el('div', 'card', null, [el('div', 'muted', 'Conflicts'), el('div', 'metric ' + ((overview.conflictsCount || 0) > 0 ? 'warn' : 'ok'), String(overview.conflictsCount || 0))]),
+    ]);
+    const diags = el('div', 'card', null, [
+      el('div', 'muted', 'Diagnostics (' + (overview.diagnostics || []).length + ')'),
+      ...((overview.diagnostics || []).length === 0
+        ? [el('div', 'ok', 'All budget and lint checks passed.')]
+        : overview.diagnostics.map((d) => el('div', '', '[' + d.severity + '] ' + d.code + ': ' + d.message))),
+    ]);
+    viewEl.replaceChildren(grid, diags);
+  }
+
+  function renderRecall() {
+    const input = el('input', 'input');
+    input.placeholder = 'Search project memory (BM25)...';
+    const go = el('button', 'btn primary', 'Recall');
+    const results = el('div');
+    const run = async () => {
+      const q = input.value.trim();
+      if (!q) return;
+      statusEl.textContent = 'Searching...';
+      const data = await callTool('korsa_recall', { query: q, limit: 6, compact: false });
+      statusEl.textContent = (data.count || 0) + ' hit(s)';
+      const hits = data.hits || [];
+      results.replaceChildren(
+        ...(hits.length === 0
+          ? [el('div', 'card muted', 'No matching memory entries.')]
+          : hits.map((h) => {
+              const pinBtn = el('button', 'btn', 'Pin to Chat');
+              pinBtn.addEventListener('click', () => pinToChat(h.ref, h.text));
+              return el('div', 'card', null, [
+                el('div', 'row', null, [el('span', 'pill', h.kind), el('strong', '', h.ref), pinBtn]),
+                // Drop the Spotlighting tags on screen only; "Pin to Chat" keeps them for the model.
+                el('pre', '', h.text.split('\\n').slice(1, -1).join('\\n')),
+              ]);
+            })),
+      );
+    };
+    go.addEventListener('click', run);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+    viewEl.replaceChildren(el('div', 'row', null, [input, go]), el('div', '', null, [results]));
+  }
+
+  function renderFiles() {
+    const files = (overview && overview.files) || [];
+    const list = el('div', 'card');
+    for (const f of files) {
+      const b = el('button', 'btn', f.relPath);
+      b.addEventListener('click', async () => {
+        try {
+          activeDoc = await callTool('korsa_app_doc_read', { path: f.relPath });
+          renderFiles();
+        } catch (e) {
+          statusEl.textContent = 'Read failed: ' + e.message;
+        }
+      });
+      list.appendChild(b);
+    }
+    if (!activeDoc) {
+      viewEl.replaceChildren(list);
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = activeDoc.content || '';
+    const saveBtn = el('button', 'btn primary', 'Save Plane A');
+    saveBtn.addEventListener('click', async () => {
+      try {
+        await callTool('korsa_app_doc_save', { path: activeDoc.path, content: ta.value });
+        statusEl.textContent = 'Saved ' + activeDoc.path;
+        await refreshOverview();
+      } catch (e) {
+        statusEl.textContent = 'Save rolled back: ' + e.message;
+      }
+    });
+    const openBtn = el('button', 'btn', 'Open File');
+    openBtn.addEventListener('click', () => openInAuxPane(activeDoc.fileUri));
+    const editor = el('div', 'card', null, [
+      el('div', 'row', null, [el('strong', '', activeDoc.path), saveBtn, openBtn]),
+      ta,
+    ]);
+    viewEl.replaceChildren(list, editor);
+  }
+
+  function renderConflicts() {
+    const conflicts = (overview && overview.conflicts) || [];
+    if (conflicts.length === 0) {
+      viewEl.replaceChildren(el('div', 'card muted', 'No Drive sync conflicts queued.'));
+      return;
+    }
+    const nodes = conflicts.map((c) => {
+      const keepL = el('button', 'btn', 'Keep Local');
+      const keepR = el('button', 'btn primary', 'Keep Remote');
+      keepL.addEventListener('click', async () => {
+        try {
+          await callTool('korsa_app_conflict_resolve', { relPath: c.relPath, keep: 'local' });
+          await refreshOverview();
+        } catch (e) {
+          statusEl.textContent = 'Resolve failed: ' + e.message;
+        }
+      });
+      keepR.addEventListener('click', async () => {
+        try {
+          await callTool('korsa_app_conflict_resolve', { relPath: c.relPath, keep: 'remote' });
+          await refreshOverview();
+        } catch (e) {
+          statusEl.textContent = 'Resolve failed: ' + e.message;
+        }
+      });
+      return el('div', 'card', null, [
+        el('div', 'row', null, [el('strong', '', c.relPath), keepL, keepR]),
+        el('div', 'muted', c.reason),
+      ]);
+    });
+    viewEl.replaceChildren(...nodes);
+  }
+
+  function render() {
+    if (activeTab === 'overview') renderOverview();
+    else if (activeTab === 'recall') renderRecall();
+    else if (activeTab === 'files') renderFiles();
+    else if (activeTab === 'conflicts') renderConflicts();
+  }
+
+  document.getElementById('tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab');
+    if (!btn) return;
+    for (const t of document.querySelectorAll('.tab')) t.classList.remove('active');
+    btn.classList.add('active');
+    activeTab = btn.dataset.tab;
+    render();
+  });
+
+  document.getElementById('btn-refresh').addEventListener('click', refreshOverview);
+  document.getElementById('btn-sync').addEventListener('click', async () => {
+    try {
+      const res = await callTool('korsa_app_sync', {});
+      statusEl.textContent = 'Synced: ' + (res.written ? res.written.length : 0) + ' written.';
+      await refreshOverview();
+    } catch (e) {
+      statusEl.textContent = 'Sync failed: ' + e.message;
+    }
+  });
+
+  (async () => {
+    try {
+      const init = await rpc('ui/initialize', {
+        appInfo: { name: 'Korsa Inspector', version: '${KORSA_VERSION}' },
+        appCapabilities: {},
+        protocolVersion: '2026-01-26',
+      });
+      hostCaps = (init && init.hostCapabilities) || {};
+      applyHostContext(init && init.hostContext);
+      notify('ui/notifications/initialized', {});
+      await refreshOverview();
+    } catch (e) {
+      statusEl.textContent = 'Host handshake failed: ' + e.message;
+    }
+  })();
+})();
+</script>
+</body>
+</html>
+`;
+}
