@@ -3,46 +3,42 @@
 ## Prerequisites
 
 - **Node.js 20 or later** on `PATH` (`node --version`).
-- **Google account**, optional, only needed for cross-device Google Drive sync (`korsa cloud`).
-- **Git**, optional, only needed if you opt in to `storage.sync: git` or `hybrid` (`korsa git`).
+- **A Google account**, optional, only for syncing a vault between devices through Google Drive.
+- **Git**, optional, only for a vault that you keep in a repository.
 
-<details>
-<summary><strong>Direct CLI install</strong> (npm global or local checkout)</summary>
+Start with [the CLI](#the-cli), then open the section for each agent you use.
+
+## The CLI
 
 ### Install
 
-Install globally from npm:
-
 ```bash
 npm install -g korsa
+korsa init ./my-vault --project app --sync local
+korsa setup --vault ./my-vault --yes
 ```
 
-Or build from a cloned repository:
+`korsa init` creates the vault. `korsa setup` saves the vault as the default for this device, so later commands need no `--vault`. The default takes precedence over the current folder; pass `--vault <dir>` to use another vault.
+
+Write the agent files into the repository you work in:
 
 ```bash
-git clone https://github.com/andrian-syh/korsa.git
-cd korsa
-npm ci
-npm run build
+cd path/to/your/repository
+korsa sync --workspace .
 ```
+
+Without `--workspace`, korsa writes them into the vault folder.
 
 ### Verify
 
 ```bash
-korsa --version
-korsa init ./my-vault --project app --sync local
-korsa setup --vault ./my-vault --yes
-korsa sync --vault ./my-vault
-korsa doctor --vault ./my-vault
+korsa check --workspace .
 ```
 
-Expected output from `korsa doctor` ends with all `[OK]` lines and exits `0`:
+Expected output, with exit code `0`:
 
 ```text
-[OK] vault-config: ./my-vault/korsa.yaml
-[OK] storage-mode: sync=local, targets=[claude-code, antigravity, codex, cursor, copilot], gitRequired=false
-[OK] compile-and-budget: 12 planned writes, 0 error(s), 0 warning(s)
-[OK] workspace-drift: All generated projections match lock
+Check OK for "app" (15 files in sync).
 ```
 
 ### Update
@@ -51,223 +47,279 @@ Expected output from `korsa doctor` ends with all `[OK]` lines and exits `0`:
 npm update -g korsa
 ```
 
-### Uninstall or disable
+Run `korsa sync` afterwards. For each installed plugin, run its `korsa connect` command again.
+
+### Uninstall
 
 ```bash
 npm uninstall -g korsa
 ```
 
-Plane B machine files under `~/.config/korsa`, `~/.cache/korsa`, `~/.local/state/korsa` (or `%APPDATA%\korsa` and `%LOCALAPPDATA%\korsa` on Windows, `~/Library/*/korsa` on macOS) remain on disk until removed manually.
+Your vault and the files korsa wrote stay on disk, and so do the settings and caches of this device. `korsa doctor` prints those folders; run it before you uninstall if you want to delete them.
 
-</details>
+## Agents
+
+`korsa sync` writes the files an agent reads in a repository. `korsa connect` adds the memory tools for every repository on this device. With `--plugin` you also get a memory skill and a guard that stops an agent from writing secrets into the vault. The sections below use the plugin.
+
+The new vault also declares the memory server in `shared/mcp.yaml`. Once every agent you use has the plugin, delete the `korsa` entry there, so the server is not registered twice.
 
 <details>
-<summary><strong>Claude Code</strong> (CLI, Desktop, VS Code, and JetBrains)</summary>
+<summary><strong>Claude Code</strong></summary>
 
-### Install
+Works in the Claude Code CLI, Desktop, the VS Code extension, and the JetBrains plugin.
 
-Run `korsa sync` inside your workspace to emit the 1-line `CLAUDE.md` (`@AGENTS.md`), `.claude/rules/*.md`, `.claude/skills/`, `.claude/agents/`, and merged `.claude/settings.json` hooks. Then install the native Claude Code plugin bundle (MCP + fast hooks + forked `korsa-audit` skill) or register standalone MCP in `~/.claude.json`:
+### Install the Claude Code plugin
 
-```bash
-korsa sync --vault ./my-vault --workspace .
-# Recommended: native plugin bundle (passes `claude plugin validate --strict`)
-korsa connect claude-code --plugin --vault ./my-vault
-# Or standalone user-scope MCP in ~/.claude.json
-korsa connect claude-code --vault ./my-vault
-```
-
-Pass `--claude-native-memory` on `korsa sync` to keep a non-destructive 3-line pointer inside Claude Auto Memory (`MEMORY.md`) without overwriting your notes.
-
-### Verify
+The plugin needs Claude Code 2.1.295 or later (`claude --version`).
 
 ```bash
-korsa check --vault ./my-vault --workspace .
+korsa connect claude-code --plugin
 ```
 
-Expected output:
+korsa writes the plugin and prints two commands. Run them:
 
 ```text
-Check OK for "app" (12 files in sync).
+Next:
+  claude plugin marketplace add "<plugin folder>"
+  claude plugin install korsa@korsa-local
 ```
 
-### Update
+To register only the MCP server in `~/.claude.json`, leave out `--plugin`.
 
-Re-run `korsa sync --vault ./my-vault --workspace .` after editing Plane A sources. Orphaned compiled files are pruned automatically unless hand-modified.
+### Verify the Claude Code plugin
 
-### Uninstall or disable
+```bash
+claude plugin list
+```
 
-Remove the `korsa` entry under `mcpServers` in `~/.claude.json` (a `.bak` backup is created before edits) and delete `claude-code` from `targets` in `korsa.yaml`, then run `korsa sync`.
+The list shows `korsa@korsa-local` as enabled.
+
+### Update the Claude Code plugin
+
+Run `korsa connect claude-code --plugin` again, then `/reload-plugins` in open sessions. Claude Code reads the plugin from the folder korsa writes.
+
+### Remove the Claude Code plugin
+
+```bash
+claude plugin uninstall korsa@korsa-local
+claude plugin marketplace remove korsa-local
+```
+
+### Point Claude auto memory at the vault
+
+`korsa sync --claude-native-memory` keeps a three-line pointer to the vault in the `MEMORY.md` file of Claude Code. The rest of that file is left as it is.
 
 </details>
 
 <details>
-<summary><strong>Google Antigravity</strong> (App 2.0, CLI <code>agy</code>, IDE, and extensions)</summary>
+<summary><strong>Google Antigravity</strong></summary>
 
-### Install
+Works in the Antigravity app, the `agy` CLI, the IDE, and the editor extensions.
 
-Antigravity reads root `AGENTS.md`, `.agents/rules/*.md`, `.agents/skills/`, `.agents/agents/`, and `.agents/hooks.json` in the workspace. Install the zero-setup native Antigravity plugin (`~/.gemini/config/plugins/korsa/`, auto-enabled across App 2.0, CLI `agy`, IDE, and `agy acp`) or register standalone MCP in `~/.gemini/config/mcp_config.json`:
-
-```bash
-korsa sync --vault ./my-vault --workspace .
-# Recommended: native plugin (MCP korsa_vault + SEP-1865 Inspector UI + fast secret/handoff hooks)
-korsa connect antigravity --plugin --vault ./my-vault
-# Or standalone MCP entry only
-korsa connect antigravity --vault ./my-vault
-```
-
-### Verify
-
-Check `~/.gemini/config/mcp_config.json` contains the `korsa` stdio server entry and run:
+### Install the Antigravity plugin
 
 ```bash
-korsa budget --vault ./my-vault --workspace .
+korsa connect antigravity --plugin
 ```
 
-Expected output prints `PASS` with Antigravity token usage under the effective 20,000-token cap.
+korsa installs the plugin in `~/.gemini/config/plugins/korsa/`. Restart Antigravity or `agy` to load it. The plugin also adds the korsa inspector panel to the app.
 
-### Update
+To register only the MCP server in `~/.gemini/config/mcp_config.json`, leave out `--plugin`.
 
-Run `korsa sync --vault ./my-vault --workspace .` after updating rules, skills, or memory.
+### Verify the Antigravity plugin
 
-### Uninstall or disable
+```bash
+agy plugin list
+```
 
-Remove the `korsa` entry from `~/.gemini/config/mcp_config.json` (restore `~/.gemini/config/mcp_config.json.bak` if desired) and remove `antigravity` from `targets` in `korsa.yaml`.
+The list shows `korsa` as enabled.
+
+### Update the Antigravity plugin
+
+Run the install command again, then restart Antigravity.
+
+### Remove the Antigravity plugin
+
+```bash
+agy plugin uninstall korsa
+```
 
 </details>
 
 <details>
-<summary><strong>OpenAI Codex</strong> (CLI, VS Code extension, and App)</summary>
+<summary><strong>OpenAI Codex</strong></summary>
 
-### Install
+Works in the Codex CLI and the desktop app. Codex reads the `.codex/` folder of a repository only after you trust that repository.
 
-Run `korsa sync` to emit root `AGENTS.md`, nested `<subdir>/AGENTS.md` files, `.agents/skills/<name>/agents/openai.yaml` sidecars, and `.codex/config.toml`. For global MCP access across repositories, run `korsa connect codex`:
-
-```bash
-korsa sync --vault ./my-vault --workspace .
-korsa connect codex --vault ./my-vault
-```
-
-`korsa` honors `CODEX_HOME` when set and otherwise writes to `~/.codex/config.toml` after creating a `.bak` backup.
-
-### Verify
+### Install the Codex plugin
 
 ```bash
-korsa budget --vault ./my-vault --workspace .
+korsa connect codex --plugin
 ```
 
-Confirm `Codex chain` stays below `32768 B` and `Skill catalog` stays below `8000 chars`.
+korsa writes the plugin and prints the next steps:
 
-### Update
+```text
+Next:
+  codex plugin marketplace add "<plugin folder>"
+  codex plugin add korsa@korsa-local
+  Start codex and trust the Korsa hooks with /hooks (Codex 0.175.0 or later).
+```
 
-Run `korsa sync --vault ./my-vault --workspace .` and restart Codex so updated `AGENTS.md` chains reload.
+Until you trust the hooks, the memory tools work and the secret guard does not run.
 
-### Uninstall or disable
+To register only the MCP server in `~/.codex/config.toml`, leave out `--plugin`. korsa follows `CODEX_HOME` when it is set.
 
-Remove `[mcp_servers.korsa]` from `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`) and remove `codex` from `targets` in `korsa.yaml`.
+### Verify the Codex plugin
+
+```bash
+codex plugin list
+```
+
+The list shows `korsa@korsa-local` as enabled.
+
+### Update the Codex plugin
+
+Codex keeps its own copy of the plugin, so add it again after korsa rebuilds it, then restart Codex:
+
+```bash
+korsa connect codex --plugin
+codex plugin add korsa@korsa-local
+```
+
+### Remove the Codex plugin
+
+```bash
+codex plugin remove korsa@korsa-local
+codex plugin marketplace remove korsa-local
+```
 
 </details>
 
 <details>
-<summary><strong>Cursor, GitHub Copilot, and portable AAIF hosts</strong></summary>
+<summary><strong>OpenCode V2</strong></summary>
 
-### Install
+Works in the OpenCode CLI, TUI, and desktop app.
 
-Run `korsa sync --vault ./my-vault --workspace .`. Korsa emits:
-
-- Layer 0 AAIF (`AGENTS.md`, `.agents/skills/`, `.mcp.json`) for Windsurf, OpenCode, Cline, Roo Code, Kiro, Gemini CLI, and any AAIF-compatible agent.
-- Cursor `.cursor/rules/*.mdc`, `.cursor/agents/*.md`, `.cursor/mcp.json`, and `.cursor/hooks.json`.
-- GitHub Copilot `.github/instructions/*.instructions.md`, `.github/agents/*.agent.md`, and merged `.vscode/mcp.json`.
-
-### Verify
+### Install the OpenCode plugin
 
 ```bash
-korsa check --vault ./my-vault --workspace .
+korsa connect opencode --plugin
+opencode service restart
 ```
 
-### Update
+korsa writes one file, `~/.config/opencode/plugins/korsa.js`.
 
-Edit Plane A files and re-run `korsa sync --vault ./my-vault --workspace .`.
+To register only the MCP server in `~/.config/opencode/opencode.json`, leave out `--plugin`. korsa does not edit an `opencode.jsonc` file, because its comments would be lost.
 
-### Uninstall or disable
+### Verify the OpenCode plugin
 
-Remove `cursor` or `copilot` from `targets` in `korsa.yaml` and run `korsa sync` to prune their compiled files.
+```bash
+opencode mcp list
+```
+
+The list shows `korsa` as connected. Open the memory skill with `@korsa-memory` or the `/skills` dialog.
+
+### Update the OpenCode plugin
+
+Run the install commands again.
+
+### Remove the OpenCode plugin
+
+Delete `~/.config/opencode/plugins/korsa.js`, then restart OpenCode.
 
 </details>
 
 <details>
-<summary><strong>Google Drive cloud sync</strong> (loopback PKCE and headless <code>--device</code>)</summary>
+<summary><strong>Cursor, GitHub Copilot, and other agents</strong></summary>
 
-### Install
+These agents need no plugin. `korsa sync` writes their rules and MCP configuration into the repository. Agents that read `AGENTS.md` and `.agents/skills/` work without an adapter of their own.
 
-Configure a Google Cloud Desktop OAuth Client ID enabled for the Google Drive API (`drive.file` scope), then sign in once per device:
-
-```bash
-# Desktop with local browser (loopback 127.0.0.1 + PKCE S256)
-korsa cloud login --client-id YOUR_DESKTOP_CLIENT_ID
-
-# Headless SSH, WSL, or remote container (Device Authorization Grant)
-korsa cloud login --device --client-id YOUR_DESKTOP_CLIENT_ID
-```
-
-You can also export `KORSA_GDRIVE_CLIENT_ID` (and optional `KORSA_GDRIVE_CLIENT_SECRET`) in your shell environment.
-
-### Verify
+### Verify the agent files
 
 ```bash
-korsa cloud status --vault ./my-vault
-korsa cloud sync --vault ./my-vault --dry-run
+korsa check --workspace .
 ```
 
-Expected output shows `Signed in: yes` and lists planned uploads or downloads without mutating files.
+### Stop writing files for an agent
 
-### Update
+Delete the agent from `targets` in `korsa.yaml`, then run `korsa sync`. korsa deletes the files it wrote for that agent and takes its entries out of shared configuration files.
 
-Run `korsa cloud sync --vault ./my-vault` whenever you switch machines. If two devices edited the same unmergeable file, inspect and resolve with:
+</details>
+
+## Google Drive sync
+
+Google Drive sync keeps one vault on several devices. Set `storage.sync` to `gdrive` in `korsa.yaml`, or create the vault with `korsa init --sync gdrive`.
+
+### Sign in
+
+korsa does not include an OAuth client yet. Create one of type **Desktop app** in the Google Cloud console, in a project with the Google Drive API enabled. Then sign in once on each device:
 
 ```bash
-korsa cloud conflicts --vault ./my-vault
-korsa cloud resolve <relPath> --keep local
+korsa cloud login --client-id <your-client-id>
 ```
 
-### Uninstall or disable
+On a machine without a browser, add `--device` and enter the code on another device. That needs a client of type **TVs and Limited Input devices**, and its secret passed with `--client-secret`. You can set `KORSA_GDRIVE_CLIENT_ID` and `KORSA_GDRIVE_CLIENT_SECRET` instead of passing the options.
 
-Revoke OAuth tokens and remove local credentials:
+### Sync and verify
+
+```bash
+korsa cloud sync --dry-run
+korsa cloud sync
+korsa cloud status
+```
+
+`--dry-run` lists the changes without making them. `korsa cloud status` prints `Signed in:     yes` and the time of the last sync. Sync runs only when you start it.
+
+### Resolve conflicts
+
+Topic and log files that changed on two devices are merged. For other files, korsa keeps both versions and asks you to choose, in the dashboard or here:
+
+```bash
+korsa cloud conflicts
+korsa cloud resolve <path> --keep local
+```
+
+### Sign out
 
 ```bash
 korsa cloud logout
 ```
 
-</details>
+This revokes the token and deletes it from the device. Files in Google Drive stay there.
 
-## Optional Git hooks and CI
+## Git hooks and CI
 
-To guard an optional Git-tracked vault against drift, secrets, and non-conforming commit messages, install Korsa's local hooks inside the repository:
+For a vault in a Git repository, two hooks check each commit. `pre-commit` runs `korsa check`. `commit-msg` checks the message against Conventional Commits and rejects AI attribution lines. An existing hook is not replaced.
 
 ```bash
 korsa git install-hooks --vault ./my-vault
 ```
 
-In GitHub Actions, verify context budgets and workspace drift without modifying files:
+The same check in GitHub Actions:
 
 ```yaml
-- name: Verify Korsa vault
-  run: npx korsa check --vault ./my-vault --strict
+- name: Check the korsa vault
+  run: npx korsa check --vault . --strict
 ```
+
+`--strict` treats warnings as errors.
 
 ## How activation works
 
-1. `korsa init` scaffolds a clean Plane A vault (`korsa.yaml`, `core/`, `projects/`, `shared/`, `skills/`) with no Git repository required.
-2. `korsa setup` saves your device slug, author, and default vault path into OS-native Plane B `config.yaml` so CLI and MCP commands need no repetitive flags.
-3. `korsa sync` loads Plane A, validates paths and secrets, runs Layer 0 plus configured Tier-1 adapters, enforces harness budgets, and writes Plane C atomically with SHA-256 tracking in `korsa.lock.json`.
-4. Agents load lean always-on invariants from `AGENTS.md`, trigger path-scoped rules on file edits, and query durable memory on demand through `korsa mcp` (`korsa_recall` and `korsa_get`).
+1. `korsa sync` reads the vault, scans it for secrets, and checks the result against the size limits of each agent. When a check reports an error, nothing is written.
+2. It writes the agent files and records them in `korsa.lock.json`. Later syncs use that record to delete outdated files and to leave yours alone.
+3. An agent loads `AGENTS.md` at the start of a session. Rules load when a matching file is opened, or when the agent needs them.
+4. The agent searches memory through the MCP server when it needs a fact, so memory does not fill the context of every session.
 
 ## Troubleshooting
 
-- **`Missing Google Drive OAuth Client ID` on `korsa cloud login`:** Pass `--client-id <id>` or set `KORSA_GDRIVE_CLIENT_ID` before running `korsa cloud login`.
-- **`Refusing to overwrite corrupt config` during `korsa sync` or `korsa connect`:** An existing user config (`.claude.json`, `mcp_config.json`, `config.toml`, or `.vscode/mcp.json`) failed JSON/TOML parsing. Fix the syntax error in that file and re-run.
-- **`Refusing to overwrite file(s) Korsa did not generate` during `korsa sync`:** The workspace already has a hand-written file at an output path, such as `AGENTS.md`. Move its content into the vault, then re-run with `--force`.
-- **An old hook or MCP server remains after upgrading from 1.0.0:** That version did not record what it merged. Delete the entry by hand once; later changes are removed by `korsa sync`.
-- **`No korsa.yaml at ...`:** The command ran outside a vault. Pass `--vault <dir>` or save a default vault with `korsa setup --vault <dir>`.
-- **`Refusing to prune hand-modified orphan` during `korsa sync`:** A previously generated Plane C file was edited by hand and is no longer planned. Move changes into Plane A, or re-run with `--force`.
-- **Antigravity does not show the `korsa` MCP server:** Workspace `.agents/mcp_config.json` is not read reliably across all surfaces. Run `korsa connect antigravity --vault ./my-vault` to register it in `~/.gemini/config/mcp_config.json`.
-- **Expired Drive refresh token (`invalid_grant`):** Run `korsa cloud login` (or `korsa cloud login --device`) to issue a fresh token in Plane B.
+- **`No korsa.yaml at ...`:** the command found no vault. Pass `--vault <dir>`, or save a default with `korsa setup --vault <dir>`.
+- **`Refusing to overwrite file(s) Korsa did not generate`:** the repository already has a file at that path, such as `AGENTS.md`. Move its content into the vault, then run the command again with `--force`.
+- **`Refusing to prune hand-modified orphan`:** a file korsa no longer needs was edited by hand. Copy the edits into the vault, then run the command again with `--force`.
+- **`Refusing to overwrite corrupt config`:** the named configuration file is not valid JSON or TOML. Fix the syntax error and try again.
+- **`Blocked literal secret in ...`:** the file contains a credential. Replace it with a reference such as `${API_KEY}`, and revoke the credential if it was shared.
+- **The korsa server appears twice or does not start:** `shared/mcp.yaml` declares the same server as the plugin. Delete the `korsa` entry there and run `korsa sync`.
+- **Antigravity does not list the korsa server:** Antigravity does not read workspace MCP files on every surface. Run `korsa connect antigravity --plugin`.
+- **`Missing Google Drive OAuth Client ID`:** pass `--client-id`, or set `KORSA_GDRIVE_CLIENT_ID`.
+- **`invalid_grant` during Drive sync:** the sign-in expired or was revoked. Run `korsa cloud login` again.

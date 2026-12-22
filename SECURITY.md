@@ -1,75 +1,89 @@
 # Security and privacy
 
-This document describes current repository behavior. Published npm releases can lag `main`; verify the tag or version you install when policy depends on an exact build.
+This document describes the code in this repository. A published npm release can be older than `main`, so check the version you install when an exact build matters.
 
 ## Supported versions
 
-| Component | Supported line | Security fixes |
-| :--- | :--- | :--- |
-| `korsa` CLI, adapters, and Dual-Era MCP server | `1.x` | Yes |
-| Google Drive sync v2 engine and `korsa ui` server | `1.x` | Yes |
-| Pre-release builds | `< 1.0.0` | No. Upgrade to `1.x`. |
+| Version | Security fixes |
+| :--- | :--- |
+| `1.x` | Yes |
+| Earlier builds | No. Upgrade to `1.x`. |
 
-Target response policy for private security reports:
+Targets for private reports:
 
 - Acknowledgment within 3 business days.
-- Triage update within 7 days.
-- Fix or mitigation for a confirmed critical issue targeted within 30 days, followed by a published GitHub security advisory once released.
+- First assessment within 7 days.
+- A fix or mitigation for a confirmed critical issue within 30 days, followed by a GitHub security advisory.
 
-These timelines are targets for a small maintainer team rather than a contractual SLA.
+A small team maintains korsa. These are targets, not a service agreement.
 
 ## Report a vulnerability
 
-Do not open a public GitHub issue for suspected path traversal, symlink escape, secret scanner bypass, OAuth token leakage, CSRF or DNS rebinding in `korsa ui`, or Spotlighting prompt-injection escapes.
-
-1. Open [GitHub private vulnerability reporting](https://github.com/andrian-syh/korsa/security/advisories/new).
-2. Include the `korsa` version or commit SHA, your OS and Node.js version, and minimal reproduction steps.
+Do not open a public issue. Use [GitHub private vulnerability reporting](https://github.com/andrian-syh/korsa/security/advisories/new) and include the korsa version or commit, your operating system and Node.js version, and the steps to reproduce the problem.
 
 ### In scope
 
-- Core loader, `{{include}}` resolution, atomic writer, lockfile drift, and 19-pattern secret scanner.
-- Dual-Era MCP server (`korsa mcp`) and Spotlighting framing (`<korsa_memory_data>`).
-- Google Drive OAuth (`loopback PKCE`, `--device` grant), sync engine, conflict quarantine, and soft-trash.
-- Local Web UI (`korsa ui`) loopback binding, CSP, `Host`/`Origin`/CSRF gates, and validated saves.
+- Reading or writing outside the vault or workspace, including through symbolic links.
+- A secret that passes the scanner in a format it claims to cover.
+- Leaked Google credentials, or access to Drive files that korsa did not create.
+- Requests from another website or device that reach `korsa ui`.
+- Recalled memory that escapes its reference-data markers.
+- A guard hook that lets a blocked write through.
 
 ### Out of scope
 
-- Missing harness features or lint heuristics without a security or data-loss impact (open a regular [GitHub issue](https://github.com/andrian-syh/korsa/issues)).
-- Vulnerabilities inside Node.js, Google Drive infrastructure, or third-party AI harnesses.
-- Unofficial forks or repackaged copies outside official distribution channels.
+- Missing features and lint findings without a security effect. Open a regular [issue](https://github.com/andrian-syh/korsa/issues).
+- Vulnerabilities in Node.js, Google Drive, or an AI agent.
+- Forks and repackaged copies.
 
 ## Data-flow summary
 
-Korsa operates locally with zero telemetry and runs no Korsa backend server or user accounts.
+korsa has no server, no accounts, and no telemetry.
 
 | Surface | Account required | Network calls | Where content goes |
 | :--- | :--- | :--- | :--- |
-| Local CLI (`init`, `setup`, `sync`, `check`, `budget`, `doctor`, `mem`, `recall`) | No | None | Local filesystem only (Plane A vault, Plane B state, Plane C projections) |
-| Dual-Era MCP server (`korsa mcp`) | No | None | Local stdin/stdout JSON-RPC with the host AI harness; reads and writes inside the configured vault root only |
-| Local Web UI (`korsa ui`) | No | Loopback `127.0.0.1` only | Local browser tab; refuses non-loopback `Host` headers and cross-origin mutations |
-| Google Drive sync (`korsa cloud *`) | Google account (opt-in) | HTTPS to `accounts.google.com`, `oauth2.googleapis.com`, and `www.googleapis.com/drive/v3` | User's own Google Drive under `drive.file` (default) or `drive.appdata`; zero third-party proxy |
-| Optional Git (`korsa git *`) | User's Git remote (opt-in) | Only when user invokes Git | User-configured Git repository |
+| Vault and compile commands | No | None | Files in the vault and workspace |
+| `korsa connect` | No | None | The agent's configuration or plugin folder in your home folder |
+| `korsa mcp` and plugin hooks | No | None | The agent that started them, over stdio |
+| `korsa ui` | No | `127.0.0.1` only | Your browser |
+| `korsa cloud` | Google, opt-in | HTTPS to `accounts.google.com`, `oauth2.googleapis.com`, and `www.googleapis.com` | Your own Google Drive |
+| `korsa git` | No | None. It commits and never pushes | The local repository |
 
-Your AI model provider and Google account remain separate data processors under your own host configuration.
+An agent sends what it reads, including recalled memory, to its model provider. That provider and Google process data under your agreements with them.
 
 ## Local storage and lifecycle
 
-- **Plane B machine directories:** Config, OAuth credentials (`gdrive-auth.json`, mode `0600` on POSIX), Drive stat-caches (`indexes/`), 3-way ancestor snapshots (`base/`), conflict copies (`conflicts/`), and soft-trashed files (`trash/`) live in OS-native directories (`XDG_*`, `%APPDATA%`/`%LOCALAPPDATA%`, or `~/Library`), never inside synced Plane A folders.
-- **Revoking cloud access:** Running `korsa cloud logout` attempts token revocation at `oauth2.googleapis.com/revoke` and deletes `gdrive-auth.json`.
-- **Uninstall note:** Uninstalling `korsa` via npm removes the CLI package; Plane B state folders and Plane A vaults remain on disk until removed manually.
+korsa keeps device state outside the vault, so it is never synced. The `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` variables override these folders on every system:
+
+| System | Settings and sign-in | Caches | Conflicts and deleted files |
+| :--- | :--- | :--- | :--- |
+| Linux | `~/.config/korsa` | `~/.cache/korsa` | `~/.local/state/korsa` |
+| macOS | `~/Library/Application Support/korsa` | `~/Library/Caches/korsa` | `~/Library/Logs/korsa` |
+| Windows | `%APPDATA%\korsa` | `%LOCALAPPDATA%\korsa\cache` | `%LOCALAPPDATA%\korsa\state` |
+
+- The Google sign-in is stored in `gdrive-auth.json`. On Linux and macOS only your user can read it.
+- A file that Drive sync deletes locally is copied to the `trash` folder first. A remote file goes to the Google Drive trash.
+- `korsa cloud logout` revokes the token at Google and deletes the file.
+- Uninstalling korsa leaves these folders and your vaults in place. `korsa doctor` prints their exact location.
 
 ## Policy gates and least privilege
 
-- **Non-sensitive OAuth scope:** Google Drive sync defaults to `drive.file` so Korsa can access only files it creates or opens, never unrelated Drive files.
-- **Fail-closed secret and `<private>` gates:** Literal API keys, OAuth tokens, PEM blocks, and URL passwords abort reads, writes, UI saves, and Drive uploads. Unclosed `<private>` blocks redact to the end of the text fail-closed.
-- **Non-destructive config merges:** `readMergeBase` refuses to overwrite corrupt user configs (`settings.json`, `.claude.json`, `mcp_config.json`, `config.toml`, `.vscode/mcp.json`), and `korsa connect` writes a `.bak` backup before editing.
-- **Loopback-only Web UI:** `korsa ui` enforces `default-src 'none'; script-src 'self'; style-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Host` DNS-rebinding checks, `Origin` checks, `X-Korsa-Token` CSRF validation, and rollback on broken saves.
-- **Spotlighting:** Every recalled memory response escapes closing tags and wraps historical facts inside `<korsa_memory_data trust="historical-data">`.
+- **Secret scanner:** 19 patterns cover common API keys, access tokens, private keys, and passwords in URLs. A match stops the load, save, or upload. The scanner recognizes known formats only, so an unusual secret can pass.
+- **Private text in memory:** `korsa mem` and the MCP tools replace `<private>...</private>` with `[REDACTED]` before they write. Files you edit yourself are not changed.
+- **Google access:** korsa asks for the `drive.file` scope, which covers only files it created, or for `drive.appdata` when `storage.gdrive.space` is `appDataFolder`.
+- **Configuration files:** korsa refuses to merge into a file it cannot parse. `korsa connect` saves the previous version as `.bak`.
+- **Dashboard:** `korsa ui` checks the `Host` and `Origin` headers, requires a token for every change, and serves its pages under a Content Security Policy that blocks inline and third-party code.
+- **Recalled memory:** each response is wrapped in `<korsa_memory_data trust="historical-data">`, and matching tags in the content are escaped. This lowers the risk of prompt injection and cannot remove it.
 
-## Install, update, and supply-chain verification
+Two paths have less protection. The handoff summary in `AGENTS.md` is plain text without those markers. `korsa git sync` commits what is already staged without scanning it; the optional `pre-commit` hook scans the vault through `korsa check`.
 
-- **Minimal pure-JS runtime:** `package.json` declares only `yaml` and `smol-toml`, zero native addons, and zero `preinstall`/`postinstall` lifecycle scripts.
-- **Official channels:** Releases ship through [andrian-syh/korsa](https://github.com/andrian-syh/korsa) on GitHub and [korsa](https://www.npmjs.com/package/korsa) on npm. Verify npm package signatures locally:
+## Install and supply-chain verification
+
+- korsa has two runtime dependencies, `yaml` and `smol-toml`, no native addons, and no install scripts.
+- Official releases come from [andrian-syh/korsa](https://github.com/andrian-syh/korsa) on GitHub and [korsa](https://www.npmjs.com/package/korsa) on npm.
+- The dashboard loads nothing from other servers. Its fonts and icons ship in the package with their licenses.
+
+Verify the registry signatures of installed packages:
 
 ```bash
 npm audit signatures
@@ -77,8 +91,8 @@ npm audit signatures
 
 ## Scanner warnings
 
-Automated security scanners can raise informational alerts on three legitimate mechanisms:
+Security scanners can flag three parts of korsa that work as intended:
 
-- **Loopback HTTP server (`src/ui/server.ts`, `src/sync/gdrive-oauth.ts`):** Binds strictly to `127.0.0.1` for the opt-in local Web UI and ephemeral OAuth PKCE callback.
-- **Outbound Google OAuth and Drive endpoints (`src/sync/gdrive-oauth.ts`, `src/sync/gdrive-api.ts`):** Contacted only when the user explicitly runs `korsa cloud` commands.
-- **Secret pattern definitions (`src/core/secrets.ts`, `tests/`):** Regexes and synthetic non-live token prefixes exist to detect and block accidental credential leaks.
+- **Local HTTP servers** in `src/ui/server.ts` and `src/sync/gdrive-oauth.ts`. Both listen on `127.0.0.1`, for the dashboard and for the Google sign-in callback.
+- **Requests to Google** in `src/sync/`. They happen only when you run `korsa cloud`.
+- **Credential patterns** in `src/core/secrets.ts` and `tests/`. They are the scanner's own rules and made-up test values.

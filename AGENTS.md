@@ -1,35 +1,44 @@
-# Korsa Engineering Instructions
+# korsa engineering instructions
 
-## Verification commands
+## Verification
 
-Run all three before reporting work done:
+Run both before you report work as done. Each must exit 0:
 
 ```bash
 npm run typecheck
-npm run build
 npm test
 ```
 
-Every command must exit 0.
+`npm test` builds first. Read `docs/architecture.md` to find where code belongs, and `docs/DESIGN.md` before you change the dashboard.
+
+## Terms
+
+- Plane A: the vault, plain text that the user edits.
+- Plane B: state of one device, in the operating system's own folders.
+- Plane C: the generated files that agents read.
 
 ## Invariants
 
-- Keep Plane A pure plain text (UTF-8 LF, ASCII kebab-case slugs, zero symlinks) and keep tokens, caches, locks, and conflicts strictly in OS-native Plane B.
-- Never write symlinks in source, tests, or generated harness projections.
-- Keep compiler outputs, lockfile hashes, and sort order deterministic across Windows, macOS, and Linux (`compareAscii`, LF normalization, no wall-clock timestamps inside hashed files).
-- Always load user-owned configs (`settings.json`, `.claude.json`, `mcp_config.json`, `config.toml`, `.vscode/mcp.json`) through `readMergeBase` in `src/adapters/shared.ts` before merging; never overwrite corrupt user configs.
-- Run every Plane A load, write, UI save, and Drive upload through `assertNoSecrets` in `src/core/secrets.ts`.
-- Keep `korsa ui` bound to `127.0.0.1` with strict zero-inline CSP (`default-src 'none'; script-src 'self'; style-src 'self'`), `Host`/`Origin`/CSRF guards, serialized mutations, and rollback on invalid saves.
-- Wrap all memory returned to agents in `spotlightWrap` (`src/core/recall.ts`) so recalled text stays reference data.
+- Keep Plane A plain text (UTF-8, LF, ASCII kebab-case names). Keep tokens, caches, locks, and conflicts in Plane B.
+- Never create or follow symbolic links.
+- Keep output, hashes, and sort order identical across Windows, macOS, and Linux: `compareAscii`, LF, and no timestamps in generated files.
+- Load a user-owned configuration file through `readMergeBase` in `src/adapters/shared.ts` before you merge into it. List each value an adapter adds in `owned`, or later syncs cannot remove it.
+- Read and save vault files for a UI through `src/core/vault-doc.ts`. Scan every other load, write, and upload with `src/core/secrets.ts`.
+- Wrap memory returned to an agent in `spotlightWrap` from `src/core/recall.ts`.
+- A guard hook that fails must deny or ask.
+- Keep `korsa ui` on `127.0.0.1` with its Content Security Policy, `Host`, `Origin`, and token checks, queued writes, and rollback of invalid saves.
 
 ## Boundaries
 
-- Always: validate external inputs at module boundaries, add targeted tests in `tests/` for non-trivial logic or bug fixes, and update `CHANGELOG.md` (`Unreleased`) when changing `src/` or CLI behavior.
-- Ask first: breaking changes to `korsa.yaml` schema, Plane A directory layout, or MCP tool signatures.
-- Never: add native C++ dependencies, commit personal paths or credentials, add AI attribution trailers, or run `git` commands unless explicitly asked.
+- Always: validate external input at module boundaries, add a test for each bug fix and each new branch, and add a line to `CHANGELOG.md` under `Unreleased` for a change users can notice.
+- Ask first: breaking changes to `korsa.yaml`, the vault layout, or an MCP tool.
+- Never: add a runtime dependency or an install script, commit personal paths or credentials, add AI attribution, or run a `git` write that was not requested.
 
 ## Gotchas
 
-- `npm test` runs `node --test` from inside `dist-test` with no shell glob because `cmd.exe` does not expand globs.
-- Never add inline `style="..."` or `on*=""` attributes in `src/ui/assets.ts`; strict CSP (`style-src 'self'`) blocks them at runtime.
-- `korsa` targets public multi-user distribution: keep tests and fixtures free of personal identifiers and run Drive sync tests against the in-memory fake Drive server in `tests/helpers/fake-drive.ts`.
+- Check agent behavior against the real CLI. OpenCode ignores `.mjs` files in its plugins folder, Codex runs a tool when a hook answers `ask`, and Codex hooks on Windows never expand `%VAR%`.
+- When you test in a separate home folder, also set `APPDATA` and `LOCALAPPDATA` on Windows and the `XDG_*` variables on Linux. Otherwise korsa writes to the real folders.
+- A command without `--vault` uses the default vault from `korsa setup`, even when the current folder is a vault. Pass `--vault` in scripts.
+- `npm test` starts `node --test` inside `dist-test` without a glob, because `cmd.exe` does not expand one.
+- Inline `style` and `on*` attributes in `src/ui/web/` do nothing: the Content Security Policy blocks them.
+- Test Drive sync against `tests/helpers/fake-drive.ts`, never a real account. Keep fixtures free of personal data.

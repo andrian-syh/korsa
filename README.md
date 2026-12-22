@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="Korsa logo" width="88" height="88">
+<img src="assets/logo.svg" alt="korsa logo" width="88" height="88">
 
 # korsa
 
-Plain-text AI agent context and memory compiler for AAIF harnesses with optional Google Drive sync.
+One plain-text source for the rules, skills, and memory that your AI coding agents read.
 
 [![npm](https://img.shields.io/npm/v/korsa?color=CB3837&label=npm)](https://www.npmjs.com/package/korsa)
 [![CI](https://github.com/andrian-syh/korsa/actions/workflows/ci.yml/badge.svg)](https://github.com/andrian-syh/korsa/actions/workflows/ci.yml)
@@ -12,20 +12,20 @@ Plain-text AI agent context and memory compiler for AAIF harnesses with optional
 
 <table>
 <tr>
-<td align="center" width="25%"><h3>Three-plane layout</h3>Plain-text Plane A canonical vault<br><sub>OS-native Plane B state; compiled Plane C outputs</sub></td>
-<td align="center" width="25%"><h3>AAIF + 5 Tier-1</h3>Layer 0 AAIF + 5 native adapters<br><sub>Claude Code, Antigravity, Codex, Cursor, Copilot</sub></td>
-<td align="center" width="25%"><h3>Local + Drive sync</h3>PKCE loopback and headless <code>--device</code><br><sub>CRDT topic merge, conflict queue, Git optional</sub></td>
-<td align="center" width="25%"><h3>Dual-era MCP + UI</h3><code>2026-07-28</code> and <code>2025-11-25</code> stdio<br><sub>BM25 recall with Spotlighting and loopback Web UI</sub></td>
+<td align="center" width="25%"><h3>One vault</h3>Markdown and YAML you own<br><sub>No database, no account, Git optional</sub></td>
+<td align="center" width="25%"><h3>6 native adapters</h3>Claude Code, Antigravity, Codex, OpenCode, Cursor, Copilot<br><sub>Plus <code>AGENTS.md</code> for other agents</sub></td>
+<td align="center" width="25%"><h3>Shared memory</h3>Facts, decisions, and handoffs over MCP<br><sub>Search runs on your machine</sub></td>
+<td align="center" width="25%"><h3>Size checks</h3>Output measured against each agent's limits<br><sub>Errors stop the sync before it writes</sub></td>
 </tr>
 </table>
 
-**[Before and after](#before-and-after) &middot; [Install](#install) &middot; [Harness support](#harness-support) &middot; [Deterministic MCP and budgets](#deterministic-mcp-and-budgets) &middot; [Commands](#commands) &middot; [Privacy and security](#privacy-and-security)**
+**[Before and after](#before-and-after) &middot; [Install](#install) &middot; [Agent support](#agent-support) &middot; [Memory and MCP](#memory-and-mcp) &middot; [Dashboard](#dashboard) &middot; [Commands](#commands) &middot; [Privacy and security](#privacy-and-security)**
 
 </div>
 
 ## Before and after
 
-Without one canonical source, teams duplicate rules across `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, and `.github/instructions/`, overrun harness token ceilings, or overwrite notes across devices.
+Each agent reads its own files in its own format. Without a shared source, the same rule is copied several times and the copies drift apart.
 
 <table>
 <tr>
@@ -36,120 +36,132 @@ Without one canonical source, teams duplicate rules across `AGENTS.md`, `CLAUDE.
 <td valign="top">
 
 ```text
-# Duplicated across 5 folders; drifts every week
-CLAUDE.md                (400 lines, stale copy)
-AGENTS.md                (exceeds 32 KiB Codex cap)
-.cursor/rules/api.md     (wrong ext, Cursor ignores)
-.agents/rules/api.md     (missing trigger, dropped)
-memory-notes.md          (overwritten on sync conflict)
+CLAUDE.md             a copy from last month
+AGENTS.md             over the 32 KiB Codex limit
+.cursor/rules/api.md  ignored, Cursor needs .mdc
+.agents/rules/api.md  ignored, no trigger field
+notes.md              overwritten by another device
 ```
 
 </td>
 <td valign="top">
 
-```yaml
-# Edit Plane A once: projects/app/rules/api.md
+```markdown
 ---
-id: api-security
 description: Validate JWT headers in API routes
 trigger: glob
 globs: ["packages/api/**/*.ts"]
-subdir: packages/api
-priority: 0
 ---
-Validate auth headers before reading request bodies.
+
+Validate auth headers before reading the body.
 ```
 
 </td>
 </tr>
 </table>
 
-Run `korsa sync` to emit deterministic, budget-checked projections for every target harness without symlinks, and use `korsa cloud sync` to reconcile Plane A across devices via Google Drive.
+You edit the rule once, in `projects/app/rules/api-security.md`. `korsa sync` writes it in the format each agent expects.
 
 ## Install
 
-Prerequisite: Node.js 20 or later (`node --version`). Initialize a vault and compile projections locally with zero Git requirement:
+Prerequisite: Node.js 20 or later (`node --version`). This creates a vault, makes it the default for this device, and writes the agent files into it:
 
 ```bash
 npm install -g korsa
 korsa init ./my-vault --project app --sync local
 korsa setup --vault ./my-vault --yes
-korsa sync --vault ./my-vault
-korsa doctor --vault ./my-vault
+korsa sync
+korsa check
 ```
 
-Expected output from `korsa doctor` (exits `0` when all checks pass):
+Expected output of `korsa check`, which exits `0` when every agent file is current:
 
 ```text
-[OK] vault-config: ./my-vault/korsa.yaml
-[OK] storage-mode: sync=local, targets=[claude-code, antigravity, codex, cursor, copilot], gitRequired=false
-[OK] compile-and-budget: 12 planned writes, 0 error(s), 0 warning(s)
-[OK] workspace-drift: All generated projections match lock
+Check OK for "app" (15 files in sync).
 ```
 
-<details>
-<summary><strong>Other ways in</strong>: run from source, connect harness MCP servers, Google Drive OAuth, update, and uninstall</summary>
+To write the agent files into an existing repository, add `--workspace <dir>` to `sync` and `check`. korsa refuses to replace a file it did not write.
 
-- Run from a local checkout: `npm ci && npm run build && node dist/cli.js --help`.
-- Register the Dual-Era MCP server globally in one command: `korsa connect antigravity`, `korsa connect claude-code`, or `korsa connect codex` (creates a `.bak` backup before merging).
-- Connect Google Drive sync via loopback PKCE (`korsa cloud login --client-id <id>`) or headless terminals (`korsa cloud login --device --client-id <id>`).
-- Per-harness setup, Google Drive OAuth, optional Git hooks, upgrades, and uninstall commands are in [INSTALL.md](INSTALL.md).
+<details>
+<summary><strong>Other ways in</strong></summary>
+
+- Give an agent the memory tools: `korsa connect claude-code --plugin`, or `antigravity`, `codex`, or `opencode` in place of `claude-code`.
+- Sync the vault between devices through your own Google Drive: `korsa cloud login`, then `korsa cloud sync`.
+- Run from source: `npm ci`, `npm run build`, then `node dist/cli.js --help`.
+- Steps for each agent, updates, and removal are in [INSTALL.md](INSTALL.md).
 
 </details>
 
-## Harness support
+## Agent support
 
-Every build emits the Layer 0 AAIF files first, then compiles native Tier-1 projections without duplicating always-on context.
-
-| Layer or harness | Generated outputs | Key guardrails |
+| Agent | Files korsa writes | Handled for you |
 | :--- | :--- | :--- |
-| Layer 0 AAIF (any agent) | `AGENTS.md`, `.agents/skills/<name>/SKILL.md`, `.mcp.json` | Plain Markdown without frontmatter; 80-line target and 180-line hard cap; stdio and HTTP MCP only |
-| Claude Code | 1-line `CLAUDE.md` (`@AGENTS.md`), `.claude/rules/*.md`, `.claude/skills/`, `.claude/agents/`, `.claude/settings.json` | `paths:`-only rules; deterministic file copies without symlinks; non-destructive settings merge |
-| Google Antigravity | `.agents/rules/*.md`, `.agents/agents/*.md`, `.agents/hooks.json`, `~/.gemini/config/mcp_config.json` | Mandatory `trigger:` field; 24 KB file cap and 20,000-token deterministic auto-demotion |
-| OpenAI Codex | `<subdir>/AGENTS.md`, `.agents/skills/<name>/agents/openai.yaml`, `.codex/config.toml` | 32 KiB cumulative chain cap; never writes `AGENTS.override.md`; non-destructive TOML merge |
-| Cursor | `.cursor/rules/*.mdc`, `.cursor/agents/*.md`, `.cursor/mcp.json`, `.cursor/hooks.json` | `.mdc` extension only with `alwaysApply: false` |
-| GitHub Copilot | `.github/instructions/*.instructions.md`, `.github/agents/*.agent.md`, `.vscode/mcp.json` | Omits `copilot-instructions.md` to avoid double-injection; merges `"servers"` root key |
+| Any agent that reads `AGENTS.md` | `AGENTS.md`, `.agents/skills/`, `.mcp.json` | `AGENTS.md` is limited to 180 lines and 6 KB |
+| Claude Code | `CLAUDE.md`, `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/settings.json` | `CLAUDE.md` imports `AGENTS.md`, so nothing loads twice |
+| Google Antigravity | `.agents/rules/`, `.agents/agents/`, `.agents/hooks.json` | Lower-priority rules load on demand when the always-on context is full |
+| OpenAI Codex | `<subdir>/AGENTS.md`, `.codex/skills/`, `.codex/agents/`, `.codex/config.toml` | The `AGENTS.md` chain stays under 32 KiB |
+| OpenCode V2 | `<subdir>/AGENTS.md`, `.opencode/skills/`, `.opencode/rules/`, `.opencode/agents/`, `.opencode/opencode.json` | Agent permissions start from deny |
+| Cursor | `.cursor/rules/*.mdc`, `.cursor/agents/`, `.cursor/mcp.json`, `.cursor/hooks.json` | Rules use the `.mdc` extension Cursor requires |
+| GitHub Copilot | `.github/instructions/`, `.github/agents/`, `.vscode/mcp.json` | No `copilot-instructions.md`, which would repeat `AGENTS.md` |
 
-## Deterministic MCP and budgets
+A folder appears only when the vault has something for it. In shared files such as `.claude/settings.json`, korsa adds its own entries and leaves yours alone.
 
-`korsa mcp` runs a Dual-Era stdio JSON-RPC 2.0 server supporting stateless `2026-07-28` (`server/discover` and per-request `_meta`) alongside legacy `2025-11-25` and `2025-06-18` (`initialize`). All retrieved memory is wrapped in Spotlighting `<korsa_memory_data trust="historical-data">` delimiters.
+## Memory and MCP
 
-| MCP tool | Input | Purpose |
-| :--- | :--- | :--- |
-| `korsa_recall` | `query`, optional `limit`, `maxTokens`, `branch`, `kinds` | Pure-JS BM25 search over live topics, ADRs, working handoffs, and episodic recall logs |
-| `korsa_get` | `refs` array | Fetch exact entries by canonical reference (for example `auth#a1b2c3` or `decision:0001-storage`) |
-| `korsa_memory_add` | `topic`, `text`, optional `tags`, `shared` | Append one atomic ACE fact line without rewriting prior lines; warns on similar entries |
-| `korsa_memory_patch` | `topic`, `supersedes`, `text` | Append a replacement fact referencing superseded 6-char hex IDs |
-| `korsa_decision_add` | `slug`, `title`, `summary`, `context`, `decision` | Create an immutable numbered MADR decision record under `decisions/` |
-| `korsa_handoff_set` | `objective`, optional `branch`, `status`, `nextSteps` | Update the single-writer device working handoff snapshot |
+`korsa mcp` gives an agent six memory tools over stdio. Each entry is a line of Markdown in your vault, with an ID, a time, and an author.
 
-**Honest limits:** Live Google Drive sync requires an OAuth Desktop Client ID (`KORSA_GDRIVE_CLIENT_ID` or `--client-id`) until a verified public client ID is registered for npm releases. Recall uses deterministic BM25 lexical scoring with tags and aliases rather than vector embeddings. Tier-2 hosts (Windsurf, OpenCode, Cline, Roo Code, Kiro, Gemini CLI) currently operate through Layer 0 AAIF files rather than vendor-specific adapters.
+| Tool | Purpose |
+| :--- | :--- |
+| `korsa_recall` | Search topics, decisions, handoffs, and logs |
+| `korsa_get` | Read exact entries, such as `auth#a1b2c3` or `decision:0001-storage` |
+| `korsa_memory_add` | Record one fact under a topic |
+| `korsa_memory_patch` | Correct a fact and keep the original as superseded |
+| `korsa_decision_add` | Record a numbered decision with its context |
+| `korsa_handoff_set` | Save the current objective and next steps for the next session |
+
+A seventh tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled text is marked as reference data, which tells the agent not to follow instructions found inside it.
+
+**Honest limits:**
+
+- Search matches words, tags, and aliases. It does not understand synonyms.
+- Google Drive sync needs your own OAuth client ID. Its tests run against a simulated Drive server.
+- Rules with `trigger: always_on` do not reach Codex, Cursor, or Copilot. `korsa check` warns about them; put such text in `invariants.md`.
+- Codex cannot enforce a read-only agent. korsa passes the restriction on as an instruction.
+
+## Dashboard
+
+`korsa ui` opens a local dashboard. It shows what needs attention, edits vault files, searches memory, previews what each agent reads, and compares both sides of a sync conflict. A save that breaks the vault is rolled back.
 
 ## Commands
 
 ```bash
-korsa setup [--vault <dir>] [--connect antigravity,claude-code,codex] [--yes]
-korsa init [dir] [--project <slug>] [--sync gdrive|local|git|hybrid]
-korsa sync | build | check | budget | doctor [--vault <dir>] [--claude-native-memory] [--strict] [--json]
-korsa mem add|patch|compact|decide|handoff|log ...
-korsa recall "<query>" [--compact] [--limit 5] [--json]
-korsa mcp [--vault <dir>] [--project <slug>]
-korsa connect <antigravity|claude-code|codex> [--plugin] [--vault <dir>]
-korsa cloud login|logout|status|sync|conflicts|resolve ...
-korsa git status|install-hooks|check-commit|sync ...
-korsa ui [--port 4377] [--vault <dir>]
+korsa init [dir]                 # create a vault
+korsa setup                      # save this device's name and default vault
+korsa sync                       # write the agent files
+korsa check                      # exit 1 when files are out of date or a limit is exceeded
+korsa budget                     # compare sizes with each agent's limits
+korsa doctor                     # check the configuration and list storage folders
+korsa mem add|patch|decide|...   # write memory from the terminal
+korsa recall "<query>"           # search memory
+korsa connect <agent>            # register the MCP server or install a plugin
+korsa cloud sync                 # sync the vault through Google Drive
+korsa ui                         # open the dashboard
 ```
+
+Every option, the vault layout, and the `korsa.yaml` settings are in the [reference](docs/reference.md).
 
 ## Privacy and security
 
-- **Local storage and zero telemetry:** Korsa runs no backend server and collects no analytics. Credentials, stat-caches, base snapshots, conflict copies, and soft-trashed files live only in OS-native Plane B folders (`XDG_*`, `%APPDATA%`, or `~/Library`).
-- **Fail-closed secret and path gates:** A 19-pattern scanner and `<private>` redactor gate every load, edit, UI save, and cloud upload. Symlinks, non-NFC Unicode paths, case collisions, and Windows reserved filenames are rejected.
-- **Loopback-only Web UI:** `korsa ui` binds to `127.0.0.1` only with `default-src 'none'; script-src 'self'; style-src 'self'` CSP, `Host` DNS-rebinding checks, `Origin` checks, `X-Korsa-Token` CSRF guards, and automatic rollback on invalid edits.
-- **Minimal dependencies:** Runtime dependencies are limited to pure-JS `yaml` and `smol-toml` with zero install scripts. Read [SECURITY.md](SECURITY.md) for the data-flow table and vulnerability reporting.
+- **Local by default:** korsa has no server and sends no telemetry. Only `korsa cloud` contacts the network, and only Google.
+- **Secret scanning:** korsa stops when a vault file, a dashboard save, or a Drive upload contains a known credential format, such as an API key or a private key.
+- **Your files stay yours:** korsa refuses to overwrite files it did not write, unless you pass `--force`, and refuses to merge into a config file it cannot parse.
+- **Small supply chain:** two runtime dependencies, `yaml` and `smol-toml`, and no install scripts.
+
+[SECURITY.md](SECURITY.md) lists what each part reads, stores, and sends.
 
 ## Documentation and contributing
 
-[Install guide](INSTALL.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [Security](SECURITY.md) &middot; [Changelog](CHANGELOG.md)
+[Install guide](INSTALL.md) &middot; [Reference](docs/reference.md) &middot; [Architecture](docs/architecture.md) &middot; [Dashboard design](docs/DESIGN.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [Security](SECURITY.md) &middot; [Changelog](CHANGELOG.md)
 
 ## License
 

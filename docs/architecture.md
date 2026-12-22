@@ -1,0 +1,78 @@
+# Architecture
+
+korsa turns one plain-text vault into the files that each AI coding agent reads. It runs on Node.js 20 or later with two runtime dependencies.
+
+## Three planes
+
+Data is kept in three places with different owners. The code uses these names.
+
+| Plane | Holds | Owner |
+| :--- | :--- | :--- |
+| A | The vault: rules, skills, agents, and memory | The user edits it, and it syncs between devices |
+| B | Sign-in, caches, sync state, conflicts | One device, in the folders of its operating system |
+| C | The generated agent files | korsa writes them, and a sync can rebuild them |
+
+A sync key or cache never enters Plane A, and a generated file is never read back as a source.
+
+## Layers
+
+| Layer | Responsibility | Location |
+| :--- | :--- | :--- |
+| Core | Loading, validation, limits, memory, search, and file writes | `src/core/` |
+| Adapters | One module for each agent, from vault content to planned files | `src/adapters/` |
+| Plugins | One module for each agent that has an installable plugin | `src/plugins/` |
+| Sync | Google Drive and the optional Git layer | `src/sync/` |
+| MCP server | Tools and the inspector panel | `src/mcp/`, `src/ui/mcp-app.ts` |
+| Dashboard | Local HTTP server and browser client | `src/ui/` |
+| Command line | Argument parsing and one module for each command group | `src/cli.ts`, `src/cli/` |
+
+The core never imports an adapter, a plugin, or a user interface.
+
+## How a sync runs
+
+`runCompilePipeline` in `src/cli/pipeline.ts` is the only path from the vault to agent files. The command line, the dashboard, and the MCP server all use it.
+
+1. **Load.** Read the vault, reject unsafe paths, and scan for secrets.
+2. **Plan.** Each adapter returns the files it wants. Nothing is written yet.
+3. **Merge.** Combine planned values with files the user also edits, such as `.claude/settings.json`.
+4. **Limit.** Measure the result. Antigravity rules above priority `0` can move from always-on to on-demand.
+5. **Check.** Look for broken links, stale handoffs, and paths tied to one device.
+6. **Write.** Replace each file atomically and record it in `korsa.lock.json`.
+
+An error in steps 1 to 5 stops the run before step 6.
+
+## Ownership of files
+
+`korsa.lock.json` records the hash of each file korsa wrote and each value it added to a shared file. That record answers three questions:
+
+- **May korsa overwrite this file?** Only if the record lists it, or the user passes `--force`.
+- **May korsa delete it?** Only if it still has the recorded hash.
+- **Which entries in a shared file belong to korsa?** Those listed in the record. Everything else is the user's.
+
+## Memory
+
+A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.
+
+Search uses BM25 over those files. There is no index to build or keep current.
+
+## Google Drive sync
+
+The engine compares three versions of a file: the local one, the remote one, and the one from the last sync.
+
+- A change on one side is copied to the other.
+- Changes on both sides of a topic or log are merged line by line.
+- Any other double change becomes a conflict. Both versions are kept until the user picks one.
+- When one side has lost every synced file, it is restored from the other side. An empty folder is never read as a request to delete the vault.
+
+## MCP server
+
+`korsa mcp` speaks the stateless `2026-07-28` protocol and the earlier versions that start with `initialize`. Agents that cannot show the inspector panel do not receive its tools.
+
+## Add an agent
+
+1. Write an adapter in `src/adapters/` that returns planned files, and register it in `src/adapters/index.ts`.
+2. List every value it adds to a shared file in `owned`.
+3. For an installable plugin, add a builder in `src/plugins/` and a row to `CONNECTORS` in `src/cli/connect.ts`.
+4. Write a contract test in `tests/`, and check the output against the real agent CLI.
+
+Shared helpers exist for rule delivery, tool names, environment placeholders, and hook scripts: `rule-delivery.ts`, `agent-tools.ts`, and `env-placeholders.ts` in `src/adapters/`, and `shared.ts` and `hook-core.ts` in `src/plugins/`.

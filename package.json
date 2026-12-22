@@ -1,7 +1,7 @@
 {
   "name": "korsa",
   "version": "1.0.0",
-  "description": "Plain-text AI agent context and memory compiler for AAIF harnesses with optional Google Drive sync.",
+  "description": "One plain-text source for the rules, skills, and memory that your AI coding agents read.",
   "license": "MIT",
   "type": "module",
   "repository": {

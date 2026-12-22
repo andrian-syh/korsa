@@ -1,76 +1,82 @@
-# Contributing to Korsa
+# Contributing to korsa
 
 Maintenance status: Maintained.
 
-Contributions from human developers and coding agents are welcome. Keep every change reviewable, narrowly scoped, verified by tests, and compatible with existing vaults.
+Contributions from people and coding agents are welcome. Keep each change small enough to review, cover it with tests, and keep existing vaults working.
 
 ## Authorship and provenance
 
-Select one authorship category in every pull request description:
+State one category in every pull request description:
 
-- **Human-authored**: a human wrote the substantive code, rules, and prose. Autocomplete, formatting, and small lookups do not change this category.
-- **Hybrid**: both a human and one or more coding agents made substantive changes or design decisions.
-- **Autonomous agent-authored**: a coding agent produced the main implementation and tests while a human specified the task and reviewed the diff.
+- **Human-authored**: a person wrote the code and prose. Autocomplete, formatting, and small lookups do not change this category.
+- **Hybrid**: a person and one or more coding agents both made substantive changes or design decisions.
+- **Autonomous agent-authored**: a coding agent wrote the main implementation and tests, and a person specified the task and reviewed the diff.
 
-For hybrid or autonomous agent pull requests, disclose the agent tool and model when known, what the agent changed, what a human verified directly, and any checks not run. Never present automated output reviewed only by its own generator as independently human-verified. The submitting human remains accountable for every changed line in the diff.
+For the last two, name the agent and model if you know them, say what the agent changed and what a person checked, and list the checks that did not run. Output reviewed only by the agent that wrote it is not human-verified. The person who opens the pull request answers for every line in it.
 
 ## Scope and reviewability
 
-Open a GitHub issue before adding a new harness adapter, changing Plane A schemas (`korsa.yaml`, frontmatter, topic line format), adding MCP tools, or changing Google Drive sync metadata keys (`korsaVault`, `korsaPath`, `korsaSha256`). Keep pull requests focused on one change without unrelated formatting or drive-by rewrites.
+Open an issue before you add an adapter or an MCP tool, change the `korsa.yaml` or vault file formats, or change the metadata korsa stores in Google Drive. Leave unrelated formatting and refactoring out of the pull request.
 
-Include four items in every pull request description:
+Describe four things:
 
-1. What changed and why, including official documentation links for any harness limit or protocol behavior.
-2. Observable behavior before and after the change.
-3. Safety, compatibility, and token or file-size budget effects.
-4. Exact verification commands run and their observed results.
+1. What changed and why. Link the official documentation for any claim about an agent's limits or file formats.
+2. The behavior before and after.
+3. Effects on safety, compatibility, and the size of generated files.
+4. The commands you ran and their results.
 
-Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) subject lines (50 characters or fewer, body wrapped at 72) with no AI co-author trailers.
+Write commit subjects as [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/), at most 50 characters, with the body wrapped at 72. Leave out AI co-author trailers.
 
 ## Safety and side effects
 
-Contributions must preserve every repository safety boundary:
+These boundaries hold for every change:
 
-- Keep runtime dependencies minimal and pure JS (`yaml` and `smol-toml` only); never add native C++ addons or install lifecycle scripts.
-- Keep zero-symlink enforcement across Plane A reads, Plane C atomic writes, and Google Drive sync.
-- Keep the 19-pattern secret scanner (`src/core/secrets.ts`) active on every Plane A load, memory write, UI save, and cloud upload.
-- Keep `readMergeBase` (`src/adapters/shared.ts`) fail-closed whenever merging user-owned configs (`settings.json`, `.claude.json`, `mcp_config.json`, `config.toml`, `.vscode/mcp.json`).
-- Keep `korsa ui` bound strictly to `127.0.0.1` with zero-inline CSP (`default-src 'none'; script-src 'self'; style-src 'self'`), `Host`/`Origin`/CSRF checks, serialized mutations, and rollback on invalid saves.
-- Never write personal paths, device names, or live credentials into source files, test fixtures, or documentation.
+- Runtime dependencies stay at `yaml` and `smol-toml`. Native addons and install scripts are not accepted.
+- korsa never writes or follows a symbolic link.
+- Every path that loads, saves, or uploads a vault file runs the secret scanner in `src/core/secrets.ts`.
+- A file, hook, or configuration value that korsa did not write is merged around or refused by name. It is never overwritten or deleted.
+- A guard hook that fails must deny or ask. It must not let the tool call through.
+- Memory returned to an agent goes through `spotlightWrap` in `src/core/recall.ts`.
+- `korsa ui` listens on `127.0.0.1` only and keeps its Content Security Policy, its `Host`, `Origin`, and token checks, and the rollback of invalid saves.
+- Source files, fixtures, and documents contain no personal paths, device names, or live credentials.
+
+## Code standards
+
+[Architecture](docs/architecture.md) shows where each kind of code belongs. Before you write a helper, look for an existing one there.
+
+- Give each agent one adapter in `src/adapters/` and one plugin builder in `src/plugins/`. Code that two agents need goes into a shared module.
+- Keep output identical on Windows, macOS, and Linux: LF line endings, `compareAscii` for sorting, and no timestamps in generated files.
+- Reproduce a bug in a test before you fix it, and keep the test.
+- Check an adapter or plugin change against the real agent CLI in a separate home folder. A test of the file format does not prove that the agent loads the file.
+- Read [Dashboard design](docs/DESIGN.md) before you change `src/ui/web/`.
 
 ## Compatibility and breaking changes
 
-- Canonical Plane A formats, CLI flags, and MCP tool schemas follow Semantic Versioning 2.0.0.
-- Changes to `src/` or released behavior require one user-facing entry under `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
-- Breaking changes to `korsa.yaml`, CLI commands, or MCP tools require a GitHub issue, a migration section in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md).
+The vault format, the command-line options, and the MCP tool schemas follow Semantic Versioning. A breaking change needs an issue, migration steps in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md).
+
+Add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) for each change that users can notice.
 
 ## Development setup and verification
-
-Clone the repository with Node.js 20 or newer on `PATH`:
 
 ```bash
 git clone https://github.com/andrian-syh/korsa.git
 cd korsa
 npm ci
-npm run build
 ```
 
-Run the full deterministic verification suite before opening a pull request:
+Run these before you open a pull request. Each must exit `0`:
 
 ```bash
 npm run typecheck
-npm run build
 npm test
 npm pack --dry-run --json
 ```
 
-Inspect `npm pack --dry-run --json` to confirm no `tests/`, `dist-test/`, or local scratch files ship in the npm tarball. Report skipped checks explicitly and never extrapolate unrun commands as passes.
+`npm test` builds the project first. The `npm pack` list must not contain `src/`, `tests/`, or `dist-test/`. To try the dashboard on a real vault, run `node dist/cli.js ui --vault <dir>`.
 
-## Documentation and pull request checklist
+## Pull request checklist
 
-Keep documentation examples safe to copy with neutral fixtures and verified commands. A pull request is ready for review when:
-
-- Authorship is disclosed accurately and a human reviewed the full diff.
-- `npm run typecheck`, `npm run build`, and `npm test` exit `0`.
-- `tests/docs-audit.test.ts` reports zero broken links, zero invisible Unicode characters, and zero prose violations.
-- User-visible changes appear under `Unreleased` in [CHANGELOG.md](CHANGELOG.md), and affected sections in [README.md](README.md), [INSTALL.md](INSTALL.md), or [SECURITY.md](SECURITY.md) are updated in the same pull request.
+- The authorship category is stated, and a person reviewed the full diff.
+- The three commands above exit `0`, and skipped checks are listed as skipped.
+- [CHANGELOG.md](CHANGELOG.md) describes the change if users can notice it.
+- [README.md](README.md), [INSTALL.md](INSTALL.md), [SECURITY.md](SECURITY.md), and `docs/` match the new behavior.

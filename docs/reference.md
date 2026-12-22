@@ -1,0 +1,145 @@
+# Reference
+
+Commands, vault files, and settings. For setup steps, see [How to install](../INSTALL.md).
+
+## Options every command accepts
+
+| Option | Meaning |
+| :--- | :--- |
+| `--vault <dir>` | The vault. Default: the one saved by `korsa setup`, then the current folder |
+| `--project <slug>`, `-p` | The project inside the vault. Default: `defaultProject` in `korsa.yaml` |
+| `--home <dir>` | Another home folder for device settings |
+| `--json` | Print the result as JSON. Not available for `mcp` and `ui` |
+
+Commands exit `0` on success and `1` on an error or a failed check.
+
+## Set up
+
+| Command | What it does |
+| :--- | :--- |
+| `korsa init [dir]` | Creates a vault. `--sync gdrive\|local\|git\|hybrid` (default `gdrive`), `--project`, `--name`, `--targets a,b`, `--force` to rewrite the starter files |
+| `korsa setup` | Saves the device name, author, and default vault. `--device-id`, `--by`, `--connect a,b`, `--yes` to skip the questions |
+| `korsa connect <agent>` | Adds the MCP server to an agent: `claude-code`, `antigravity`, `codex`, or `opencode`. `--plugin` installs the plugin, `--out <dir>` changes its folder |
+
+## Compile
+
+| Command | What it does |
+| :--- | :--- |
+| `korsa sync` | Writes the agent files and removes outdated ones |
+| `korsa build` | Writes them to `.korsa-build`, or to `--out <dir>`, for inspection |
+| `korsa check` | Compares the files on disk with the vault. Exits `1` on a difference or an error |
+| `korsa budget` | Prints the measured sizes and the limits |
+| `korsa doctor` | Checks the configuration and prints the storage folders |
+
+These options apply to all five unless noted:
+
+| Option | Meaning |
+| :--- | :--- |
+| `--workspace <dir>` | The repository to write into or compare with. Default: the vault |
+| `--target <agent>`, `-t`, `--targets a,b` | Limit the run to some agents |
+| `--global` | Use the home folder instead of a repository. Not for `build` |
+| `--strict` | Treat warnings as errors |
+| `--dry-run` | `sync` only: list the count and problems, write nothing |
+| `--force`, `-f` | `sync` and `build`: replace files korsa did not write |
+| `--no-prune` | `sync` and `build`: keep outdated files |
+| `--claude-native-memory` | `sync` only: add a pointer to the vault in Claude Code auto memory |
+
+## Memory
+
+| Command | What it does |
+| :--- | :--- |
+| `korsa mem add --topic <slug> "<fact>"` | Adds one fact. `--tags a,b`, `--shared` for all projects |
+| `korsa mem patch --topic <slug> --supersedes <id> "<fact>"` | Adds a correction and marks the old entry as superseded |
+| `korsa mem compact --topic <slug>` | Removes superseded entries |
+| `korsa mem decide <slug> --context "..." --decision "..."` | Records a numbered decision. `--title`, `--summary`, `--options`, `--consequences`, `--supersedes`, `--tags`, `--shared` |
+| `korsa mem handoff "<objective>"` | Replaces the handoff of this device. `--next a,b`, `--files a,b`, `--blockers a,b`, `--branch`, `--status active\|paused\|completed` |
+| `korsa mem log "<text>"` | Adds a log entry. `--kind fact\|gotcha\|decision\|todo`, `--tags`, `--branch` |
+| `korsa recall "<query>"` | Searches memory. `--limit` (5), `--max-tokens` (2000), `--branch`, `--compact` |
+| `korsa recall --refs a,b` | Prints exact entries, such as `auth#a1b2c3` |
+| `korsa mcp` | Runs the MCP server on stdio. Agents start it themselves |
+
+## Sync between devices
+
+| Command | What it does |
+| :--- | :--- |
+| `korsa cloud login` | Signs in to Google. `--client-id`, `--client-secret`, `--device` for a machine without a browser |
+| `korsa cloud sync` | Syncs the vault. `--dry-run` changes nothing. Exits `1` when a conflict is waiting |
+| `korsa cloud status` | Shows the sign-in, the last sync, and the number of conflicts |
+| `korsa cloud conflicts` | Lists the conflicts |
+| `korsa cloud resolve <path> --keep local\|remote` | Resolves one |
+| `korsa cloud logout` | Revokes and deletes the sign-in |
+| `korsa git status` | Shows which folders belong to Git and which to Google Drive |
+| `korsa git sync` | Commits the vault. `--summary "<message>"`, `--dry-run`. It does not push |
+| `korsa git install-hooks` | Installs the `pre-commit` and `commit-msg` hooks |
+| `korsa git check-commit <file>` | Checks a commit message |
+
+## Dashboard
+
+`korsa ui [--port 4377] [--workspace <dir>]` serves the dashboard on `127.0.0.1` until you press Ctrl+C.
+
+## Vault files
+
+| Path | Holds |
+| :--- | :--- |
+| `korsa.yaml` | Settings |
+| `core/profile.md`, `core/invariants.md` | Text for every project |
+| `projects/<project>/invariants.md` | Text that every agent always reads in this project |
+| `projects/<project>/rules/*.md`, `shared/rules/*.md` | Rules |
+| `projects/<project>/agents/*.md`, `shared/agents/*.md` | Custom agents |
+| `projects/<project>/topics/*.md`, `shared/topics/*.md` | Facts, one per line |
+| `projects/<project>/decisions/*.md`, `shared/decisions/*.md` | Decisions |
+| `projects/<project>/working/<device>.md` | The handoff of one device |
+| `projects/<project>/recall/*.jsonl` | Logs |
+| `projects/<project>/catalog.yaml` | Generated index. Do not edit |
+| `projects/<project>/mcp.yaml`, `shared/mcp.yaml` | MCP servers |
+| `projects/<project>/hooks.yaml`, `shared/hooks.yaml` | Hooks, one section for each agent |
+| `skills/<name>/SKILL.md` | Skills, with their extra files beside them |
+
+File and folder names use lowercase letters, digits, and hyphens. A line `{{include: path}}` inserts another vault file.
+
+### Rule fields
+
+| Field | Meaning |
+| :--- | :--- |
+| `description` | What the rule covers. Required for `model_decision` |
+| `trigger` | `glob` (default): when a matching file is open. `model_decision`: when the agent decides it applies. `always_on`: in every session. `manual`: when you ask for it |
+| `globs` | File patterns. Required for `glob` |
+| `priority` | `0` to `3`. Rules above `0` can load on demand when Antigravity is over its limit |
+| `subdir` | Folder of the repository the rule belongs to |
+| `harnesses` | Agents that receive the rule. Default: all |
+
+## Settings in `korsa.yaml`
+
+| Setting | Meaning |
+| :--- | :--- |
+| `vault.id` | Identifies the vault in Google Drive. Do not change it after the first sync |
+| `defaultProject` | The project used without `--project` |
+| `targets` | Agents to write files for: `claude-code`, `antigravity`, `codex`, `opencode`, `cursor`, `copilot` |
+| `storage.sync` | `local`, `gdrive`, `git`, or `hybrid` |
+| `storage.include` | Vault folders to sync |
+| `storage.gdrive.space` | `drive` for a visible folder, `appDataFolder` for hidden app storage |
+| `storage.git.manageTiers` | Folders that belong to Git in `hybrid` mode. Default: `shared` and `skills` |
+| `globalReserveTokens` | Antigravity tokens set aside for your global rules. Default: 4000 |
+| `budgets` | Your own limits, such as `agentsMdMaxLines` or `codexMaxChainBytes` |
+
+## Size limits
+
+| Measured | Limit |
+| :--- | :--- |
+| `AGENTS.md` | 180 lines and 6,144 bytes. Aim for 80 lines |
+| Codex `AGENTS.md` chain | 32,768 bytes, with a warning from 28,672 |
+| Codex skill list | 8,000 characters |
+| Antigravity rule file | 24,000 bytes |
+| Antigravity always-on context | 18,000 tokens, which is 90 percent of 20,000 |
+| Claude Code agent descriptions | 13,500 tokens, which is 90 percent of 15,000 |
+
+Token counts are estimates.
+
+## Environment variables
+
+| Variable | Meaning |
+| :--- | :--- |
+| `KORSA_DEVICE` | Device name for this session |
+| `KORSA_GDRIVE_CLIENT_ID`, `KORSA_GDRIVE_CLIENT_SECRET` | OAuth client for Google Drive |
+| `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Followed when set, like the agents do |
+| `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Move the device folders of korsa |
