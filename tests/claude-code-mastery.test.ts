@@ -26,7 +26,7 @@ test('Brace-aware globs, non-destructive settings/MCP merges, and --global scope
   process.env.CLAUDE_CONFIG_DIR = customConfigDir;
 
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local', targets: ['claude-code'] });
+    initVault({ vaultDir: vault, project: 'demo', targets: ['claude-code'] });
 
     // 1. String globs with {a,b} braces must not split on internal comma.
     atomicWriteFileSync(
@@ -153,7 +153,7 @@ test('Brace-aware globs, non-destructive settings/MCP merges, and --global scope
 test('Claude adapter resolves skill {{include}}, validates built-in agent & synthetic rule-* limits, and filters korsa_app_* MCP tools', async () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-cc-skills-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local', targets: ['claude-code'] });
+    initVault({ vaultDir: vault, project: 'demo', targets: ['claude-code'] });
 
     // Included fragment inside skill + array allowed-tools + Claude fields.
     atomicWriteFileSync(path.join(vault, 'shared', 'step.md'), 'Resolved included checklist line.');
@@ -267,7 +267,7 @@ test('Zero-bin native Claude plugin bundle, fast hooks, and non-destructive MEMO
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-cc-plug-v-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-cc-plug-h-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+    initVault({ vaultDir: vault, project: 'demo' });
     writeWorkingHandoff({
       vaultDir: vault,
       project: 'demo',

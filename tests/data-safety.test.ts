@@ -22,6 +22,8 @@ import { GoogleDriveClient, runWithConcurrency } from '../src/sync/gdrive-api.js
 import { loadConflicts, resolveDriveConflict, syncVaultWithGoogleDrive } from '../src/sync/gdrive-engine.js';
 import { generatePreCommitHook, installGitHooks } from '../src/sync/git-layer.js';
 import type { OAuthFetchLike } from '../src/sync/gdrive-oauth.js';
+import { changeSetting } from '../src/core/settings-store.js';
+import type { SyncProviderId } from '../src/core/types.js';
 import { FakeGoogleDriveServer } from './helpers/fake-drive.js';
 
 const FAKE_KEY = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');
@@ -34,7 +36,7 @@ function tempDir(t: TestContext): string {
   return dir;
 }
 
-function makeVault(t: TestContext, sync: 'local' | 'gdrive' = 'local'): string {
+function makeVault(t: TestContext, ...sync: SyncProviderId[]): string {
   const vaultDir = tempDir(t);
   initVault({ vaultDir, project: 'demo', sync });
   return vaultDir;
@@ -387,4 +389,30 @@ test('Replacing a private file keeps its POSIX mode', { skip: process.platform =
 test('KORSA_VERSION matches package.json', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', '..', 'package.json'), 'utf8')) as { version: string };
   assert.equal(KORSA_VERSION, pkg.version);
+});
+
+test('With both providers on, Drive syncs only its own folders and leaves the others in place', async (t) => {
+  const { a, drive, remote } = await twoDevices(t);
+  const setOwner = (key: string, value: boolean | string) => changeSetting({ vaultDir: a.vaultDir }, key, value);
+  assert.ok(remote('skills/memory-hygiene/SKILL.md'));
+
+  // Turning Git on moves shared/ and skills/ to it. The copies already in Drive must survive the change.
+  setOwner('storage.providers.git.enabled', true);
+  put(a.vaultDir, 'skills/memory-hygiene/SKILL.md', '---\nname: memory-hygiene\ndescription: Changed.\n---\nx\n');
+  put(a.vaultDir, PROFILE, 'owned by Drive\n');
+  const summary = await a.sync();
+  assert.deepEqual(summary.uploaded.sort(), [PROFILE, 'korsa.yaml'].sort());
+  assert.deepEqual([summary.trashedRemote, summary.trashedLocal], [[], []]);
+  assert.doesNotMatch(remote('skills/memory-hygiene/SKILL.md')!, /Changed/);
+
+  // korsa.yaml follows core/, so Drive stops syncing it as well.
+  setOwner('storage.folders.core', 'git');
+  assert.deepEqual((await a.sync()).uploaded, []);
+  assert.doesNotMatch(remote('korsa.yaml')!, /core: git/);
+
+  // Back to one provider: everything belongs to Drive again and catches up.
+  setOwner('storage.providers.git.enabled', false);
+  assert.ok((await a.sync()).uploaded.includes('skills/memory-hygiene/SKILL.md'));
+  assert.match(remote('skills/memory-hygiene/SKILL.md')!, /Changed/);
+  assert.ok(drive.files.size > 0);
 });

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { boolFlag, parseArgs } from './cli/args.js';
 import { cmdCloud } from './cli/cloud.js';
 import { cmdBudget, cmdBuild, cmdCheck, cmdDoctor, cmdInit, cmdSync } from './cli/commands.js';
+import { cmdConfig } from './cli/config.js';
 import { cmdConnect } from './cli/connect.js';
 import { cmdGit } from './cli/git.js';
 import { cmdMem } from './cli/mem.js';
@@ -16,13 +17,14 @@ import { KORSA_VERSION } from './core/version.js';
 const HELP_TEXT = `korsa v${KORSA_VERSION} - AI agent context and memory compiler
 
 Usage:
-  korsa setup [--vault <dir>] [--device-id <slug>] [--connect antigravity,claude-code,codex,opencode] [--yes]
-  korsa init [dir] [--project <slug>] [--sync gdrive|local|git|hybrid] [--targets ...]
+  korsa setup [--vault <dir>] [--device-id <slug>] [--sync gdrive,git] [--connect antigravity,claude-code,codex,opencode] [--yes]
+  korsa init [dir] [--project <slug>] [--sync gdrive,git] [--targets ...]
   korsa sync [--vault <dir>] [--workspace <dir>] [--project <slug>] [--scope project|global] [--claude-native-memory] [--strict] [--dry-run]
   korsa build [--out <dir>] [--strict]
   korsa check [--strict] [--json]
   korsa budget [--json]
   korsa doctor [--json]
+  korsa config <list|get|set|unset> ...
   korsa mem <add|patch|compact|decide|handoff|log> ...
   korsa recall <query> [--limit n] [--max-tokens n] [--compact] [--refs a,b] [--json]
   korsa mcp [--vault <dir>] [--project <slug>]
@@ -61,6 +63,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return await cmdBudget(subArgs);
     case 'doctor':
       return await cmdDoctor(subArgs);
+    case 'config':
+      return cmdConfig(subArgs);
     case 'mem':
       return cmdMem(subArgs);
     case 'recall':

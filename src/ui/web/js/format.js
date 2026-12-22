@@ -11,7 +11,7 @@ const HARNESS_NAMES = {
   shared: 'Shared',
 };
 const SYNC_NAMES = {
-  local: 'This device only',
+  local: 'Off',
   gdrive: 'Google Drive',
   git: 'Git',
   hybrid: 'Google Drive and Git',

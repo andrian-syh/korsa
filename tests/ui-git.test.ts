@@ -5,13 +5,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { initVault } from '../src/cli/init.js';
 import { defaultVaultConfig } from '../src/core/config.js';
+import { planSync } from '../src/core/sync-plan.js';
+import type { SyncProviderId } from '../src/core/types.js';
 import { addTopicEntry } from '../src/core/memory.js';
 import {
   buildGitStagePaths,
   generateCommitMsgHook,
   generatePreCommitHook,
   installGitHooks,
-  planHybridOwnership,
   validateCommitMessage,
 } from '../src/sync/git-layer.js';
 import { STRICT_CSP, redactErrorPaths, startUiServer } from '../src/ui/server.js';
@@ -19,7 +20,7 @@ import { STRICT_CSP, redactErrorPaths, startUiServer } from '../src/ui/server.js
 test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blocking, and live sync', async () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-ui-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-ui-home-'));
-  initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+  initVault({ vaultDir: vault, project: 'demo' });
   addTopicEntry({
     vaultDir: vault,
     project: 'demo',
@@ -143,19 +144,12 @@ test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blo
   }
 });
 
-test('Optional Git layer computes deterministic hybrid tier ownership and installs safe hooks', () => {
-  const gdriveCfg = defaultVaultConfig({ sync: 'gdrive' });
-  const pDrive = planHybridOwnership(gdriveCfg);
-  assert.equal(pDrive.gitEnabled, false);
-  assert.deepEqual(pDrive.gitTiers, []);
-  assert.deepEqual(pDrive.gdriveTiers, ['core', 'projects', 'shared', 'skills']);
-
-  const hybridCfg = defaultVaultConfig({ sync: 'hybrid' });
-  const pHybrid = planHybridOwnership(hybridCfg);
-  assert.equal(pHybrid.gitEnabled, true);
-  assert.deepEqual(pHybrid.gitTiers, ['shared', 'skills']);
-  assert.deepEqual(pHybrid.gdriveTiers, ['core', 'projects']);
-  assert.deepEqual(buildGitStagePaths(pHybrid), ['korsa.yaml', 'shared', 'skills']);
+test('Optional Git layer stages only its own folders and installs safe hooks', () => {
+  const stage = (...sync: SyncProviderId[]) => buildGitStagePaths(planSync(defaultVaultConfig({ sync }).storage));
+  assert.deepEqual(stage(), []);
+  assert.deepEqual(stage('gdrive'), []);
+  assert.deepEqual(stage('git'), ['korsa.yaml', 'core', 'projects', 'shared', 'skills']);
+  assert.deepEqual(stage('gdrive', 'git'), ['shared', 'skills']);
 
   assert.match(generatePreCommitHook(), /korsa check/);
   assert.match(generateCommitMsgHook(), /korsa git check-commit/);

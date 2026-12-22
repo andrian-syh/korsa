@@ -101,8 +101,8 @@ test('Audit: applyPlannedWrites activeHarnesses preserves untouched harnesses, i
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-audit-s2-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-audit-s2h-'));
   try {
-    const first = initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
-    const second = initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+    const first = initVault({ vaultDir: vault, project: 'demo' });
+    const second = initVault({ vaultDir: vault, project: 'demo' });
     assert.equal(second.vaultId, first.vaultId, 'initVault without --force must return existing vault.id');
 
     // Sync all default targets, then sync ONLY claude-code; cursor/copilot files must survive.
@@ -143,7 +143,7 @@ test('Audit: applyPlannedWrites activeHarnesses preserves untouched harnesses, i
 test('Audit: frontmatter strict catches bare ---, memory CRDT guards prose & frontmatter conflicts, actor & recall day hardened', () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-audit-mem-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+    initVault({ vaultDir: vault, project: 'demo' });
 
     assert.throws(() => parseFrontmatter('---', { strict: true, label: 'bare' }), /Unterminated YAML/);
     assert.throws(() => parseFrontmatter('---  \ntitle: x\n', { strict: true, label: 'trail' }), /Unterminated YAML/);
@@ -220,7 +220,7 @@ test('Audit: adapters isolate --global private scope, merge cursor/agy configs, 
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-audit-adp-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-audit-adph-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local', targets: ['antigravity', 'codex', 'cursor'] });
+    initVault({ vaultDir: vault, project: 'demo', targets: ['antigravity', 'codex', 'cursor'] });
 
     // Private rule, private agent, private MCP, and project hooks.
     atomicWriteFileSync(
@@ -382,10 +382,10 @@ test('Audit: Drive OAuth single-flight refresh, 401 retry, upload cap, catalog e
     // 3. Derived catalog.yaml excluded from Drive sync; local-only vault rejects Drive sync.
     assert.equal(isDerivedCatalogRelPath('projects/demo/catalog.yaml'), true);
     assert.equal(isDerivedCatalogRelPath('projects/demo/topics/arch.md'), false);
-    const init = initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+    const init = initVault({ vaultDir: vault, project: 'demo' });
     await assert.rejects(
       () => syncVaultWithGoogleDrive({ vaultDir: vault, client: client401, device: 'dev-a', homeDir: home }),
-      /disabled for storage\.sync="local"/,
+      /Google Drive sync is off/,
     );
 
     // 4. resolveDriveConflict cleans up quarantined snapshot and updates offline state when keep=remote.
@@ -442,7 +442,7 @@ test('Audit: MCP app tools, Web UI host/type/binary/catalog guards, and optional
     vaultDir: vault,
     vaultName: 'a-very-long-vault-name-exceeding-fifty-characters-easily-here',
     project: 'demo',
-    sync: 'git',
+    sync: ['git'],
   });
 
   // Binary asset inside skills/

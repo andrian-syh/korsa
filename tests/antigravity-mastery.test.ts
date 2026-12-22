@@ -33,7 +33,7 @@ test('Antigravity adapter guards reserved agent names, validates hooks, and emit
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-agy-m1-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-agy-home1-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local', targets: ['antigravity'] });
+    initVault({ vaultDir: vault, project: 'demo', targets: ['antigravity'] });
 
     // Reserved built-in agent name must trigger AGY_RESERVED_AGENT_NAME error (shared so --global includes it).
     atomicWriteFileSync(
@@ -128,7 +128,7 @@ test('Zero-setup Antigravity plugin bundle and fast hooks work cleanly without t
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-plugin-v-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-plugin-h-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+    initVault({ vaultDir: vault, project: 'demo' });
     writeWorkingHandoff({
       vaultDir: vault,
       project: 'demo',
@@ -192,7 +192,7 @@ test('SEP-1865 MCP App ui://korsa/inspector.html and app-only hidden tools work 
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-mcpapp-v-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-mcpapp-h-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+    initVault({ vaultDir: vault, project: 'demo' });
     const ctx = { vaultDir: vault, project: 'demo', device: 'testbox', harness: 'antigravity', homeDir: home };
 
     // 2025-03-26 protocol negotiation + resource templates.

@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toPosixRelPath } from './paths.js';
 import { compareAscii } from './sort.js';
+import { VAULT_TIERS } from './sync-plan.js';
 
-const PLANE_A_TIERS: readonly string[] = ['core', 'projects', 'shared', 'skills'];
+const PLANE_A_TIERS: readonly string[] = VAULT_TIERS;
 
 const TEXT_EXTENSIONS = new Set([
   '.md', '.txt', '.json', '.jsonl', '.yaml', '.yml', '.toml', '.ts', '.js', '.mjs', '.cjs',

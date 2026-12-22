@@ -59,5 +59,5 @@ export function render({ conflicts, syncMode, device, lastSyncedAt }, _route, ap
     conflicts.length > 0 ? h('ul', { class: 'conflicts' }, conflicts.map((c) => conflictCard(c, device, app)))
       : h('div', { class: 'card' }, usesDrive
         ? empty('No conflicts', 'When a file changes on this device and in Google Drive between syncs, you choose the version to keep here.')
-        : empty('Google Drive sync is off', 'Conflicts only happen when a vault syncs with Google Drive. Set `storage.sync` to `gdrive` in `korsa.yaml` to turn it on.')));
+        : empty('Google Drive sync is off', 'Conflicts only happen when a vault syncs with Google Drive. Turn it on with `korsa config set storage.providers.gdrive.enabled true`.')));
 }

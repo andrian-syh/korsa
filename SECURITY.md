@@ -70,7 +70,7 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 
 - **Secret scanner:** 19 patterns cover common API keys, access tokens, private keys, and passwords in URLs. A match stops the load, save, or upload. The scanner recognizes known formats only, so an unusual secret can pass.
 - **Private text in memory:** `korsa mem` and the MCP tools replace `<private>...</private>` with `[REDACTED]` before they write. Files you edit yourself are not changed.
-- **Google access:** korsa asks for the `drive.file` scope, which covers only files it created, or for `drive.appdata` when `storage.gdrive.space` is `appDataFolder`.
+- **Google access:** korsa asks for the `drive.file` scope, which covers only files it created, or for `drive.appdata` when `storage.providers.gdrive.space` is `appDataFolder`.
 - **Configuration files:** korsa refuses to merge into a file it cannot parse. `korsa connect` saves the previous version as `.bak`.
 - **Dashboard:** `korsa ui` checks the `Host` and `Origin` headers, requires a token for every change, and serves its pages under a Content Security Policy that blocks inline and third-party code.
 - **Recalled memory:** each response is wrapped in `<korsa_memory_data trust="historical-data">`, and matching tags in the content are escaped. This lowers the risk of prompt injection and cannot remove it.

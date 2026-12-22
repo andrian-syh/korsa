@@ -72,7 +72,7 @@ test('korsa setup persists Plane B machine config and connects MCP servers clean
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-setup-vault-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-setup-home-'));
   try {
-    assert.equal(await runCli(['init', vault, '--project', 'demo', '--sync', 'local']), 0);
+    assert.equal(await runCli(['init', vault, '--project', 'demo']), 0);
     assert.equal(
       await runCli([
         'setup',

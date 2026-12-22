@@ -26,7 +26,7 @@ const parseToml = (raw: string): Doc => JSON.parse(JSON.stringify(parse(raw)));
 function setup(t: TestContext, files: Record<string, string> = {}, targets?: string[]) {
   const [vault, home] = ['v', 'h'].map((n) => fs.mkdtempSync(path.join(os.tmpdir(), `korsa-hc-${n}-`)));
   t.after(() => [vault, home].forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
-  initVault({ vaultDir: vault, project: 'demo', sync: 'local', targets });
+  initVault({ vaultDir: vault, project: 'demo', targets });
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(vault, rel)), { recursive: true });
     fs.writeFileSync(path.join(vault, rel), text);

@@ -14,7 +14,7 @@ Start with [the CLI](#the-cli), then open the section for each agent you use.
 
 ```bash
 npm install -g korsa
-korsa init ./my-vault --project app --sync local
+korsa init ./my-vault --project app
 korsa setup --vault ./my-vault --yes
 ```
 
@@ -249,7 +249,13 @@ Delete the agent from `targets` in `korsa.yaml`, then run `korsa sync`. korsa de
 
 ## Google Drive sync
 
-Google Drive sync keeps one vault on several devices. Set `storage.sync` to `gdrive` in `korsa.yaml`, or create the vault with `korsa init --sync gdrive`.
+Memory is always saved in the vault on this device. Sync is a separate choice and starts turned off. Google Drive sync keeps one vault on several devices:
+
+```bash
+korsa setup --sync gdrive
+```
+
+`korsa setup --sync none` turns every sync provider off again. With both `gdrive` and `git` on, each vault folder belongs to one of them; see `storage.folders` in the [reference](docs/reference.md#settings).
 
 ### Sign in
 

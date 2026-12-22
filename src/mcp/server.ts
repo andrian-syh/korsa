@@ -20,6 +20,7 @@ import {
   unitsByRef,
   type RecallKind,
 } from '../core/recall.js';
+import { planSync } from '../core/sync-plan.js';
 import { readVaultDoc, saveVaultDoc, VaultDocError } from '../core/vault-doc.js';
 import { KORSA_VERSION } from '../core/version.js';
 import { loadConflicts, resolveDriveConflict } from '../sync/gdrive-engine.js';
@@ -279,7 +280,7 @@ async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
   return {
     vaultId: cfg.vault.id,
     project: compiled.ir.project,
-    syncMode: cfg.storage.sync,
+    syncMode: planSync(cfg.storage).mode,
     metrics: compiled.budget.metrics,
     driftOk: drift.ok,
     diagnostics: compiled.allDiagnostics,

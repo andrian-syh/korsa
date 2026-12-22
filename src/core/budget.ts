@@ -8,12 +8,11 @@ import type {
   CompileScope,
   Diagnostic,
   KorsaVaultConfig,
+  LintLimitsConfig,
   PlannedWrite,
   TokenEstimatorConfig,
 } from './types.js';
 
-export const DEFAULT_AGENTS_MD_TARGET_LINES = 80;
-export const DEFAULT_AGENTS_MD_TARGET_BYTES = 3_072;
 export const DEFAULT_AGENTS_MD_WARN_LINES = 120;
 export const DEFAULT_AGENTS_MD_WARN_BYTES = 4_096;
 export const DEFAULT_AGENTS_MD_MAX_LINES = 180;
@@ -39,7 +38,13 @@ export const DEFAULT_CLAUDE_SKILL_LISTING_BUDGET_CHARS = 16_000;
 
 export const DEFAULT_CURSOR_MAX_RULE_LINES = 500;
 
-export const DEFAULT_SKILL_NAME_MAX_CHARS = 64;
+export const DEFAULT_LINT_LIMITS: Required<LintLimitsConfig> = {
+  topicMaxBytes: 8_192,
+  topicMaxLiveEntries: 40,
+  workingStaleDays: 14,
+  coreInvariantsMaxLines: 60,
+};
+
 export const DEFAULT_SKILL_DESC_MAX_CHARS = 1_024;
 export const DEFAULT_SKILL_BODY_MAX_LINES = 500;
 export const DEFAULT_SKILL_BODY_MAX_TOKENS = 5_000;

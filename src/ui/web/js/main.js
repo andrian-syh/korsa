@@ -86,7 +86,7 @@ async function updateShell(route) {
   }
   try {
     const o = await app.overview();
-    metaEl.textContent = `${o.project} · ${syncName(o.syncMode)}`;
+    metaEl.textContent = `${o.project} · Sync: ${syncName(o.syncMode)}`;
     counts.conflicts.textContent = o.conflictsCount || '';
     counts.conflicts.hidden = o.conflictsCount === 0;
   } catch (err) {

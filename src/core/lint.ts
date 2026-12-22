@@ -1,14 +1,7 @@
 import fs from 'node:fs';
-import { countLines } from './budget.js';
+import { countLines, DEFAULT_LINT_LIMITS } from './budget.js';
 import { loadProjectMemory, supersededIds, type LoadedProjectMemory } from './memory.js';
-import type { CanonicalIR, Diagnostic, LintLimitsConfig } from './types.js';
-
-export const DEFAULT_LINT_LIMITS: Required<LintLimitsConfig> = {
-  topicMaxBytes: 8_192,
-  topicMaxLiveEntries: 40,
-  workingStaleDays: 14,
-  coreInvariantsMaxLines: 60,
-};
+import type { CanonicalIR, Diagnostic } from './types.js';
 
 export const CORE_INVARIANTS_MAX_BYTES = 4_000;
 

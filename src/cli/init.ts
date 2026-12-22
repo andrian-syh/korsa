@@ -6,13 +6,15 @@ import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
 import { renderProjectCatalog, loadProjectMemory } from '../core/memory.js';
 import { resolvePlaneAPaths, validateKebabSlug } from '../core/paths.js';
-import type { HarnessId, SyncBackendMode } from '../core/types.js';
+import { SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
+import type { HarnessId, SyncProviderId } from '../core/types.js';
 
 export interface InitOptions {
   vaultDir: string;
   vaultName?: string;
   project?: string;
-  sync?: SyncBackendMode;
+  /** Sync providers to turn on. Memory is always stored locally, with or without one. */
+  sync?: readonly SyncProviderId[];
   targets?: HarnessId[];
   force?: boolean;
 }
@@ -23,6 +25,13 @@ export interface InitResult {
   project: string;
   created: string[];
   skipped: string[];
+}
+
+export function parseProviders(names: readonly string[]): SyncProviderId[] {
+  if (names.length === 1 && names[0] === 'none') return [];
+  const unknown = names.find((n) => !(SYNC_PROVIDER_IDS as readonly string[]).includes(n));
+  if (unknown !== undefined) throw new Error(`Unknown sync provider "${unknown}": expected ${SYNC_PROVIDER_IDS.join(', ')}, or none`);
+  return SYNC_PROVIDER_IDS.filter((id) => names.includes(id));
 }
 
 function writeIfAllowed(absPath: string, relLabel: string, content: string, force: boolean, result: InitResult): void {
@@ -43,7 +52,7 @@ export function initVault(options: InitOptions): InitResult {
   const config = defaultVaultConfig({
     vaultName: options.vaultName ?? (path.basename(vaultDir) || 'korsa-vault'),
     defaultProject: project,
-    sync: options.sync ?? 'gdrive',
+    sync: options.sync,
     targets: options.targets,
   });
 

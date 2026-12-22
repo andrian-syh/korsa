@@ -17,9 +17,13 @@ Commands exit `0` on success and `1` on an error or a failed check.
 
 | Command | What it does |
 | :--- | :--- |
-| `korsa init [dir]` | Creates a vault. `--sync gdrive\|local\|git\|hybrid` (default `gdrive`), `--project`, `--name`, `--targets a,b`, `--force` to rewrite the starter files |
-| `korsa setup` | Saves the device name, author, and default vault. `--device-id`, `--by`, `--connect a,b`, `--yes` to skip the questions |
+| `korsa init [dir]` | Creates a vault. `--sync gdrive,git` to turn on sync, `--project`, `--name`, `--targets a,b`, `--force` to rewrite the starter files |
+| `korsa setup` | Saves the device name, author, and default vault. `--device-id`, `--by`, `--sync gdrive,git\|none`, `--connect a,b`, `--yes` to skip the questions |
 | `korsa connect <agent>` | Adds the MCP server to an agent: `claude-code`, `antigravity`, `codex`, or `opencode`. `--plugin` installs the plugin, `--out <dir>` changes its folder |
+| `korsa config list` | Shows every setting, its value, and what it does |
+| `korsa config get <key>` | Prints one value |
+| `korsa config set <key> <value>` | Changes one. Lists use commas; switches take `on` or `off` |
+| `korsa config unset <key>` | Restores the default |
 
 ## Compile
 
@@ -108,19 +112,28 @@ File and folder names use lowercase letters, digits, and hyphens. A line `{{incl
 | `subdir` | Folder of the repository the rule belongs to |
 | `harnesses` | Agents that receive the rule. Default: all |
 
-## Settings in `korsa.yaml`
+## Settings
+
+`korsa config list` prints every setting with its current value. `korsa config set` checks the value and keeps the comments in the file. You can also edit `korsa.yaml` yourself.
+
+These live in `korsa.yaml` and travel with the vault:
 
 | Setting | Meaning |
 | :--- | :--- |
-| `vault.id` | Identifies the vault in Google Drive. Do not change it after the first sync |
+| `vault.name` | Name shown in the dashboard and in Google Drive |
 | `defaultProject` | The project used without `--project` |
 | `targets` | Agents to write files for: `claude-code`, `antigravity`, `codex`, `opencode`, `cursor`, `copilot` |
-| `storage.sync` | `local`, `gdrive`, `git`, or `hybrid` |
-| `storage.include` | Vault folders to sync |
-| `storage.gdrive.space` | `drive` for a visible folder, `appDataFolder` for hidden app storage |
-| `storage.git.manageTiers` | Folders that belong to Git in `hybrid` mode. Default: `shared` and `skills` |
 | `globalReserveTokens` | Antigravity tokens set aside for your global rules. Default: 4000 |
-| `budgets` | Your own limits, such as `agentsMdMaxLines` or `codexMaxChainBytes` |
+| `storage.providers.gdrive.enabled`, `storage.providers.git.enabled` | Sync providers. Both start off |
+| `storage.providers.gdrive.space` | `drive` for a visible folder, `appDataFolder` for hidden app storage |
+| `storage.folders.<folder>` | Owner of `core`, `projects`, `shared`, or `skills` when both providers are on. Default: `gdrive` for the first two, `git` for the others |
+| `budgets.*`, `lint.*` | Your own size limits and warning levels |
+
+`vault.id` identifies the vault in Google Drive. Do not change it after the first sync.
+
+The sync mode follows from the providers: none keeps the vault on this device, one syncs every folder, and two share the vault by folder. No file has two owners, and `korsa.yaml` belongs to the owner of `core`. Memory is saved locally in every mode and has no switch.
+
+These live outside the vault and apply to this device only: `deviceId`, `author`, and `defaultVaultDir`.
 
 ## Size limits
 

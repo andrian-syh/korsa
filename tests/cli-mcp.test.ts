@@ -21,7 +21,7 @@ test('End-to-end CLI flow (init -> sync -> check -> drift -> doctor -> mem -> re
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-e2e-'));
   const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-home-'));
   try {
-    assert.equal(await runCli(['init', vault, '--project', 'app', '--sync', 'local']), 0);
+    assert.equal(await runCli(['init', vault, '--project', 'app']), 0);
     assert.ok(!fs.existsSync(path.join(vault, '.git')), 'init must not require or create .git');
 
     assert.equal(await runCli(['sync', '--vault', vault, '--home', fakeHome]), 0);
@@ -68,7 +68,7 @@ test('End-to-end CLI flow (init -> sync -> check -> drift -> doctor -> mem -> re
 test('Dual-Era MCP handler supports both 2026-07-28 stateless and legacy 2025-11-25 clients', async () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-mcp-'));
   try {
-    assert.equal(await runCli(['init', vault, '--project', 'demo', '--sync', 'local']), 0);
+    assert.equal(await runCli(['init', vault, '--project', 'demo']), 0);
     const ctx = { vaultDir: vault, project: 'demo', device: 'testbox', harness: 'mcp' };
 
     // 1. MCP 2026-07-28 stateless discovery without prior initialize.

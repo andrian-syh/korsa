@@ -4,8 +4,12 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { loadMachineConfig, loadVaultConfig, saveMachineConfig } from '../core/config.js';
 import { defaultDeviceSlug, resolvePlaneBPaths, validateKebabSlug } from '../core/paths.js';
+import { changeSetting } from '../core/settings-store.js';
+import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
+import type { SyncProviderId } from '../core/types.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
 import { connectHarnessMcp, type ConnectResult } from './connect.js';
+import { parseProviders } from './init.js';
 
 export interface SetupOptions {
   homeDir?: string;
@@ -13,6 +17,8 @@ export interface SetupOptions {
   deviceId?: string;
   author?: string;
   connectHarnesses?: string[];
+  /** Sync providers to leave on in the default vault. Undefined keeps the current choice. */
+  sync?: SyncProviderId[];
   yes?: boolean;
 }
 
@@ -45,6 +51,7 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
   let deviceId = defaultDevice;
   let author = defaultAuthor;
   let defaultVaultDir = candidateVault;
+  let sync = options.sync;
 
   const interactive = !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
   if (interactive) {
@@ -56,6 +63,11 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
       if (aIn) author = aIn;
       const vIn = (await rl.question(`Default vault directory [${defaultVaultDir ?? 'none'}]: `)).trim();
       if (vIn && vIn.toLowerCase() !== 'none') defaultVaultDir = path.resolve(vIn);
+      if (!sync && defaultVaultDir) {
+        const current = planSync(loadVaultConfig(defaultVaultDir).storage).active.join(',') || 'none';
+        const sIn = (await rl.question(`Sync with (gdrive, git, or none) [${current}]: `)).trim().toLowerCase();
+        if (sIn) sync = parseProviders(sIn.split(',').map((s) => s.trim()).filter(Boolean));
+      }
     } finally {
       rl.close();
     }
@@ -71,6 +83,13 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
     },
     homeDir,
   );
+
+  if (sync) {
+    if (!defaultVaultDir) throw new Error('Cannot change sync without a vault directory. Pass --vault <dir>.');
+    for (const id of SYNC_PROVIDER_IDS) {
+      changeSetting({ vaultDir: defaultVaultDir, homeDir }, `storage.providers.${id}.enabled`, sync.includes(id));
+    }
+  }
 
   const connected: ConnectResult[] = [];
   const targets = options.connectHarnesses ?? [];
@@ -107,6 +126,7 @@ export async function cmdSetup(args: ParsedArgs): Promise<number> {
     deviceId: stringFlag(args.flags, 'device-id'),
     author: stringFlag(args.flags, 'actor') ?? stringFlag(args.flags, 'by'),
     connectHarnesses: csvFlag(args.flags, 'connect'),
+    sync: stringFlag(args.flags, 'sync') === undefined ? undefined : parseProviders(csvFlag(args.flags, 'sync')),
     yes: boolFlag(args.flags, 'yes'),
   });
 

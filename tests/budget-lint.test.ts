@@ -75,7 +75,7 @@ test('Budget engine enforces R2 AGENTS.md caps, Codex 32 KiB chain, and Antigrav
 test('lintVault catches device paths, deep skill references, and stale working handoffs', () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-lint-'));
   try {
-    initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+    initVault({ vaultDir: vault, project: 'demo' });
 
     // Machine-specific Windows path in rule.
     atomicWriteFileSync(

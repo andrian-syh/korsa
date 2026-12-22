@@ -49,6 +49,12 @@ An error in steps 1 to 5 stops the run before step 6.
 - **May korsa delete it?** Only if it still has the recorded hash.
 - **Which entries in a shared file belong to korsa?** Those listed in the record. Everything else is the user's.
 
+## Settings
+
+`src/core/settings.ts` lists every setting with its type, default, and scope. Validation of `korsa.yaml` and `korsa config` both read that table, so a new setting is one new row. `settings-store.ts` changes a value in place and keeps the comments of the user.
+
+`src/core/sync-plan.ts` derives the sync mode and the owner of each folder from the providers that are on. Local storage is not a provider, so nothing can turn memory off.
+
 ## Memory
 
 A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.

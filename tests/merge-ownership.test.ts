@@ -10,7 +10,7 @@ function setup(t: TestContext) {
   const dirs = ['v', 'w', 'h'].map((n) => fs.mkdtempSync(path.join(os.tmpdir(), `korsa-own-${n}-`)));
   t.after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
   const [vault, workspace, home] = dirs;
-  initVault({ vaultDir: vault, project: 'demo', sync: 'local' });
+  initVault({ vaultDir: vault, project: 'demo' });
   const put = (root: string, rel: string, text: string) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), text);

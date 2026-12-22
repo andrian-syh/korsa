@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
+import { planSync } from '../core/sync-plan.js';
 import { defaultDeviceSlug } from '../core/paths.js';
 import { GoogleDriveClient } from '../sync/gdrive-api.js';
 import {
@@ -71,7 +72,7 @@ export async function cmdCloud(args: ParsedArgs): Promise<number> {
   }
 
   const { homeDir, vaultDir, config, device } = resolveCloudContext(args.flags);
-  const space = config.storage.gdrive?.space ?? 'drive';
+  const space = config.storage.providers.gdrive.space;
 
   if (sub === 'login') {
     const stored = loadStoredDriveAuth(homeDir);
@@ -124,7 +125,7 @@ export async function cmdCloud(args: ParsedArgs): Promise<number> {
     const conflicts = loadConflicts(config.vault.id, homeDir);
     const status = {
       vaultId: config.vault.id,
-      syncMode: config.storage.sync,
+      syncMode: planSync(config.storage).mode,
       space,
       signedIn: Boolean(auth),
       trackedFiles: Object.keys(state.files).length,

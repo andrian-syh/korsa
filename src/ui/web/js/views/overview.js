@@ -110,6 +110,7 @@ export function render(o, _route, app) {
         h('dl', { class: 'facts' },
           h('dt', {}, 'Name'), h('dd', {}, o.vaultName),
           h('dt', {}, 'Project'), h('dd', {}, o.project),
+          h('dt', {}, 'Memory'), h('dd', {}, 'Always saved on this device'),
           h('dt', {}, 'Sync'), h('dd', {}, syncName(o.syncMode)),
           h('dt', {}, 'Agents'), h('dd', {}, o.targets.map(harnessName).join(', ')),
           h('dt', {}, 'ID'), h('dd', { class: 'mono' }, o.vaultId)))),

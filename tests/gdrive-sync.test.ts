@@ -156,7 +156,7 @@ test('Drive sync v2: multi-device sync, stat-cache, 429 retry, 410 re-bootstrap,
     });
 
   try {
-    const initA = initVault({ vaultDir: devA, project: 'demo', sync: 'gdrive' });
+    const initA = initVault({ vaultDir: devA, project: 'demo', sync: ['gdrive'] });
     // Add Plane C file that MUST NEVER sync to Drive.
     atomicWriteFileSync(path.join(devA, 'AGENTS.md'), '# generated plane C\n');
     addTopicEntry({

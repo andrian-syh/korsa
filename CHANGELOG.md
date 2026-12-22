@@ -19,6 +19,9 @@ The first public release.
 - Added `korsa connect` with plugins for Claude Code, Antigravity, Codex, and OpenCode.
 - Added memory for facts, decisions, handoffs, and logs, with search in the terminal and over MCP.
 - Added an MCP server for protocol `2026-07-28` and the earlier versions from `2025-03-26` on.
+- Added `korsa config` to list, check, and change every setting.
+- Added sync as a choice: a new vault stays on this device until you turn on Google Drive, Git, or both.
+- Added sharing of the vault by folder when both sync providers are on.
 - Added Google Drive sync with merging of topics and logs, and a choice between versions for other conflicts.
 - Added sign-in to Google Drive from a browser or from a machine without one.
 - Added an optional Git layer that commits the vault and checks commits with hooks.

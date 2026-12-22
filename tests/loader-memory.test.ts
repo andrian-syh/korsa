@@ -19,7 +19,7 @@ import { buildRecallUnits, formatRecallHits, recall, spotlightWrap, unitsByRef }
 
 function makeTempVault(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-loader-'));
-  initVault({ vaultDir: dir, project: 'demo', sync: 'local' });
+  initVault({ vaultDir: dir, project: 'demo' });
   return dir;
 }
 

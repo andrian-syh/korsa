@@ -6,17 +6,21 @@ import { normalizeLf } from './frontmatter.js';
 import { atomicWriteFileSync } from './fs-atomic.js';
 import { resolvePlaneAPaths, resolvePlaneBPaths, validateKebabSlug } from './paths.js';
 import { assertNoSecrets } from './secrets.js';
+import { assertValidSettings, HARNESS_IDS, readPath } from './settings.js';
 import type {
-  DriveSpaceMode,
   HarnessId,
   KorsaVaultConfig,
   MachineConfig,
-  SyncBackendMode,
+  SyncProviderId,
 } from './types.js';
 
-const VALID_SYNC_MODES = new Set<SyncBackendMode>(['local', 'gdrive', 'git', 'hybrid']);
-const VALID_DRIVE_SPACES = new Set<DriveSpaceMode>(['drive', 'appDataFolder']);
-const VALID_TIERS = new Set(['core', 'projects', 'shared', 'skills']);
+/** Keys of an earlier format and what replaced them, so an old file fails with a way forward. */
+const REPLACED_KEYS: Record<string, string> = {
+  'storage.sync': 'storage.providers.gdrive.enabled and storage.providers.git.enabled',
+  'storage.include': 'storage.folders',
+  'storage.gdrive': 'storage.providers.gdrive',
+  'storage.git': 'storage.providers.git',
+};
 
 export function generateVaultId(): string {
   return `vlt_${crypto.randomBytes(8).toString('hex')}`;
@@ -25,7 +29,7 @@ export function generateVaultId(): string {
 export function defaultVaultConfig(options?: {
   vaultName?: string;
   defaultProject?: string;
-  sync?: SyncBackendMode;
+  sync?: readonly SyncProviderId[];
   targets?: HarnessId[];
 }): KorsaVaultConfig {
   const project = validateKebabSlug(options?.defaultProject ?? 'default', 'defaultProject');
@@ -36,18 +40,14 @@ export function defaultVaultConfig(options?: {
       name: options?.vaultName?.trim() || 'korsa-vault',
     },
     defaultProject: project,
-    targets: options?.targets ?? ['claude-code', 'antigravity', 'codex', 'opencode', 'cursor', 'copilot'],
+    targets: options?.targets ?? [...HARNESS_IDS],
     globalReserveTokens: 4000,
     storage: {
-      sync: options?.sync ?? 'gdrive',
-      include: ['core', 'projects', 'shared', 'skills'],
-      gdrive: {
-        space: 'drive',
-        autoSyncSeconds: 300,
+      providers: {
+        gdrive: { enabled: options?.sync?.includes('gdrive') ?? false, space: 'drive' },
+        git: { enabled: options?.sync?.includes('git') ?? false, remote: 'origin', branch: 'main' },
       },
-      git: {
-        enabled: false,
-      },
+      folders: { core: 'gdrive', projects: 'gdrive', shared: 'git', skills: 'git' },
     },
     tokenEstimator: {
       bytesDivisor: 3.5,
@@ -65,6 +65,11 @@ export function loadVaultConfig(vaultDir: string): KorsaVaultConfig {
 
   const raw = normalizeLf(fs.readFileSync(vaultConfigFile, 'utf8'));
   assertNoSecrets(raw, 'korsa.yaml');
+  return parseVaultConfig(raw);
+}
+
+/** Validates the text of a korsa.yaml and fills in the defaults. */
+export function parseVaultConfig(raw: string): KorsaVaultConfig {
   let parsed: Partial<KorsaVaultConfig> | null;
   try {
     parsed = YAML.parse(raw) as Partial<KorsaVaultConfig> | null;
@@ -75,6 +80,13 @@ export function loadVaultConfig(vaultDir: string): KorsaVaultConfig {
     throw new Error('Invalid korsa.yaml: root must be a YAML object');
   }
 
+  for (const [key, replacement] of Object.entries(REPLACED_KEYS)) {
+    if (readPath(parsed, key) !== undefined) {
+      throw new Error(`korsa.yaml uses "${key}", which was replaced by ${replacement}`);
+    }
+  }
+  assertValidSettings(parsed, 'vault', 'korsa.yaml');
+
   const defaults = defaultVaultConfig();
   const defaultProject = validateKebabSlug(
     typeof parsed.defaultProject === 'string' && parsed.defaultProject.trim()
@@ -83,33 +95,16 @@ export function loadVaultConfig(vaultDir: string): KorsaVaultConfig {
     'korsa.yaml defaultProject',
   );
 
-  const syncMode = parsed.storage?.sync ?? defaults.storage.sync;
-  if (!VALID_SYNC_MODES.has(syncMode)) {
-    throw new Error(`Invalid storage.sync "${String(syncMode)}" in korsa.yaml: expected local | gdrive | git | hybrid`);
-  }
 
-  const driveSpace = parsed.storage?.gdrive?.space ?? 'drive';
-  if (!VALID_DRIVE_SPACES.has(driveSpace)) {
-    throw new Error(`Invalid storage.gdrive.space "${String(driveSpace)}" in korsa.yaml: expected drive | appDataFolder`);
-  }
-
-  if (
-    parsed.storage?.gdrive?.rootFolderId !== undefined &&
-    !/^[A-Za-z0-9_-]+$/.test(String(parsed.storage.gdrive.rootFolderId))
-  ) {
-    throw new Error('Invalid storage.gdrive.rootFolderId in korsa.yaml');
+  const rootFolderId = parsed.storage?.providers?.gdrive?.rootFolderId;
+  if (rootFolderId !== undefined && !/^[A-Za-z0-9_-]+$/.test(String(rootFolderId))) {
+    throw new Error('Invalid storage.providers.gdrive.rootFolderId in korsa.yaml');
   }
 
   if (parsed.vault?.id !== undefined) {
     const rawId = typeof parsed.vault.id === 'string' ? parsed.vault.id.trim() : '';
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(rawId)) {
       throw new Error('Invalid vault.id in korsa.yaml: must match [A-Za-z0-9_-]{1,64}');
-    }
-  }
-
-  if (parsed.globalReserveTokens !== undefined) {
-    if (typeof parsed.globalReserveTokens !== 'number' || !Number.isFinite(parsed.globalReserveTokens) || parsed.globalReserveTokens < 0) {
-      throw new Error('Invalid globalReserveTokens in korsa.yaml: must be a finite number >= 0');
     }
   }
 
@@ -129,14 +124,6 @@ export function loadVaultConfig(vaultDir: string): KorsaVaultConfig {
     }
   }
 
-  const include = Array.isArray(parsed.storage?.include)
-    ? parsed.storage.include.filter((t): t is 'core' | 'projects' | 'shared' | 'skills' => VALID_TIERS.has(String(t)))
-    : defaults.storage.include;
-
-  const targets = Array.isArray(parsed.targets) && parsed.targets.length > 0
-    ? parsed.targets.map((t) => String(t).trim()).filter(Boolean)
-    : defaults.targets;
-
   return {
     ...defaults,
     ...parsed,
@@ -147,19 +134,14 @@ export function loadVaultConfig(vaultDir: string): KorsaVaultConfig {
       name: typeof parsed.vault?.name === 'string' && parsed.vault.name.trim() ? parsed.vault.name.trim() : defaults.vault.name,
     },
     defaultProject,
-    targets,
+    targets: parsed.targets ?? defaults.targets,
+    globalReserveTokens: parsed.globalReserveTokens ?? defaults.globalReserveTokens,
     storage: {
-      sync: syncMode,
-      include: include.length > 0 ? include : defaults.storage.include,
-      gdrive: {
-        ...defaults.storage.gdrive,
-        ...(parsed.storage?.gdrive ?? {}),
-        space: driveSpace,
+      providers: {
+        gdrive: { ...defaults.storage.providers.gdrive, ...parsed.storage?.providers?.gdrive },
+        git: { ...defaults.storage.providers.git, ...parsed.storage?.providers?.git },
       },
-      git: {
-        enabled: parsed.storage?.git?.enabled ?? (syncMode === 'git' || syncMode === 'hybrid'),
-        ...(parsed.storage?.git?.manageTiers ? { manageTiers: parsed.storage.git.manageTiers } : {}),
-      },
+      folders: { ...defaults.storage.folders, ...parsed.storage?.folders },
     },
     tokenEstimator: {
       ...defaults.tokenEstimator,

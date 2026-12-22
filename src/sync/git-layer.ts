@@ -5,54 +5,10 @@ import { promisify } from 'node:util';
 import { loadVaultConfig } from '../core/config.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
 import { assertNoSecrets } from '../core/secrets.js';
-import type { KorsaVaultConfig } from '../core/types.js';
+import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
 
 const execFileAsync = promisify(execFile);
 
-export type VaultTier = 'core' | 'projects' | 'shared' | 'skills';
-
-export interface HybridOwnershipPlan {
-  syncMode: KorsaVaultConfig['storage']['sync'];
-  gitEnabled: boolean;
-  gitTiers: VaultTier[];
-  gdriveTiers: VaultTier[];
-  warnings: string[];
-}
-
-/**
- * Computes deterministic tier ownership between Google Drive and optional Git.
- * In `hybrid` mode, explicitly prevents overlapping ownership unless the user configured no split.
- */
-export function planHybridOwnership(config: KorsaVaultConfig): HybridOwnershipPlan {
-  const mode = config.storage.sync;
-  const gitEnabled = Boolean(config.storage.git?.enabled || mode === 'git' || mode === 'hybrid');
-  const allIncluded: VaultTier[] = config.storage.include.length > 0
-    ? config.storage.include
-    : ['core', 'projects', 'shared', 'skills'];
-  const warnings: string[] = [];
-
-  if (mode === 'local') {
-    return { syncMode: mode, gitEnabled: false, gitTiers: [], gdriveTiers: [], warnings };
-  }
-  if (mode === 'gdrive') {
-    return { syncMode: mode, gitEnabled: false, gitTiers: [], gdriveTiers: [...allIncluded], warnings };
-  }
-  if (mode === 'git') {
-    const gitTiers = config.storage.git?.manageTiers?.length ? config.storage.git.manageTiers : [...allIncluded];
-    return { syncMode: mode, gitEnabled: true, gitTiers: [...gitTiers], gdriveTiers: [], warnings };
-  }
-
-  // Hybrid mode: default split puts team-reviewed shared/ + skills/ in Git and private core/ + projects/ in Drive.
-  const gitTiers: VaultTier[] = config.storage.git?.manageTiers?.length
-    ? [...config.storage.git.manageTiers]
-    : ['shared', 'skills'];
-  const gitSet = new Set(gitTiers);
-  const gdriveTiers = allIncluded.filter((t) => !gitSet.has(t));
-  if (gdriveTiers.length === 0) {
-    warnings.push('Hybrid mode has all tiers assigned to Git; consider setting storage.sync to "git" instead.');
-  }
-  return { syncMode: mode, gitEnabled, gitTiers, gdriveTiers, warnings };
-}
 
 /**
  * Generates a portable POSIX pre-commit hook script that runs `korsa check`
@@ -163,10 +119,8 @@ export function installGitHooks(vaultDir: string): { preCommit: string; commitMs
   return { preCommit, commitMsg };
 }
 
-export function buildGitStagePaths(plan: HybridOwnershipPlan): string[] {
-  const paths = new Set<string>(['korsa.yaml']);
-  for (const tier of plan.gitTiers) paths.add(tier);
-  return [...paths];
+export function buildGitStagePaths(plan: SyncPlan): string[] {
+  return [...(ownsVaultPath(plan, 'git', 'korsa.yaml') ? ['korsa.yaml'] : []), ...plan.folders.git];
 }
 
 export async function runGit(vaultDir: string, args: readonly string[]): Promise<{ stdout: string; stderr: string }> {
@@ -179,21 +133,21 @@ export async function runGit(vaultDir: string, args: readonly string[]): Promise
 
 export async function getOptionalGitStatus(vaultDir: string): Promise<{
   hasGitDir: boolean;
-  ownership: HybridOwnershipPlan;
+  plan: SyncPlan;
   branch?: string;
   dirtyFiles?: string[];
 }> {
   const resolved = path.resolve(vaultDir);
   const config = loadVaultConfig(resolved);
-  const ownership = planHybridOwnership(config);
+  const plan = planSync(config.storage);
   const hasGitDir = fs.existsSync(path.join(resolved, '.git'));
   if (!hasGitDir) {
-    return { hasGitDir: false, ownership };
+    return { hasGitDir: false, plan };
   }
   const branchRes = await runGit(resolved, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => ({ stdout: 'unknown', stderr: '' }));
   const statusRes = await runGit(resolved, ['status', '--porcelain']).catch(() => ({ stdout: '', stderr: '' }));
   const dirtyFiles = statusRes.stdout ? statusRes.stdout.split(/\r?\n/).filter(Boolean) : [];
-  return { hasGitDir: true, ownership, branch: branchRes.stdout, dirtyFiles };
+  return { hasGitDir: true, plan, branch: branchRes.stdout, dirtyFiles };
 }
 
 export async function syncOptionalGit(options: {
@@ -203,15 +157,15 @@ export async function syncOptionalGit(options: {
 }): Promise<{ staged: string[]; committed: boolean; message: string }> {
   const resolved = path.resolve(options.vaultDir);
   const config = loadVaultConfig(resolved);
-  const ownership = planHybridOwnership(config);
-  if (!ownership.gitEnabled) {
-    throw new Error('Optional Git layer is disabled in korsa.yaml (set storage.sync to "git" or "hybrid", or storage.git.enabled: true).');
+  const plan = planSync(config.storage);
+  if (!plan.active.includes('git')) {
+    throw new Error('Git sync is off. Turn it on with "korsa config set storage.providers.git.enabled true".');
   }
   if (!fs.existsSync(path.join(resolved, '.git'))) {
     throw new Error(`No .git directory at "${resolved}".`);
   }
 
-  const stagePaths = buildGitStagePaths(ownership).filter((p) => fs.existsSync(path.join(resolved, p)));
+  const stagePaths = buildGitStagePaths(plan).filter((p) => fs.existsSync(path.join(resolved, p)));
   const rawDefault = `chore(korsa): sync vault ${config.vault.name}`;
   const defaultMsg = rawDefault.length <= 50 ? rawDefault : 'chore(korsa): sync vault';
   const message = options.message?.trim() || defaultMsg;

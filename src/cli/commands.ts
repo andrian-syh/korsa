@@ -5,9 +5,10 @@ import { syncClaudeNativeMemoryPointer } from '../adapters/claude-native-memory.
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
 import { resolvePlaneAPaths, resolvePlaneBPaths } from '../core/paths.js';
-import type { CompileScope, Diagnostic, HarnessId, SyncBackendMode } from '../core/types.js';
+import { planSync } from '../core/sync-plan.js';
+import type { CompileScope, Diagnostic, HarnessId } from '../core/types.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
-import { initVault } from './init.js';
+import { initVault, parseProviders } from './init.js';
 import { runCompilePipeline } from './pipeline.js';
 
 function resolvePaths(flags: Record<string, string | boolean>) {
@@ -49,16 +50,13 @@ function printDiagnostics(diagnostics: readonly Diagnostic[]): void {
 
 export function cmdInit(args: ParsedArgs): number {
   const vaultDir = path.resolve(args.positional[0] ?? stringFlag(args.flags, 'vault') ?? process.cwd());
-  const rawSync = stringFlag(args.flags, 'sync') ?? 'gdrive';
-  if (rawSync !== 'local' && rawSync !== 'gdrive' && rawSync !== 'git' && rawSync !== 'hybrid') {
-    throw new Error(`Invalid --sync "${rawSync}": expected local | gdrive | git | hybrid`);
-  }
+  const sync = parseProviders(csvFlag(args.flags, 'sync'));
   const targets = [...csvFlag(args.flags, 'target'), ...csvFlag(args.flags, 'targets')] as HarnessId[];
   const res = initVault({
     vaultDir,
     vaultName: stringFlag(args.flags, 'name'),
     project: stringFlag(args.flags, 'project'),
-    sync: rawSync as SyncBackendMode,
+    sync,
     targets: targets.length > 0 ? targets : undefined,
     force: boolFlag(args.flags, 'force'),
   });
@@ -291,7 +289,7 @@ export async function cmdDoctor(args: ParsedArgs): Promise<number> {
     checks.push({
       name: 'storage-mode',
       ok: true,
-      detail: `sync=${cfg.storage.sync}, targets=[${cfg.targets.join(', ')}], gitRequired=false`,
+      detail: `memory=on, sync=${planSync(cfg.storage).mode}, targets=[${cfg.targets.join(', ')}]`,
     });
 
     const compiled = await runCompilePipeline({

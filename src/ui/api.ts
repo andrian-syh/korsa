@@ -8,6 +8,7 @@ import { loadProjectMemory } from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { isDerivedCatalogRelPath, listPlaneAFiles } from '../core/plane-a.js';
 import { buildRecallUnits, recall } from '../core/recall.js';
+import { planSync } from '../core/sync-plan.js';
 import type { DriftReport } from '../core/types.js';
 import { readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode } from '../core/vault-doc.js';
 import { loadConflicts, loadDriveSyncState, resolveDriveConflict } from '../sync/gdrive-engine.js';
@@ -118,7 +119,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         vaultId: cfg.vault.id,
         vaultName: cfg.vault.name,
         project: compiled.ir.project,
-        syncMode: cfg.storage.sync,
+        syncMode: planSync(cfg.storage).mode,
         targets: compiled.ir.config.targets,
         budget: { metrics: compiled.budget.metrics, limits: compiled.budget.limits },
         drift: driftOf(ctx, compiled),
@@ -199,7 +200,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     }));
     return {
       body: {
-        syncMode: cfg.storage.sync,
+        syncMode: planSync(cfg.storage).mode,
         device: ctx.device,
         lastSyncedAt: loadDriveSyncState(cfg.vault.id, ctx.homeDir).lastSyncedAt ?? null,
         conflicts,

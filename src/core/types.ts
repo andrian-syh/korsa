@@ -9,7 +9,8 @@ export type Tier1HarnessId =
 export type HarnessId = Tier1HarnessId | (string & {});
 
 export type CompileScope = 'project' | 'global';
-export type SyncBackendMode = 'local' | 'gdrive' | 'git' | 'hybrid';
+export type VaultTier = 'core' | 'projects' | 'shared' | 'skills';
+export type SyncProviderId = 'gdrive' | 'git';
 export type DriveSpaceMode = 'drive' | 'appDataFolder';
 export type Visibility = 'private' | 'shared' | 'global';
 export type RuleTrigger = 'glob' | 'model_decision' | 'always_on' | 'manual';
@@ -25,8 +26,6 @@ export interface TokenEstimatorConfig {
 }
 
 export interface BudgetLimitsConfig {
-  agentsMdTargetLines?: number;
-  agentsMdTargetBytes?: number;
   agentsMdWarnLines?: number;
   agentsMdWarnBytes?: number;
   agentsMdMaxLines?: number;
@@ -41,11 +40,9 @@ export interface BudgetLimitsConfig {
   claudeMaxAgentTokens?: number;
   claudeMaxRuleGlobs?: number;
   cursorMaxRuleLines?: number;
-  maxSkillNameChars?: number;
   maxSkillDescriptionChars?: number;
   maxSkillBodyLines?: number;
   maxSkillBodyTokens?: number;
-  maxMcpTools?: number;
 }
 
 export interface LintLimitsConfig {
@@ -56,17 +53,12 @@ export interface LintLimitsConfig {
 }
 
 export interface VaultStorageConfig {
-  sync: SyncBackendMode;
-  include: Array<'core' | 'projects' | 'shared' | 'skills'>;
-  gdrive?: {
-    space?: DriveSpaceMode;
-    rootFolderId?: string;
-    autoSyncSeconds?: number;
+  providers: {
+    gdrive: { enabled: boolean; space: DriveSpaceMode; rootFolderId?: string };
+    git: { enabled: boolean; remote: string; branch: string };
   };
-  git?: {
-    enabled: boolean;
-    manageTiers?: Array<'core' | 'projects' | 'shared' | 'skills'>;
-  };
+  /** Owner of each folder while two or more providers are on. */
+  folders: Record<VaultTier, SyncProviderId>;
 }
 
 export interface KorsaVaultConfig {

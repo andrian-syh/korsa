@@ -32,9 +32,9 @@ export async function cmdGit(args: ParsedArgs): Promise<number> {
       console.log(JSON.stringify(status, null, 2));
     } else {
       console.log(`Git repo present: ${status.hasGitDir ? 'yes' : 'no (optional)'}`);
-      console.log(`Sync mode:        ${status.ownership.syncMode} (gitEnabled=${status.ownership.gitEnabled})`);
-      console.log(`Git tiers:        ${status.ownership.gitTiers.join(', ') || 'none'}`);
-      console.log(`Drive tiers:      ${status.ownership.gdriveTiers.join(', ') || 'none'}`);
+      console.log(`Sync mode:        ${status.plan.mode}`);
+      console.log(`Git folders:      ${status.plan.folders.git.join(', ') || 'none'}`);
+      console.log(`Drive folders:    ${status.plan.folders.gdrive.join(', ') || 'none'}`);
       if (status.branch) console.log(`Branch:           ${status.branch} (${status.dirtyFiles?.length ?? 0} changed)`);
     }
     return 0;

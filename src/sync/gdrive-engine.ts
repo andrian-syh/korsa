@@ -21,7 +21,7 @@ import {
   runWithConcurrency,
   type DriveFileMeta,
 } from './gdrive-api.js';
-import { planHybridOwnership } from './git-layer.js';
+import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
 
 export const DEFAULT_SYNC_CONCURRENCY = 4;
 
@@ -238,7 +238,7 @@ function acquireSyncLock(vaultId: string, homeDir?: string): () => void {
  */
 function scanLocalPlaneAFiles(
   vaultDir: string,
-  includeTiers: readonly string[],
+  plan: SyncPlan,
   prevState: DriveSyncState,
 ): Map<string, LocalFileInfo> {
   const resolvedVault = path.resolve(vaultDir);
@@ -275,7 +275,7 @@ function scanLocalPlaneAFiles(
   };
 
   const configAbs = path.join(resolvedVault, 'korsa.yaml');
-  if (fs.existsSync(configAbs)) {
+  if (ownsVaultPath(plan, 'gdrive', 'korsa.yaml') && fs.existsSync(configAbs)) {
     recordFile(configAbs, 'korsa.yaml');
   }
 
@@ -299,7 +299,7 @@ function scanLocalPlaneAFiles(
     }
   };
 
-  for (const tier of includeTiers) {
+  for (const tier of plan.folders.gdrive) {
     if (!['core', 'projects', 'shared', 'skills'].includes(tier)) continue;
     walk(path.join(resolvedVault, tier));
   }
@@ -405,12 +405,8 @@ function recordConflict(options: {
   };
 }
 
-function isIncludedInTiers(relPath: string, includeTiers: readonly string[]): boolean {
-  if (isDerivedCatalogRelPath(relPath)) return false;
-  if (relPath === 'korsa.yaml') return true;
-  const top = relPath.split('/')[0];
-  return includeTiers.includes(top);
-}
+const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
+  !isDerivedCatalogRelPath(relPath) && ownsVaultPath(plan, 'gdrive', relPath);
 
 /**
  * Bidirectional Google Drive Sync Engine v2 for Plane A.
@@ -430,13 +426,10 @@ export async function syncVaultWithGoogleDrive(options: {
   const config = loadVaultConfig(resolvedVault);
   const vaultId = config.vault.id;
   if (!vaultId) throw new Error('Google Drive sync requires a stable vault.id in korsa.yaml');
-  if (config.storage.sync === 'local' || config.storage.sync === 'git') {
-    throw new Error(
-      `Google Drive sync is disabled for storage.sync="${config.storage.sync}". Set storage.sync to "gdrive" or "hybrid" in korsa.yaml.`,
-    );
+  const plan = planSync(config.storage);
+  if (!plan.active.includes('gdrive')) {
+    throw new Error('Google Drive sync is off. Turn it on with "korsa config set storage.providers.gdrive.enabled true".');
   }
-  const ownership = planHybridOwnership(config);
-  const includeTiers = ownership.gdriveTiers;
   const dryRun = options.dryRun ?? false;
   const concurrency = options.concurrency ?? DEFAULT_SYNC_CONCURRENCY;
 
@@ -445,7 +438,7 @@ export async function syncVaultWithGoogleDrive(options: {
   const nextState: DriveSyncState = {
     version: 1,
     vaultId,
-    rootFolderId: prevState.rootFolderId ?? config.storage.gdrive?.rootFolderId,
+    rootFolderId: prevState.rootFolderId ?? config.storage.providers.gdrive.rootFolderId,
     startPageToken: prevState.startPageToken,
     files: { ...prevState.files },
   };
@@ -490,7 +483,7 @@ export async function syncVaultWithGoogleDrive(options: {
         const rp = f.appProperties?.korsaPath;
         if (!rp || f.trashed) continue;
         const cleanRel = validatePortableRelPath(rp);
-        if (!isIncludedInTiers(cleanRel, includeTiers)) continue;
+        if (!syncsToDrive(plan, cleanRel)) continue;
         const prev = remoteByPath.get(cleanRel);
         if (!prev || compareAscii(f.modifiedTime ?? '', prev.modifiedTime ?? '') >= 0) {
           remoteByPath.set(cleanRel, f);
@@ -536,7 +529,7 @@ export async function syncVaultWithGoogleDrive(options: {
           }
           if (!file || file.appProperties?.korsaVault !== vaultId || !file.appProperties?.korsaPath) continue;
           const cleanRel = validatePortableRelPath(file.appProperties.korsaPath);
-          if (!isIncludedInTiers(cleanRel, includeTiers)) continue;
+          if (!syncsToDrive(plan, cleanRel)) continue;
           remoteRemovedPaths.delete(cleanRel);
           remoteByPath.set(cleanRel, file);
         }
@@ -552,11 +545,11 @@ export async function syncVaultWithGoogleDrive(options: {
     }
 
     // Step 2: Scan local Plane A files using stat-cache.
-    const localFiles = scanLocalPlaneAFiles(resolvedVault, includeTiers, prevState);
+    const localFiles = scanLocalPlaneAFiles(resolvedVault, plan, prevState);
 
     // A side that lost every tracked file is a new folder, a wiped disk, or another account, never a
     // request to delete the whole vault: forget the base so the surviving side restores it.
-    const tracked = Object.keys(prevState.files).filter((p) => p !== 'korsa.yaml' && isIncludedInTiers(p, includeTiers));
+    const tracked = Object.keys(prevState.files).filter((p) => p !== 'korsa.yaml' && syncsToDrive(plan, p));
     const lostOneSide =
       tracked.length > 0 && (!tracked.some((p) => localFiles.has(p)) || !tracked.some((p) => remoteByPath.has(p)));
     const baseFiles: Record<string, SyncStateEntry> = lostOneSide ? {} : prevState.files;
@@ -576,7 +569,7 @@ export async function syncVaultWithGoogleDrive(options: {
     const actions: PlannedAction[] = [];
 
     for (const relPath of allPaths) {
-      if (!isIncludedInTiers(relPath, includeTiers)) continue;
+      if (!syncsToDrive(plan, relPath)) continue;
       const local = localFiles.get(relPath);
       const remote = remoteByPath.get(relPath);
       const prev = baseFiles[relPath];

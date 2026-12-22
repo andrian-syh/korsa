@@ -13,7 +13,6 @@ function makeRichVault(): string {
   initVault({
     vaultDir: vault,
     project: 'demo',
-    sync: 'local',
     targets: ['claude-code', 'antigravity', 'codex', 'cursor', 'copilot'],
   });
 

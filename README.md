@@ -68,7 +68,7 @@ Prerequisite: Node.js 20 or later (`node --version`). This creates a vault, make
 
 ```bash
 npm install -g korsa
-korsa init ./my-vault --project app --sync local
+korsa init ./my-vault --project app
 korsa setup --vault ./my-vault --yes
 korsa sync
 korsa check
@@ -86,7 +86,7 @@ To write the agent files into an existing repository, add `--workspace <dir>` to
 <summary><strong>Other ways in</strong></summary>
 
 - Give an agent the memory tools: `korsa connect claude-code --plugin`, or `antigravity`, `codex`, or `opencode` in place of `claude-code`.
-- Sync the vault between devices through your own Google Drive: `korsa cloud login`, then `korsa cloud sync`.
+- Sync is off until you choose it. Turn on Google Drive with `korsa setup --sync gdrive`, then run `korsa cloud login` and `korsa cloud sync`.
 - Run from source: `npm ci`, `npm run build`, then `node dist/cli.js --help`.
 - Steps for each agent, updates, and removal are in [INSTALL.md](INSTALL.md).
 
@@ -138,6 +138,7 @@ A seventh tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled
 korsa init [dir]                 # create a vault
 korsa setup                      # save this device's name and default vault
 korsa sync                       # write the agent files
+korsa config list                # show every setting; change one with "korsa config set"
 korsa check                      # exit 1 when files are out of date or a limit is exceeded
 korsa budget                     # compare sizes with each agent's limits
 korsa doctor                     # check the configuration and list storage folders
