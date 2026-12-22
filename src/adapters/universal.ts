@@ -6,7 +6,7 @@ import type { AdapterContext, AdapterOutput, CanonicalIR, Diagnostic, HarnessAda
 import { mcpEntries, readMergeBase } from './shared.js';
 
 /** Claude Code is absent on purpose: `.mcp.json` is its only project-level MCP file. */
-const HARNESSES_WITH_OWN_MCP_FILE = new Set(['antigravity', 'codex', 'cursor', 'copilot']);
+const HARNESSES_WITH_OWN_MCP_FILE = new Set(['antigravity', 'codex', 'cursor', 'copilot', 'opencode']);
 
 /**
  * Layer 0 AAIF Universal Floor:

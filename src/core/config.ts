@@ -36,7 +36,7 @@ export function defaultVaultConfig(options?: {
       name: options?.vaultName?.trim() || 'korsa-vault',
     },
     defaultProject: project,
-    targets: options?.targets ?? ['claude-code', 'antigravity', 'codex', 'cursor', 'copilot'],
+    targets: options?.targets ?? ['claude-code', 'antigravity', 'codex', 'opencode', 'cursor', 'copilot'],
     globalReserveTokens: 4000,
     storage: {
       sync: options?.sync ?? 'gdrive',

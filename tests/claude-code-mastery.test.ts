@@ -4,11 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { countExpandedGlobs } from '../src/adapters/claude-code.js';
-import {
-  buildClaudeCodePlugin,
-  evaluateClaudeHook,
-  syncClaudeNativeMemoryPointer,
-} from '../src/adapters/claude-code-plugin.js';
+import { syncClaudeNativeMemoryPointer } from '../src/adapters/claude-native-memory.js';
+import { buildClaudeCodePlugin, evaluateClaudeHook } from '../src/plugins/claude-code.js';
 import { initVault } from '../src/cli/init.js';
 import { runCompilePipeline } from '../src/cli/pipeline.js';
 import { connectHarnessMcp } from '../src/cli/connect.js';
@@ -208,7 +205,7 @@ test('Claude adapter resolves skill {{include}}, validates built-in agent & synt
     const synthRule = String(byPath.get('.claude/skills/rule-on-demand/SKILL.md')?.content ?? '');
     assert.match(synthRule, /user-invocable: false/);
 
-    // MCP filtering: claude-code receives 7 tools (0 korsa_app_* tools); antigravity receives 12.
+    // MCP filtering: claude-code receives 7 tools (0 korsa_app_* tools); antigravity receives 13.
     const ccTools = await handleMcpRequest(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { vaultDir: vault, project: 'demo', device: 'dev', harness: 'claude-code' },
@@ -221,7 +218,7 @@ test('Claude adapter resolves skill {{include}}, validates built-in agent & synt
       { jsonrpc: '2.0', id: 2, method: 'tools/list' },
       { vaultDir: vault, project: 'demo', device: 'dev', harness: 'antigravity' },
     );
-    assert.equal(((agyTools?.result as { tools: unknown[] }).tools ?? []).length, 12);
+    assert.equal(((agyTools?.result as { tools: unknown[] }).tools ?? []).length, 13);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }

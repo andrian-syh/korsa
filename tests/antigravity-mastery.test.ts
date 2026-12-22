@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { expandAntigravityGlobs } from '../src/adapters/antigravity.js';
-import { buildAntigravityPlugin, evaluateAntigravityHook } from '../src/adapters/antigravity-plugin.js';
+import { buildAntigravityPlugin, evaluateAntigravityHook } from '../src/plugins/antigravity.js';
 import { initVault } from '../src/cli/init.js';
 import { runCompilePipeline } from '../src/cli/pipeline.js';
 import { connectHarnessMcp } from '../src/cli/connect.js';
@@ -181,7 +181,7 @@ test('Zero-setup Antigravity plugin bundle and fast hooks work cleanly without t
       { toolCall: { name: 'write_file', args: { Path: path.join(vault, 'core', 'profile.md'), Content: 'safe' } } },
       { vaultDir: vault, project: 'demo', homeDir: home },
     );
-    assert.deepEqual(allowClean, {});
+    assert.deepEqual(allowClean, { decision: 'allow' });
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });

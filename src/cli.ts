@@ -16,19 +16,19 @@ import { KORSA_VERSION } from './core/version.js';
 const HELP_TEXT = `korsa v${KORSA_VERSION} - AI agent context and memory compiler
 
 Usage:
-  korsa setup [--vault <dir>] [--device-id <slug>] [--connect antigravity,claude-code,codex] [--yes]
+  korsa setup [--vault <dir>] [--device-id <slug>] [--connect antigravity,claude-code,codex,opencode] [--yes]
   korsa init [dir] [--project <slug>] [--sync gdrive|local|git|hybrid] [--targets ...]
   korsa sync [--vault <dir>] [--workspace <dir>] [--project <slug>] [--scope project|global] [--claude-native-memory] [--strict] [--dry-run]
   korsa build [--out <dir>] [--strict]
   korsa check [--strict] [--json]
   korsa budget [--json]
   korsa doctor [--json]
-  korsa mem <add|patch|decide|handoff|log> ...
+  korsa mem <add|patch|compact|decide|handoff|log> ...
   korsa recall <query> [--limit n] [--max-tokens n] [--compact] [--refs a,b] [--json]
   korsa mcp [--vault <dir>] [--project <slug>]
-  korsa connect <antigravity|claude-code|codex> [--plugin] [--out <dir>] [--vault <dir>] [--project <slug>]
+  korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--out <dir>] [--vault <dir>] [--project <slug>]
   korsa cloud <login|logout|status|sync|conflicts|resolve> ...
-  korsa git <status|install-hooks|sync> ...
+  korsa git <status|install-hooks|check-commit|sync> ...
   korsa ui [--port 4377] [--vault <dir>]
 `;
 

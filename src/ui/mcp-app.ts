@@ -189,7 +189,7 @@ export function renderMcpAppHtml(): string {
       const q = input.value.trim();
       if (!q) return;
       statusEl.textContent = 'Searching...';
-      const data = await callTool('korsa_recall', { query: q, limit: 6, compact: false });
+      const data = await callTool('korsa_app_recall', { query: q, limit: 6 });
       statusEl.textContent = (data.count || 0) + ' hit(s)';
       const hits = data.hits || [];
       results.replaceChildren(

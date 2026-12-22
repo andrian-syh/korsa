@@ -223,7 +223,7 @@ export function enforceBudgets(
     const posix = toPosixRelPath(w.path);
     if (w.kind !== 'skill' || !posix.endsWith('/SKILL.md') || typeof w.content !== 'string') continue;
     const m = measureWrite(w, est);
-    if (posix.startsWith('.agents/skills/')) {
+    if (posix.startsWith('.agents/skills/') || posix.startsWith('.codex/skills/')) {
       canonicalSkillCatalogChars += skillCatalogChars(w);
     }
     const desc = w.metadata?.description ?? '';
@@ -261,7 +261,8 @@ export function enforceBudgets(
         message: `Skill "${posix}" (${m.lines} lines, ~${m.tokens} tok) exceeds agentskills.io guideline (<${maxSkillLines} lines, <${maxSkillTokens} tok)`,
       });
     }
-    if (config.targets.includes('antigravity')) {
+    const antigravityReads = w.harness === 'universal' || w.harness === 'shared' || w.harness === 'antigravity';
+    if (config.targets.includes('antigravity') && antigravityReads) {
       if (m.lines > DEFAULT_AGY_SKILL_READ_MAX_LINES || m.bytes > DEFAULT_AGY_SKILL_READ_MAX_BYTES) {
         diagnostics.push({
           severity: 'error',

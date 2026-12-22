@@ -12,6 +12,7 @@ import type {
   PlannedWrite,
   RuleTrigger,
 } from '../core/types.js';
+import { isMcpTool, translateTools } from './agent-tools.js';
 import { appliesTo, mcpEntries, readMergeBase } from './shared.js';
 
 const RESERVED_AGENT_NAMES = new Set([
@@ -32,19 +33,11 @@ const AGY_MODEL_TIERS: Record<string, string> = {
   inherit: 'inherit',
 };
 
-const CLAUDE_TO_AGY_TOOLS: Record<string, string> = {
-  Read: 'read_file',
-  Edit: 'edit_file',
-  Write: 'write_file',
-  Bash: 'run_command',
-  WebSearch: 'search_web',
-  Grep: 'run_command',
-  Glob: 'run_command',
-  view_file: 'read_file',
-  replace_file_content: 'edit_file',
-  multi_replace_file_content: 'edit_file',
-  write_to_file: 'write_file',
-};
+/** Extra native tools an agent file may name; a misspelled name can hang the subagent. */
+const AGY_NATIVE_TOOLS = new Set([
+  'send_message', 'call_mcp_tool', 'manage_task', 'schedule', 'define_subagent', 'manage_subagents',
+  'ask_question', 'generate_image', 'list_resources', 'read_resource',
+]);
 
 const RETIRED_HOOK_MATCHERS = /\b(view_file|replace_file_content|multi_replace_file_content|write_to_file|Bash)\b/;
 const FLAT_HOOK_EVENTS = new Set(['SessionStart', 'PreInvocation', 'PostInvocation', 'Stop']);
@@ -95,18 +88,19 @@ export function expandAntigravityGlobs(globs: readonly string[]): string[] {
   return expanded;
 }
 
-function mapAntigravityTools(tools: readonly string[]): string[] {
-  const mapped: string[] = [];
-  const seen = new Set<string>();
-  const source = tools.length > 0 ? tools : ['read_file', 'send_message'];
-  for (const t of source) {
-    const clean = CLAUDE_TO_AGY_TOOLS[t] ?? t;
-    if (!seen.has(clean)) {
-      seen.add(clean);
-      mapped.push(clean);
-    }
-  }
-  return mapped;
+function mapAntigravityTools(agent: CanonicalAgent): { tools: string[]; dropped: string[]; inheritMcp: boolean } {
+  if (agent.tools.length === 0) return { tools: ['read_file', 'send_message'], dropped: [], inheritMcp: true };
+  const inheritMcp = agent.tools.some((t) => isMcpTool(t) || t === 'call_mcp_tool');
+  const { tools, dropped } = translateTools(
+    agent.tools.filter((t) => !isMcpTool(t)),
+    {
+      read: 'read_file', edit: 'edit_file', write: 'write_file', shell: 'run_command', grep: 'grep_search',
+      glob: 'find_by_name', list: 'list_dir', websearch: 'search_web', agent: 'invoke_subagent',
+    },
+    (name) => AGY_NATIVE_TOOLS.has(name),
+  );
+  const always = ['send_message', ...(inheritMcp ? ['call_mcp_tool'] : [])];
+  return { tools: [...new Set([...tools, ...always])], dropped, inheritMcp };
 }
 
 function formatAntigravityRule(
@@ -122,8 +116,7 @@ function formatAntigravityRule(
   return formatMarkdownWithFrontmatter(fm, body);
 }
 
-function formatAntigravityAgent(agent: CanonicalAgent): string {
-  const tools = mapAntigravityTools(agent.tools);
+function formatAntigravityAgent(agent: CanonicalAgent, tools: string[], inheritMcp: boolean): string {
   const hasShell = tools.includes('run_command');
   const fm: Record<string, unknown> = {
     name: agent.name,
@@ -132,6 +125,7 @@ function formatAntigravityAgent(agent: CanonicalAgent): string {
     subagent: true,
     tools,
     commandExecutionPolicy: hasShell ? 'sandbox' : 'off',
+    ...(inheritMcp ? {} : { inheritMcp: false }),
   };
   if (agent.model && agent.model !== 'inherit') {
     fm.model = AGY_MODEL_TIERS[agent.model] ?? agent.model;
@@ -312,6 +306,16 @@ export const antigravityAdapter: HarnessAdapter = {
         });
         continue;
       }
+      const { tools, dropped, inheritMcp } = mapAntigravityTools(agent);
+      if (dropped.length > 0) {
+        diagnostics.push({
+          severity: 'warn',
+          code: 'AGY_AGENT_TOOL_DROPPED',
+          harness: 'antigravity',
+          path: agent.sourcePath,
+          message: `Agent "${agent.name}" lists tools Antigravity does not have: ${dropped.join(', ')}`,
+        });
+      }
       const desc = agent.description || `Subagent ${agent.name}`;
       writes.push({
         path: joinTarget(baseAgentsDir, `${agent.name}.md`),
@@ -319,7 +323,7 @@ export const antigravityAdapter: HarnessAdapter = {
         harness: 'antigravity',
         kind: 'agent',
         description: desc,
-        content: formatAntigravityAgent(agent),
+        content: formatAntigravityAgent(agent, tools, inheritMcp),
         metadata: {
           name: agent.name,
           description: desc,

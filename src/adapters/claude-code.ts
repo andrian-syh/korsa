@@ -12,6 +12,8 @@ import type {
   OwnedValue,
   PlannedWrite,
 } from '../core/types.js';
+import { translateTools } from './agent-tools.js';
+import { planRuleSkills } from './rule-delivery.js';
 import { appliesTo, mcpEntries, readMergeBase } from './shared.js';
 
 const CLAUDE_MODEL_TIERS: Record<string, string> = {
@@ -21,20 +23,6 @@ const CLAUDE_MODEL_TIERS: Record<string, string> = {
   flash_lite: 'haiku',
   flash: 'haiku',
   pro: 'opus',
-};
-
-const AGY_TO_CLAUDE_TOOLS: Record<string, string> = {
-  read_file: 'Read',
-  view_file: 'Read',
-  edit_file: 'Edit',
-  replace_file_content: 'Edit',
-  multi_replace_file_content: 'Edit',
-  write_file: 'Write',
-  write_to_file: 'Write',
-  run_command: 'Bash',
-  search_web: 'WebSearch',
-  list_dir: 'Glob',
-  grep_search: 'Grep',
 };
 
 const CLAUDE_RESERVED_AGENT_NAMES = new Set([
@@ -73,16 +61,14 @@ export function countExpandedGlobs(globs: readonly string[]): number {
 }
 
 function translateClaudeTools(tools: readonly string[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const t of tools) {
-    const mapped = AGY_TO_CLAUDE_TOOLS[t] ?? t;
-    if (!seen.has(mapped)) {
-      seen.add(mapped);
-      out.push(mapped);
-    }
-  }
-  return out;
+  return translateTools(
+    tools,
+    {
+      read: 'Read', edit: 'Edit', write: 'Write', shell: 'Bash', grep: 'Grep', glob: 'Glob', list: 'Glob',
+      webfetch: 'WebFetch', websearch: 'WebSearch', agent: 'Agent', skill: 'Skill',
+    },
+    () => true,
+  ).tools;
 }
 
 function formatClaudeRule(body: string, globs?: string[]): string {
@@ -211,7 +197,6 @@ export const claudeCodeAdapter: HarnessAdapter = {
     }
 
     // 2. Path-scoped & on-demand rules (exclude project-private items when compiling --global)
-    const canonicalSkillNames = new Set(ir.skills.map((s) => s.name));
     for (const rule of ir.rules) {
       if (isGlobal && rule.visibility === 'private') continue;
       if (!appliesTo('claude-code', rule.harnesses)) continue;
@@ -231,40 +216,6 @@ export const claudeCodeAdapter: HarnessAdapter = {
             expandedGlobsCount: countExpandedGlobs(rule.globs),
           },
         });
-      } else if (rule.trigger === 'model_decision' || rule.trigger === 'manual') {
-        const skillName = `rule-${rule.id}`;
-        if (skillName.length > 64 || canonicalSkillNames.has(skillName)) {
-          diagnostics.push({
-            severity: 'error',
-            code: 'CLAUDE_RULE_SKILL_INVALID',
-            harness: 'claude-code',
-            path: rule.sourcePath,
-            message:
-              skillName.length > 64
-                ? `Synthetic skill name "${skillName}" exceeds 64 chars`
-                : `Synthetic skill name "${skillName}" collides with an existing skill in skills/`,
-          });
-          continue;
-        }
-        const desc = rule.description || `Apply rule ${rule.id} when relevant`;
-        const fm: Record<string, unknown> = { name: skillName, description: desc };
-        if (rule.trigger === 'model_decision') fm['user-invocable'] = false;
-        if (rule.trigger === 'manual') fm['disable-model-invocation'] = true;
-        writes.push({
-          path: joinTarget('skills', skillName, 'SKILL.md'),
-          scope: ctx.scope,
-          harness: 'claude-code',
-          kind: 'skill',
-          priority: rule.priority,
-          ruleId: rule.id,
-          description: desc,
-          content: formatMarkdownWithFrontmatter(fm, rule.body),
-          metadata: {
-            name: skillName,
-            description: desc,
-            disableModelInvocation: rule.trigger === 'manual',
-          },
-        });
       } else if (rule.trigger === 'always_on') {
         writes.push({
           path: joinTarget('rules', `${rule.id}.md`),
@@ -278,6 +229,16 @@ export const claudeCodeAdapter: HarnessAdapter = {
         });
       }
     }
+
+    const ruleSkills = planRuleSkills(ir, ctx, {
+      harness: 'claude-code',
+      diagnosticPrefix: 'CLAUDE',
+      skillPath: (name) => joinTarget('skills', name, 'SKILL.md'),
+      include: (rule) => rule.trigger === 'model_decision' || rule.trigger === 'manual',
+      frontmatter: (rule): Record<string, unknown> => (rule.trigger === 'model_decision' ? { 'user-invocable': false } : {}),
+    });
+    writes.push(...ruleSkills.skills.map((s) => s.write));
+    diagnostics.push(...ruleSkills.diagnostics);
 
     // 3. Resolved deterministic copies of canonical skills to .claude/skills/ (zero symlinks)
     for (const skill of ir.skills) {

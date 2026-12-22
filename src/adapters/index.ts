@@ -5,6 +5,7 @@ import { claudeCodeAdapter } from './claude-code.js';
 import { codexAdapter } from './codex.js';
 import { copilotAdapter } from './copilot.js';
 import { cursorAdapter } from './cursor.js';
+import { openCodeAdapter } from './opencode.js';
 import { universalAdapter } from './universal.js';
 
 export const builtinAdapters: readonly HarnessAdapter[] = [
@@ -12,6 +13,7 @@ export const builtinAdapters: readonly HarnessAdapter[] = [
   claudeCodeAdapter,
   antigravityAdapter,
   codexAdapter,
+  openCodeAdapter,
   cursorAdapter,
   copilotAdapter,
 ];

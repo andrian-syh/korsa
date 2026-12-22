@@ -2,12 +2,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
-import { buildAntigravityPlugin } from '../adapters/antigravity-plugin.js';
-import { buildClaudeCodePlugin } from '../adapters/claude-code-plugin.js';
+import { resolveOpenCodeConfigDir } from '../adapters/opencode.js';
 import { readMergeBase } from '../adapters/shared.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
 import { renderToml } from '../core/toml.js';
+import { buildAntigravityPlugin } from '../plugins/antigravity.js';
+import { buildClaudeCodePlugin } from '../plugins/claude-code.js';
+import { buildCodexPlugin } from '../plugins/codex.js';
+import { buildOpenCodePlugin } from '../plugins/opencode.js';
+import type { PluginOptions, PluginResult } from '../plugins/shared.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 
 export interface ConnectResult {
@@ -16,6 +20,97 @@ export interface ConnectResult {
   backupPath?: string;
   status: 'written' | 'skipped';
   warnings?: string[];
+  nextSteps?: string[];
+}
+
+type Doc = Record<string, unknown>;
+
+interface Connector {
+  configPath: (homeDir: string, env: NodeJS.ProcessEnv) => string;
+  parse: (raw: string) => unknown;
+  render: (doc: Doc) => string;
+  /** Returns the user's config with the Korsa server added. */
+  addServer: (doc: Doc, args: string[]) => Doc;
+  warnings?: (doc: Doc, vaultDir: string) => string[];
+  buildPlugin: (options: PluginOptions) => PluginResult;
+  pluginSteps: (pluginDir: string) => string[];
+}
+
+const asDoc = (value: unknown): Doc =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Doc) : {};
+const renderJson = (doc: Doc) => `${JSON.stringify(doc, null, 2)}\n`;
+
+const CONNECTORS: Record<string, Connector> = {
+  antigravity: {
+    configPath: (homeDir) => path.join(homeDir, '.gemini', 'config', 'mcp_config.json'),
+    parse: JSON.parse,
+    render: renderJson,
+    addServer: (doc, args) => ({
+      ...doc,
+      mcpServers: { ...asDoc(doc.mcpServers), korsa: { command: 'korsa', args, tools: { korsa_recall: { eager: true } } } },
+    }),
+    buildPlugin: buildAntigravityPlugin,
+    pluginSteps: () => ['Restart Antigravity (or agy) to load the plugin.'],
+  },
+  'claude-code': {
+    configPath: (homeDir) => path.join(homeDir, '.claude.json'),
+    parse: JSON.parse,
+    render: renderJson,
+    addServer: (doc, args) => ({
+      ...doc,
+      mcpServers: { ...asDoc(doc.mcpServers), korsa: { type: 'stdio', command: 'korsa', args } },
+    }),
+    warnings: (doc, vaultDir) =>
+      asDoc(asDoc(asDoc(doc.projects)[vaultDir]).mcpServers).korsa
+        ? [`Project-local MCP entry for "korsa" exists in ~/.claude.json projects["${vaultDir}"] and will shadow user-scope config.`]
+        : [],
+    buildPlugin: buildClaudeCodePlugin,
+    pluginSteps: (dir) => [`claude plugin marketplace add "${dir}"`, 'claude plugin install korsa@korsa-local'],
+  },
+  codex: {
+    configPath: (homeDir, env) =>
+      path.join(env.CODEX_HOME?.trim() ? path.resolve(env.CODEX_HOME.trim()) : path.join(homeDir, '.codex'), 'config.toml'),
+    parse: parseToml,
+    render: renderToml,
+    addServer: (doc, args) => ({ ...doc, mcp_servers: { ...asDoc(doc.mcp_servers), korsa: { command: 'korsa', args } } }),
+    buildPlugin: buildCodexPlugin,
+    pluginSteps: (dir) => [
+      `codex plugin marketplace add "${dir}"`,
+      'codex plugin add korsa@korsa-local',
+      'Start codex and trust the Korsa hooks with /hooks (Codex 0.175.0 or later).',
+    ],
+  },
+  opencode: {
+    configPath: (homeDir, env) => {
+      const dir = resolveOpenCodeConfigDir(homeDir, env);
+      const file = path.join(dir, 'opencode.json');
+      if (!fs.existsSync(file) && fs.existsSync(path.join(dir, 'opencode.jsonc'))) {
+        throw new Error(`"${path.join(dir, 'opencode.jsonc')}" holds comments Korsa would lose. Use "korsa connect opencode --plugin" instead.`);
+      }
+      return file;
+    },
+    parse: JSON.parse,
+    render: renderJson,
+    addServer: (doc, args) => {
+      const mcp = asDoc(doc.mcp);
+      const korsa = { type: 'local', command: ['korsa', ...args], codemode: false };
+      return { $schema: 'https://opencode.ai/config.json', ...doc, mcp: { ...mcp, servers: { ...asDoc(mcp.servers), korsa } } };
+    },
+    buildPlugin: buildOpenCodePlugin,
+    pluginSteps: () => ['Restart OpenCode, or run "opencode service restart".'],
+  },
+};
+
+/** Replaces a user config, keeping the previous version as `.bak`. */
+function writeWithBackup(targetPath: string, content: string): { status: 'written' | 'skipped'; backupPath?: string } {
+  if (!fs.lstatSync(targetPath, { throwIfNoEntry: false })) return { status: atomicWriteFileSync(targetPath, content) };
+  if (fs.lstatSync(targetPath).isSymbolicLink()) {
+    throw new Error(`Refusing to overwrite symlink at "${targetPath}" (zero-symlink policy)`);
+  }
+  if (sha256(fs.readFileSync(targetPath)) === sha256(content)) return { status: 'skipped' };
+  const backupPath = `${targetPath}.bak`;
+  fs.copyFileSync(targetPath, backupPath);
+  return { status: atomicWriteFileSync(targetPath, content), backupPath };
 }
 
 export function connectHarnessMcp(options: {
@@ -29,141 +124,39 @@ export function connectHarnessMcp(options: {
 }): ConnectResult {
   const harness = options.harness.trim().toLowerCase();
   const homeDir = path.resolve(options.homeDir ?? os.homedir());
-  const env = options.env ?? process.env;
   const vaultDir = path.resolve(options.vaultDir);
-  const mcpArgs = ['mcp', '--vault', vaultDir, '--project', options.project];
-
-  const writeWithBackup = (targetPath: string, nextContent: string): { status: 'written' | 'skipped'; backupPath?: string } => {
-    let existingStat: fs.Stats | null = null;
-    try {
-      existingStat = fs.lstatSync(targetPath);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    }
-    if (existingStat) {
-      if (existingStat.isSymbolicLink()) {
-        throw new Error(`Refusing to overwrite symlink at "${targetPath}" (zero-symlink policy)`);
-      }
-      if (sha256(fs.readFileSync(targetPath)) === sha256(nextContent)) {
-        return { status: 'skipped' };
-      }
-      const backupPath = `${targetPath}.bak`;
-      fs.copyFileSync(targetPath, backupPath);
-      return { status: atomicWriteFileSync(targetPath, nextContent), backupPath };
-    }
-    return { status: atomicWriteFileSync(targetPath, nextContent) };
-  };
-
-  const requireMergeBase = (
-    targetPath: string,
-    parse: (raw: string) => unknown,
-    code: string,
-  ): Record<string, unknown> => {
-    const diags: Array<{ severity: 'info' | 'warn' | 'error'; code: string; harness?: string; message: string; path?: string }> = [];
-    const base = readMergeBase(targetPath, parse, { code, harness }, diags);
-    if (!base) {
-      throw new Error(`Refusing to overwrite corrupt config at "${targetPath}"`);
-    }
-    return base;
-  };
-
-  if (harness === 'antigravity') {
-    if (options.plugin) {
-      const built = buildAntigravityPlugin({
-        vaultDir,
-        project: options.project,
-        homeDir,
-        outDir: options.outDir,
-      });
-      return {
-        harness: 'antigravity-plugin',
-        configPath: built.pluginDir,
-        status: built.written.length > 0 ? 'written' : 'skipped',
-      };
-    }
-
-    const targetPath = path.join(homeDir, '.gemini', 'config', 'mcp_config.json');
-    const base = requireMergeBase(targetPath, (raw) => JSON.parse(raw), 'AGY_MCP_PARSE_ERROR');
-    const mcpServers = {
-      ...((base.mcpServers && typeof base.mcpServers === 'object' && !Array.isArray(base.mcpServers)
-        ? base.mcpServers
-        : {}) as Record<string, unknown>),
-      korsa: {
-        command: 'korsa',
-        args: [...mcpArgs, '--harness', 'antigravity'],
-        tools: {
-          korsa_recall: { eager: true },
-        },
-      },
-    };
-    const { status, backupPath } = writeWithBackup(targetPath, `${JSON.stringify({ ...base, mcpServers }, null, 2)}\n`);
-    return { harness, configPath: targetPath, backupPath, status };
+  if (!Object.hasOwn(CONNECTORS, harness)) {
+    throw new Error(`Unsupported connect target "${harness}". Supported: ${Object.keys(CONNECTORS).join(' | ')}`);
   }
+  const connector = CONNECTORS[harness];
 
-  if (harness === 'claude-code') {
-    if (options.plugin) {
-      const built = buildClaudeCodePlugin({
-        vaultDir,
-        project: options.project,
-        homeDir,
-        outDir: options.outDir,
-      });
-      return {
-        harness: 'claude-code-plugin',
-        configPath: built.pluginDir,
-        status: built.written.length > 0 ? 'written' : 'skipped',
-      };
-    }
-
-    const targetPath = path.join(homeDir, '.claude.json');
-    const base = requireMergeBase(targetPath, (raw) => JSON.parse(raw), 'CLAUDE_MCP_PARSE_ERROR');
-    const mcpServers = {
-      ...((base.mcpServers && typeof base.mcpServers === 'object' && !Array.isArray(base.mcpServers)
-        ? base.mcpServers
-        : {}) as Record<string, unknown>),
-      korsa: { type: 'stdio', command: 'korsa', args: [...mcpArgs, '--harness', 'claude-code'] },
-    };
-    const warnings: string[] = [];
-    const projectsMap = base.projects as Record<string, { mcpServers?: Record<string, unknown> }> | undefined;
-    if (projectsMap && projectsMap[vaultDir]?.mcpServers?.korsa) {
-      warnings.push(
-        `Project-local MCP entry for "korsa" exists in ~/.claude.json projects["${vaultDir}"] and will shadow user-scope config.`,
-      );
-    }
-    const { status, backupPath } = writeWithBackup(targetPath, `${JSON.stringify({ ...base, mcpServers }, null, 2)}\n`);
+  if (options.plugin) {
+    const built = connector.buildPlugin({ vaultDir, project: options.project, homeDir, outDir: options.outDir });
     return {
-      harness,
-      configPath: targetPath,
-      backupPath,
-      status,
-      ...(warnings.length > 0 ? { warnings } : {}),
+      harness: `${harness}-plugin`,
+      configPath: built.pluginDir,
+      status: built.written.length > 0 ? 'written' : 'skipped',
+      nextSteps: connector.pluginSteps(built.pluginDir),
     };
   }
 
-  if (harness === 'codex') {
-    const codexHome = env.CODEX_HOME?.trim() ? path.resolve(env.CODEX_HOME.trim()) : path.join(homeDir, '.codex');
-    const targetPath = path.join(codexHome, 'config.toml');
-    const base = requireMergeBase(targetPath, (raw) => parseToml(raw), 'CODEX_CONFIG_PARSE_ERROR');
-    const mcpServers = {
-      ...((base.mcp_servers && typeof base.mcp_servers === 'object' && !Array.isArray(base.mcp_servers)
-        ? base.mcp_servers
-        : {}) as Record<string, unknown>),
-      korsa: { command: 'korsa', args: [...mcpArgs, '--harness', 'codex'] },
-    };
-    const { status, backupPath } = writeWithBackup(
-      targetPath,
-      renderToml({ ...base, mcp_servers: mcpServers }),
-    );
-    return { harness, configPath: targetPath, backupPath, status };
-  }
-
-  throw new Error(`Unsupported connect target "${harness}". Supported: antigravity | claude-code | codex`);
+  const configPath = connector.configPath(homeDir, options.env ?? process.env);
+  const base = readMergeBase(configPath, connector.parse, { code: 'CONNECT_PARSE_ERROR', harness }, []);
+  if (!base) throw new Error(`Refusing to overwrite corrupt config at "${configPath}"`);
+  const warnings = connector.warnings?.(base, vaultDir) ?? [];
+  const args = ['mcp', '--vault', vaultDir, '--project', options.project, '--harness', harness];
+  return {
+    harness,
+    configPath,
+    ...writeWithBackup(configPath, connector.render(connector.addServer(base, args))),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
 }
 
 export function cmdConnect(args: ParsedArgs): number {
   const harness = args.positional[0];
   if (!harness) {
-    throw new Error('korsa connect requires a target harness: antigravity | claude-code | codex');
+    throw new Error('korsa connect requires a target harness: ' + Object.keys(CONNECTORS).join(' | '));
   }
   const homeDir = stringFlag(args.flags, 'home');
   const machine = loadMachineConfig(homeDir);
@@ -184,6 +177,7 @@ export function cmdConnect(args: ParsedArgs): number {
   } else {
     console.log(`Connected "${res.harness}" -> ${res.configPath} (${res.status})`);
     if (res.backupPath) console.log(`Backup saved at ${res.backupPath}`);
+    if (res.nextSteps) console.log(['Next:', ...res.nextSteps.map((s) => `  ${s}`)].join('\n'));
     for (const w of res.warnings ?? []) console.warn(`WARN: ${w}`);
   }
   return 0;

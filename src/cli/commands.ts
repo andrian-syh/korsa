@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { syncClaudeNativeMemoryPointer } from '../adapters/claude-code-plugin.js';
+import { syncClaudeNativeMemoryPointer } from '../adapters/claude-native-memory.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
 import { resolvePlaneAPaths, resolvePlaneBPaths } from '../core/paths.js';

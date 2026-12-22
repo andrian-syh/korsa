@@ -2,6 +2,7 @@ export type Tier1HarnessId =
   | 'claude-code'
   | 'antigravity'
   | 'codex'
+  | 'opencode'
   | 'cursor'
   | 'copilot';
 
