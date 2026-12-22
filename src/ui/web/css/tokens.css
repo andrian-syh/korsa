@@ -1,0 +1,106 @@
+/* Design tokens. Rules and contrast figures: docs/DESIGN.md.
+   Components read semantic tokens only, so a new theme is an edit to this file. */
+@layer tokens, base, components, views;
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-italic.woff2") format("woff2");
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@layer tokens {
+  :root {
+    color-scheme: light;
+
+    /* Primitives */
+    --navy: #0c1754;
+    --cobalt: #2545ff;
+    --cobalt-dark: #1a35d6;
+    --charcoal: #171417;
+    --cream: #f9f8f6;
+    --cream-dark: #f0e9e1;
+    --white: #ffffff;
+    --umber: #6b655d;
+    --taupe: #8a847c;
+    --lavender: #eaebf8;
+    --green: #17693f;
+    --green-pale: #e6f1ea;
+    --amber: #8a5300;
+    --amber-pale: #fbf0dc;
+    --red: #a8231b;
+    --red-dark: #861a14;
+    --red-pale: #fbeae8;
+
+    /* Semantic colour */
+    --surface-page: var(--cream);
+    --surface-card: var(--white);
+    --surface-inverse: var(--navy);
+    --surface-selected: var(--lavender);
+    --surface-hover: var(--cream-dark);
+    --text: var(--charcoal);
+    --text-heading: var(--navy);
+    --text-muted: var(--umber);
+    --text-on-inverse: var(--white);
+    --text-on-inverse-muted: var(--lavender);
+    --border: var(--cream-dark); /* decorative hairlines only: 1.1:1 */
+    --border-control: var(--taupe); /* edges a user must see: 3:1 or more */
+    --action: var(--cobalt);
+    --action-hover: var(--cobalt-dark);
+    --on-action: var(--white);
+    --ok: var(--green);
+    --ok-surface: var(--green-pale);
+    --warn: var(--amber);
+    --warn-surface: var(--amber-pale);
+    --danger: var(--red);
+    --danger-hover: var(--red-dark);
+    --danger-surface: var(--red-pale);
+
+    /* Type */
+    --font-display: "Instrument Serif", ui-serif, Georgia, serif;
+    --font-ui: "Inter", system-ui, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+    --text-xs: 0.75rem;
+    --text-sm: 0.875rem;
+    --text-md: 1rem;
+    --text-lg: 1.25rem;
+    --text-title: 2.25rem;
+    --text-hero: clamp(2.25rem, 1.5rem + 2.4vw, 3.25rem);
+
+    /* Space */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+    --space-7: 48px;
+
+    /* Shape and size */
+    --radius-control: 16px;
+    --radius-card: 16px;
+    --radius-row: 10px;
+    --radius-pill: 100px;
+    --control-height: 40px;
+    --sidebar-width: 232px;
+    --page-max: 1200px;
+    --reading-width: 72ch;
+    --shadow-overlay: 0 8px 32px rgb(12 23 84 / 0.16);
+    --transition: 120ms ease-out;
+  }
+
+  @media (pointer: coarse) {
+    :root { --control-height: 44px; }
+  }
+}

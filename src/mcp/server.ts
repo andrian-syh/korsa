@@ -1,10 +1,8 @@
-import fs from 'node:fs';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { runCompilePipeline } from '../cli/pipeline.js';
 import { loadVaultConfig } from '../core/config.js';
-import { normalizeLf } from '../core/frontmatter.js';
-import { applyPlannedWrites, checkDrift, writeWithRollback } from '../core/fs-atomic.js';
+import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
 import {
   addTopicEntry,
   createDecision,
@@ -13,8 +11,7 @@ import {
   renderProjectCatalog,
   writeWorkingHandoff,
 } from '../core/memory.js';
-import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
-import { isDerivedCatalogRelPath, isPlaneARelPath, listPlaneAFiles } from '../core/plane-a.js';
+import { listPlaneAFiles } from '../core/plane-a.js';
 import {
   buildRecallUnits,
   formatRecallHits,
@@ -23,7 +20,7 @@ import {
   unitsByRef,
   type RecallKind,
 } from '../core/recall.js';
-import { assertNoSecrets } from '../core/secrets.js';
+import { readVaultDoc, saveVaultDoc, VaultDocError } from '../core/vault-doc.js';
 import { KORSA_VERSION } from '../core/version.js';
 import { loadConflicts, resolveDriveConflict } from '../sync/gdrive-engine.js';
 import { MCP_APP_MIME, MCP_APP_URI, renderMcpAppHtml } from '../ui/mcp-app.js';
@@ -230,7 +227,7 @@ export const MCP_TOOLS = [
     _meta: { ui: { visibility: ['app'] } },
     inputSchema: {
       type: 'object',
-      properties: { path: { type: 'string' }, content: { type: 'string' } },
+      properties: { path: { type: 'string' }, content: { type: 'string' }, baseSha256: { type: 'string' } },
       required: ['path', 'content'],
     },
   },
@@ -584,43 +581,21 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
 
       if (toolName === 'korsa_app_doc_read') {
         if (typeof args.path !== 'string') return err(-32602, 'Expected string "path"');
-        const rel = validatePortableRelPath(args.path);
-        if (!isPlaneARelPath(rel)) return err(-32602, `Path "${rel}" is outside Plane A tiers`);
-        const abs = resolveInside(ctx.vaultDir, rel, 'MCP App doc');
-        assertNoSymlinkEscape(ctx.vaultDir, abs, 'MCP App doc');
-        if (!fs.existsSync(abs)) return err(-32602, `Document not found: ${rel}`);
-        const stat = fs.statSync(abs);
-        if (!stat.isFile()) return err(-32602, `Path is not a regular file: ${rel}`);
-        if (stat.size > 2 * 1024 * 1024) return err(-32602, `Document exceeds 2 MB limit: ${rel}`);
-        const buf = fs.readFileSync(abs);
-        if (buf.includes(0)) return err(-32602, `Binary files cannot be edited as text: ${rel}`);
-        const content = normalizeLf(buf.toString('utf8'));
-        const data = { path: rel, content, fileUri: pathToFileURL(abs).href };
-        return ok({ content: [{ type: 'text', text: rel }], structuredContent: data });
+        const doc = readVaultDoc(ctx.vaultDir, args.path);
+        const data = { path: doc.path, content: doc.content, sha256: doc.sha256, fileUri: pathToFileURL(doc.absPath).href };
+        return ok({ content: [{ type: 'text', text: doc.path }], structuredContent: data });
       }
 
       if (toolName === 'korsa_app_doc_save') {
         if (typeof args.path !== 'string' || typeof args.content !== 'string') {
           return err(-32602, 'Expected string "path" and string "content"');
         }
-        const rel = validatePortableRelPath(args.path);
-        if (!isPlaneARelPath(rel)) return err(-32602, `Path "${rel}" is outside Plane A tiers`);
-        if (isDerivedCatalogRelPath(rel)) {
-          return err(-32602, 'Derived catalog.yaml is generated automatically and cannot be edited directly');
-        }
-        const nextContent = normalizeLf(args.content);
-        assertNoSecrets(nextContent, rel);
-        const abs = resolveInside(ctx.vaultDir, rel, 'MCP App save');
-        assertNoSymlinkEscape(ctx.vaultDir, abs, 'MCP App save');
-        if (fs.existsSync(abs)) {
-          const stat = fs.statSync(abs);
-          if (!stat.isFile()) return err(-32602, `Path is not a regular file: ${rel}`);
-          const prevCheck = fs.readFileSync(abs);
-          if (prevCheck.includes(0)) return err(-32602, `Binary files cannot be edited as text: ${rel}`);
-        }
-        let status: 'written' | 'skipped';
-        try {
-          status = await writeWithRollback(abs, nextContent, () =>
+        const saved = await saveVaultDoc({
+          vaultDir: ctx.vaultDir,
+          relPath: args.path,
+          content: args.content,
+          baseSha256: typeof args.baseSha256 === 'string' ? args.baseSha256 : undefined,
+          validate: () =>
             runCompilePipeline({
               vaultDir: ctx.vaultDir,
               workspaceDir: ctx.vaultDir,
@@ -628,11 +603,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
               homeDir: ctx.homeDir,
               refreshCatalog: false,
             }),
-          );
-        } catch (validationErr) {
-          return err(-32602, `Save rolled back: ${(validationErr as Error).message}`);
-        }
-        const data = { ok: true, path: rel, status };
+        });
+        const data = { ok: true, ...saved };
         return ok({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
       }
 
@@ -672,6 +644,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
     return err(-32601, `Method not found: ${req.method}`);
   } catch (e) {
     const message = (e as Error).message;
+    if (e instanceof VaultDocError) return err(-32602, message);
     // Tool failures go back as results so the model can read them and correct its call.
     if (req.method === 'tools/call' && !isNotification) {
       return { jsonrpc: '2.0', id, result: { ...(isModernRequest(req) ? { resultType: 'complete' } : {}), content: [{ type: 'text', text: message }], isError: true } };

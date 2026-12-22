@@ -65,7 +65,12 @@ export function loadVaultConfig(vaultDir: string): KorsaVaultConfig {
 
   const raw = normalizeLf(fs.readFileSync(vaultConfigFile, 'utf8'));
   assertNoSecrets(raw, 'korsa.yaml');
-  const parsed = YAML.parse(raw) as Partial<KorsaVaultConfig> | null;
+  let parsed: Partial<KorsaVaultConfig> | null;
+  try {
+    parsed = YAML.parse(raw) as Partial<KorsaVaultConfig> | null;
+  } catch (err) {
+    throw new Error(`Invalid korsa.yaml: ${(err as Error).message}`);
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Invalid korsa.yaml: root must be a YAML object');
   }

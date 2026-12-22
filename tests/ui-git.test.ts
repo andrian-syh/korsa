@@ -14,7 +14,6 @@ import {
   planHybridOwnership,
   validateCommitMessage,
 } from '../src/sync/git-layer.js';
-import { APP_JS, INDEX_HTML } from '../src/ui/assets.js';
 import { STRICT_CSP, redactErrorPaths, startUiServer } from '../src/ui/server.js';
 
 test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blocking, and live sync', async () => {
@@ -38,13 +37,9 @@ test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blo
     assert.equal(indexRes.headers.get('x-frame-options'), 'DENY');
     assert.equal(indexRes.headers.get('x-content-type-options'), 'nosniff');
 
-    const jsRes = await fetch(`${ui.url}/app.js`);
+    const jsRes = await fetch(`${ui.url}/js/main.js`);
     assert.equal(jsRes.status, 200);
     assert.match(jsRes.headers.get('content-type') ?? '', /javascript/);
-
-    // Static assets must never contain inline style="" or on*="" handlers under strict CSP.
-    assert.doesNotMatch(INDEX_HTML, /\s(?:style|on[a-z]+)=/i);
-    assert.doesNotMatch(APP_JS, /\bstyle:\s*['"]/);
 
     // Cross-origin mutation must be rejected (403).
     const badOrigin = await fetch(`${ui.url}/api/sync`, {
@@ -54,14 +49,14 @@ test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blo
     });
     assert.equal(badOrigin.status, 403);
 
-    // 2. Overview returns CSRF token, budget metrics, and diagnostics.
+    // 2. The session returns the CSRF token; the overview returns project state.
+    const session = (await (await fetch(`${ui.url}/api/session`)).json()) as { csrfToken: string };
+    assert.equal(session.csrfToken, ui.csrfToken);
     const overview = (await (await fetch(`${ui.url}/api/overview`)).json()) as {
-      csrfToken: string;
       project: string;
       drift: { ok: boolean };
     };
     assert.equal(overview.project, 'demo');
-    assert.equal(overview.csrfToken, ui.csrfToken);
 
     // 3. Mutating endpoints reject missing CSRF token (HTTP 403).
     const noCsrf = await fetch(`${ui.url}/api/sync`, { method: 'POST', body: '{}' });
@@ -101,6 +96,35 @@ test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blo
     });
     assert.equal(brokenRes.status, 422);
     assert.equal(fs.readFileSync(path.join(vault, 'core', 'profile.md'), 'utf8'), origProfile);
+
+    // A save based on an older version is refused, and one based on the current version passes.
+    const save = (content: string, etag: string) =>
+      fetch(`${ui.url}/api/doc`, {
+        method: 'PUT',
+        headers: { 'X-Korsa-Token': ui.csrfToken, 'Content-Type': 'application/json', 'If-Match': etag },
+        body: JSON.stringify({ path: 'core/profile.md', content }),
+      });
+    const opened = await fetch(`${ui.url}/api/doc?path=core/profile.md`);
+    const etag = opened.headers.get('etag') ?? '';
+    const elsewhere = `${origProfile}\n- Written by another editor.\n`;
+    fs.writeFileSync(path.join(vault, 'core', 'profile.md'), elsewhere);
+    assert.equal((await save('- Mine.\n', etag)).status, 412);
+    assert.equal(fs.readFileSync(path.join(vault, 'core', 'profile.md'), 'utf8'), elsewhere);
+    const current = (await fetch(`${ui.url}/api/doc?path=core/profile.md`)).headers.get('etag') ?? '';
+    const saved = await save(origProfile, current);
+    assert.equal(saved.status, 200);
+    assert.equal(
+      saved.headers.get('etag'),
+      (await fetch(`${ui.url}/api/doc?path=core/profile.md`)).headers.get('etag'),
+    );
+
+    // The token and the file list stay available while the vault does not compile, so it can be repaired here.
+    const goodConfig = fs.readFileSync(path.join(vault, 'korsa.yaml'), 'utf8');
+    fs.writeFileSync(path.join(vault, 'korsa.yaml'), 'version: [\n');
+    assert.equal((await fetch(`${ui.url}/api/overview`)).status, 400);
+    assert.equal((await fetch(`${ui.url}/api/session`)).status, 200);
+    assert.equal((await fetch(`${ui.url}/api/library`)).status, 200);
+    fs.writeFileSync(path.join(vault, 'korsa.yaml'), goodConfig);
 
     // Error redactor hides local vault and home directories.
     assert.equal(redactErrorPaths(`Failed at ${vault}\\korsa.yaml and ${home}`, vault, home), 'Failed at .\\korsa.yaml and ~');

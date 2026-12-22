@@ -14,16 +14,17 @@ export function renderMcpAppHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Korsa Inspector</title>
 <style>
+  /* The host's theme wins. The fallbacks match src/ui/web/css/tokens.css. */
   :root {
-    --bg: var(--color-background-primary, #0f131a);
-    --panel: var(--color-background-secondary, #171d27);
-    --border: var(--color-border-primary, #2a3342);
-    --text: var(--color-text-primary, #e6edf5);
-    --muted: var(--color-text-secondary, #8d9bb0);
-    --accent: var(--color-ring-primary, #38bdf8);
-    --ok: var(--color-text-success, #34d399);
-    --warn: var(--color-text-warning, #fbbf24);
-    --err: var(--color-text-danger, #f87171);
+    --bg: var(--color-background-primary, #f9f8f6);
+    --panel: var(--color-background-secondary, #ffffff);
+    --border: var(--color-border-primary, #8a847c);
+    --text: var(--color-text-primary, #171417);
+    --muted: var(--color-text-secondary, #6b655d);
+    --accent: var(--color-ring-primary, #2545ff);
+    --ok: var(--color-text-success, #17693f);
+    --warn: var(--color-text-warning, #8a5300);
+    --err: var(--color-text-danger, #a8231b);
     --font: var(--font-sans, system-ui, -apple-system, Segoe UI, sans-serif);
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
@@ -32,9 +33,9 @@ export function renderMcpAppHtml(): string {
   header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   h1 { margin: 0; font-size: 15px; font-weight: 600; }
   .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
-  .tab, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
+  .tab, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 100px; padding: 6px 12px; cursor: pointer; font-size: 12px; }
   .tab.active, .btn.primary { border-color: var(--accent); font-weight: 600; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; }
   .metric { font-family: var(--mono); font-size: 16px; font-weight: 700; margin-top: 2px; }
   .muted { color: var(--muted); font-size: 11.5px; }
@@ -42,6 +43,7 @@ export function renderMcpAppHtml(): string {
   .input { flex: 1; min-width: 140px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12.5px; }
   textarea { width: 100%; min-height: 220px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-family: var(--mono); font-size: 12px; }
   pre { margin: 6px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow: auto; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .pill { display: inline-block; padding: 1px 6px; border-radius: 99px; font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--border); }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
 </style>
@@ -59,8 +61,8 @@ export function renderMcpAppHtml(): string {
   </header>
   <nav class="tabs" id="tabs" aria-label="Inspector views">
     <button class="tab active" data-tab="overview">Overview</button>
-    <button class="tab" data-tab="recall">Recall</button>
-    <button class="tab" data-tab="files">Plane A</button>
+    <button class="tab" data-tab="recall">Search</button>
+    <button class="tab" data-tab="files">Files</button>
     <button class="tab" data-tab="conflicts">Conflicts</button>
   </nav>
   <main id="view"></main>
@@ -166,9 +168,9 @@ export function renderMcpAppHtml(): string {
     if (!overview) { viewEl.textContent = 'No overview data yet.'; return; }
     const m = overview.metrics || {};
     const grid = el('div', 'grid', null, [
-      el('div', 'card', null, [el('div', 'muted', 'AGENTS.md'), el('div', 'metric', (m.rootAgentsLines || 0) + 'L / ' + (m.rootAgentsBytes || 0) + 'B')]),
-      el('div', 'card', null, [el('div', 'muted', 'Antigravity'), el('div', 'metric', (m.antigravityAggregateTokens || 0) + ' tok')]),
-      el('div', 'card', null, [el('div', 'muted', 'Drift'), el('div', 'metric ' + (overview.driftOk ? 'ok' : 'warn'), overview.driftOk ? 'IN SYNC' : 'DRIFT')]),
+      el('div', 'card', null, [el('div', 'muted', 'AGENTS.md'), el('div', 'metric', (m.rootAgentsLines || 0) + ' lines, ' + (m.rootAgentsBytes || 0) + ' B')]),
+      el('div', 'card', null, [el('div', 'muted', 'Antigravity'), el('div', 'metric', (m.antigravityAggregateTokens || 0) + ' tokens')]),
+      el('div', 'card', null, [el('div', 'muted', 'Agent files'), el('div', 'metric ' + (overview.driftOk ? 'ok' : 'warn'), overview.driftOk ? 'Up to date' : 'Out of date')]),
       el('div', 'card', null, [el('div', 'muted', 'Conflicts'), el('div', 'metric ' + ((overview.conflictsCount || 0) > 0 ? 'warn' : 'ok'), String(overview.conflictsCount || 0))]),
     ]);
     const diags = el('div', 'card', null, [
@@ -182,8 +184,8 @@ export function renderMcpAppHtml(): string {
 
   function renderRecall() {
     const input = el('input', 'input');
-    input.placeholder = 'Search project memory (BM25)...';
-    const go = el('button', 'btn primary', 'Recall');
+    input.placeholder = 'Words to look for';
+    const go = el('button', 'btn primary', 'Search');
     const results = el('div');
     const run = async () => {
       const q = input.value.trim();
@@ -232,14 +234,16 @@ export function renderMcpAppHtml(): string {
     }
     const ta = document.createElement('textarea');
     ta.value = activeDoc.content || '';
-    const saveBtn = el('button', 'btn primary', 'Save Plane A');
+    const saveBtn = el('button', 'btn primary', 'Save');
     saveBtn.addEventListener('click', async () => {
       try {
-        await callTool('korsa_app_doc_save', { path: activeDoc.path, content: ta.value });
+        const saved = await callTool('korsa_app_doc_save', { path: activeDoc.path, content: ta.value, baseSha256: activeDoc.sha256 });
+        activeDoc.content = ta.value;
+        activeDoc.sha256 = saved.sha256;
         statusEl.textContent = 'Saved ' + activeDoc.path;
         await refreshOverview();
       } catch (e) {
-        statusEl.textContent = 'Save rolled back: ' + e.message;
+        statusEl.textContent = 'Not saved. ' + e.message;
       }
     });
     const openBtn = el('button', 'btn', 'Open File');
@@ -258,8 +262,8 @@ export function renderMcpAppHtml(): string {
       return;
     }
     const nodes = conflicts.map((c) => {
-      const keepL = el('button', 'btn', 'Keep Local');
-      const keepR = el('button', 'btn primary', 'Keep Remote');
+      const keepL = el('button', 'btn', 'Keep this device’s version');
+      const keepR = el('button', 'btn', 'Use the Drive version');
       keepL.addEventListener('click', async () => {
         try {
           await callTool('korsa_app_conflict_resolve', { relPath: c.relPath, keep: 'local' });
