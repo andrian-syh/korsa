@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { SETTINGS } from '../src/core/settings.js';
 import { loadStaticAssets, WEB_DIR } from '../src/ui/static.js';
 
 const assets = loadStaticAssets();
@@ -28,13 +29,34 @@ test('Dashboard files run under the strict CSP and every file they reference exi
     for (const [, ref] of text(url).matchAll(/url\("([^"]+)"\)/g)) assert.ok(assets.has(ref), `${url}: ${ref}`);
     if (url !== '/css/tokens.css') assert.doesNotMatch(text(url), /#[0-9a-f]{3,8}\b/i, `${url} must use tokens, not raw colours`);
   }
-  assert.ok(!assets.has('/fonts/LICENSE-inter.txt'));
+  assert.ok(!assets.has('/fonts/LICENSE-plus-jakarta-sans.txt'));
 });
 
-test('Colour tokens keep WCAG AA contrast', () => {
-  const vars = new Map([...text('/css/tokens.css').matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
-  const resolve = (name: string): string => {
-    const value = vars.get(name) ?? assert.fail(`unknown token ${name}`);
+test('Every theme and accent keeps WCAG AA contrast', () => {
+  const css = text('/css/tokens.css');
+  const read = (block: string) => new Map([...block.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+  const base = read(css.slice(css.indexOf(':root {'), css.indexOf('\n  }\n')));
+  const accents = [...css.matchAll(/data-accent="(\w+)"\] \{([^}]+)\}/g)].map((m) => [m[1], read(m[2])] as const);
+  const known = SETTINGS.find((s) => s.key === 'ui.accent')!.type as { options: readonly string[] };
+  assert.deepEqual(accents.map(([name]) => name).sort(), [...known.options].sort());
+
+  for (const [accent, overrides] of accents) {
+    for (const side of [0, 1]) checkContrast(new Map([...base, ...overrides]), side, `${accent} ${side ? 'dark' : 'light'}`);
+  }
+});
+
+function checkContrast(vars: Map<string, string>, side: number, theme: string): void {
+  const resolve = (name: string): string => evaluate(vars.get(name) ?? assert.fail(`unknown token ${name}`));
+  const evaluate = (value: string): string => {
+    const themed = /^light-dark\((#\w+), (#\w+)\)$/.exec(value);
+    if (themed) return themed[1 + side];
+    const mixed = /^color-mix\(in srgb, var\(--([\w-]+)\) (\d+)%, var\(--([\w-]+)\)\)$/.exec(value);
+    if (mixed) {
+      const [a, b] = [resolve(mixed[1]), resolve(mixed[3])];
+      const share = Number(mixed[2]) / 100;
+      const channel = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+      return `#${[1, 3, 5].map((i) => Math.round(channel(a, i) * share + channel(b, i) * (1 - share)).toString(16).padStart(2, '0')).join('')}`;
+    }
     const ref = /^var\(--([\w-]+)\)$/.exec(value);
     return ref ? resolve(ref[1]) : value;
   };
@@ -50,20 +72,43 @@ test('Colour tokens keep WCAG AA contrast', () => {
     return (hi + 0.05) / (lo + 0.05);
   };
   const atLeast = (min: number, fg: string, ...backgrounds: string[]) => {
-    for (const bg of backgrounds) assert.ok(ratio(fg, bg) >= min, `${fg} on ${bg}: ${ratio(fg, bg).toFixed(2)}`);
+    for (const bg of backgrounds) assert.ok(ratio(fg, bg) >= min, `${theme}: ${fg} on ${bg}: ${ratio(fg, bg).toFixed(2)}`);
   };
   const surfaces = ['surface-page', 'surface-card', 'surface-selected', 'surface-hover'];
   atLeast(4.5, 'text', ...surfaces, 'ok-surface', 'warn-surface', 'danger-surface');
   atLeast(4.5, 'text-heading', ...surfaces);
   atLeast(4.5, 'text-muted', ...surfaces);
-  atLeast(4.5, 'action', 'surface-page', 'surface-card');
-  atLeast(4.5, 'on-action', 'action', 'action-hover', 'danger', 'danger-hover');
+  atLeast(4.5, 'link', ...surfaces, 'warn-surface', 'ok-surface', 'danger-surface');
+  atLeast(4.5, 'on-action', 'action', 'action-hover', 'danger-fill', 'danger-fill-hover');
+  atLeast(4.5, 'surface-inverse', 'text-on-inverse', 'text-on-inverse-muted');
+  atLeast(3, 'focus', ...surfaces);
   atLeast(4.5, 'text-on-inverse', 'surface-inverse');
   atLeast(4.5, 'text-on-inverse-muted', 'surface-inverse');
   atLeast(4.5, 'ok', 'surface-card', 'ok-surface');
   atLeast(4.5, 'warn', 'surface-card', 'warn-surface');
   atLeast(4.5, 'danger', 'surface-card', 'danger-surface');
   atLeast(3, 'border-control', ...surfaces);
+}
+
+test('Every message key in the client exists, and every message is used', async () => {
+  const messages = ((await import(pathToFileURL(path.join(WEB_DIR, 'js', 'locales', 'en.js')).href)) as { default: Record<string, unknown> }).default;
+  const code = urls('.js').filter((u) => !u.includes('/locales/')).map(text).join('\n');
+  const literal = new Set([...code.matchAll(/'([a-z]+(?:\.[A-Za-z-]+)+)'/g)].map((m) => m[1]).filter((k) => /^(nav|common|shell|error|compile|overview|severity|meter|badge|list|memory|files|output|sync|mode|agent|settings)\./.test(k)));
+  for (const key of literal) assert.ok(key in messages, `missing message ${key}`);
+  // `prefix.${name}` keys are built from data, so a message counts as used when a template can produce it.
+  const templates = [...code.matchAll(/`([a-z]+\.[^`]*\$\{[^`]*)`/g)].map((m) => new RegExp(`^${m[1].split(/\$\{[^}]*\}/).map((s) => s.replaceAll('.', '\\.')).join('.+')}$`));
+  for (const key of Object.keys(messages)) assert.ok(literal.has(key) || templates.some((re) => re.test(key)), `unused message ${key}`);
+
+  // Text a user reads belongs in the locale files.
+  for (const url of urls('.js').filter((u) => u.startsWith('/js/views/') || u === '/js/main.js')) {
+    for (const [, found] of text(url).replace(/^\s*(\/\/|\*|\/\*\*).*$/gm, '').matchAll(/'([A-Z][a-z]+(?: [a-z]+)*)'/g)) {
+      assert.ok(['Remote', 'Local', 'Conflicts'].includes(found), `${url}: untranslated text "${found}"`);
+    }
+  }
+
+  for (const s of SETTINGS.filter((x) => x.key.startsWith('ui.') && x.type.kind === 'choice')) {
+    for (const part of ['', '.help', ...(s.type as { options: readonly string[] }).options.map((o) => `.${o}`)]) assert.ok(`settings.${s.key}${part}` in messages, `${s.key}${part}`);
+  }
 });
 
 test('Line diff rebuilds both versions exactly', async () => {

@@ -133,7 +133,7 @@ These live in `korsa.yaml` and travel with the vault:
 
 The sync mode follows from the providers: none keeps the vault on this device, one syncs every folder, and two share the vault by folder. No file has two owners, and `korsa.yaml` belongs to the owner of `core`. Memory is saved locally in every mode and has no switch.
 
-These live outside the vault and apply to this device only: `deviceId`, `author`, and `defaultVaultDir`.
+These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`.
 
 ## Size limits
 

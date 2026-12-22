@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { loadMachineConfig, loadVaultConfig, saveMachineConfig } from '../core/config.js';
+import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { defaultDeviceSlug, resolvePlaneBPaths, validateKebabSlug } from '../core/paths.js';
 import { changeSetting } from '../core/settings-store.js';
 import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
@@ -74,20 +74,15 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
   }
 
   deviceId = validateKebabSlug(defaultDeviceSlug(deviceId), 'deviceId');
-  saveMachineConfig(
-    {
-      version: 1,
-      deviceId,
-      author,
-      ...(defaultVaultDir ? { defaultVaultDir } : {}),
-    },
-    homeDir,
-  );
+  const ctx = { vaultDir: defaultVaultDir ?? '', homeDir };
+  changeSetting(ctx, 'deviceId', deviceId);
+  changeSetting(ctx, 'author', author);
+  if (defaultVaultDir) changeSetting(ctx, 'defaultVaultDir', defaultVaultDir);
 
   if (sync) {
     if (!defaultVaultDir) throw new Error('Cannot change sync without a vault directory. Pass --vault <dir>.');
     for (const id of SYNC_PROVIDER_IDS) {
-      changeSetting({ vaultDir: defaultVaultDir, homeDir }, `storage.providers.${id}.enabled`, sync.includes(id));
+      changeSetting(ctx, `storage.providers.${id}.enabled`, sync.includes(id));
     }
   }
 

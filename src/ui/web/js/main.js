@@ -1,16 +1,18 @@
-// Router and app shell. A view is { title, icon, load(route, app), render(data, route, app) }.
+// Router and app shell. A view is { icon, load(route, app), render(data, route, app) }; its name is nav.<view>.
 
 import { ApiError, get, mutate, subscribe } from './api.js';
 import { actionButton, empty, h, icon, notice } from './dom.js';
-import { link, number, plural, syncName } from './format.js';
-import * as conflicts from './views/conflicts.js';
+import { link, modeName } from './format.js';
+import { errorText, t } from './i18n.js';
 import * as files from './views/files.js';
+import * as memory from './views/memory.js';
 import * as output from './views/output.js';
 import * as overview from './views/overview.js';
-import * as search from './views/search.js';
+import * as settings from './views/settings.js';
+import * as sync from './views/sync.js';
 
 /** Add a screen by adding one entry: the navigation and the router both read this table. */
-const VIEWS = { overview, files, search, output, conflicts };
+const VIEWS = { overview, memory, files, output, sync, settings };
 const SKELETON_DELAY_MS = 250;
 
 const mainEl = document.getElementById('main');
@@ -44,24 +46,24 @@ const app = {
     const dismiss = h('button', { type: 'button', class: 'btn', onclick: () => {
       noticeEl.replaceChildren();
       mainEl.focus();
-    } }, 'Dismiss');
+    } }, t('common.dismiss'));
     noticeEl.replaceChildren(notice(tone, text, ...actions, dismiss));
   },
   async sync() {
     try {
       const { written, skipped, pruned, backups } = await mutate('POST', '/api/sync', {});
-      const parts = [`${plural(written.length, 'file')} written`, `${number(skipped.length)} already current`];
-      if (pruned.length) parts.push(`${pruned.length} removed`);
-      if (backups.length) parts.push(`backup saved as ${backups.map((b) => `\`${b}\``).join(', ')}`);
-      app.notify('ok', `Agent files synced: ${parts.join(', ')}.`);
+      const parts = [t('compile.done', { written: written.length, skipped: skipped.length })];
+      if (pruned.length) parts.push(t('compile.removed', { count: pruned.length }));
+      if (backups.length) parts.push(t('compile.backups', { files: backups.join(', ') }));
+      app.notify('ok', parts.join(' '));
     } catch (err) {
-      const errors = (err.data?.diagnostics ?? []).filter((d) => d.severity === 'error').length;
-      app.notify('error', errors ? `Nothing was synced. ${plural(errors, 'error')} must be fixed first; see Overview.` : err.message);
+      const count = (err.data?.diagnostics ?? []).filter((d) => d.severity === 'error').length;
+      app.notify('error', count ? t('compile.blocked', { count }) : errorText(err));
     }
     await app.refresh();
   },
-  syncButton: (label = 'Sync agent files', attrs = { class: 'btn btn-primary' }) =>
-    actionButton(label, 'Syncing…', app.sync, attrs),
+  syncButton: (label = t('compile.action'), attrs = { class: 'btn btn-primary' }) =>
+    actionButton(label, t('compile.busy'), app.sync, attrs),
   /** Draws the page again even when the data is the same, for changes that live in the browser. */
   redraw() {
     shownJson = 'redraw';
@@ -86,11 +88,11 @@ async function updateShell(route) {
   }
   try {
     const o = await app.overview();
-    metaEl.textContent = `${o.project} · Sync: ${syncName(o.syncMode)}`;
-    counts.conflicts.textContent = o.conflictsCount || '';
-    counts.conflicts.hidden = o.conflictsCount === 0;
+    metaEl.textContent = t('shell.meta', { project: o.project, mode: modeName(o.syncMode) });
+    counts.sync.textContent = o.conflictsCount || '';
+    counts.sync.hidden = o.conflictsCount === 0;
   } catch (err) {
-    metaEl.textContent = err.status === 0 ? 'Disconnected' : 'The vault has an error';
+    metaEl.textContent = t(err.status === 0 ? 'shell.disconnected' : 'shell.vaultError');
   }
 }
 
@@ -118,7 +120,7 @@ async function show({ quiet = false } = {}) {
   if (!quiet) navigating = true;
   updateShell(route);
   const slow = quiet ? 0 : setTimeout(() => {
-    if (id === showId) mainEl.replaceChildren(h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Loading' }, h('span'), h('span'), h('span')));
+    if (id === showId) mainEl.replaceChildren(h('div', { class: 'skeleton', role: 'status', 'aria-label': t('common.loading') }, h('span'), h('span'), h('span')));
   }, SKELETON_DELAY_MS);
   try {
     const data = await view.load(route, app);
@@ -132,18 +134,18 @@ async function show({ quiet = false } = {}) {
     if (!(err instanceof ApiError)) console.error(err);
     if (id !== showId) return;
     // A background refresh keeps the page, because it may hold text the user is typing.
-    if (quiet) app.notify('error', err.message);
+    if (quiet) app.notify('error', errorText(err));
     else {
       shownJson = '';
-      mainEl.replaceChildren(h('div', { class: 'card' }, empty('This page could not load', err.message,
-        actionButton('Try again', 'Loading…', () => { overviewRequest = null; return show(); }, { class: 'btn btn-primary' }),
-        route.view !== 'files' && err.status !== 0 && h('a', { href: link('files') }, 'Open Files to fix the vault'))));
+      mainEl.replaceChildren(h('div', { class: 'card' }, empty(t('shell.loadFailed'), errorText(err),
+        actionButton(t('common.tryAgain'), t('common.busy'), () => { overviewRequest = null; return show(); }, { class: 'btn btn-primary' }),
+        route.view !== 'files' && err.status !== 0 && h('a', { href: link('files') }, t('shell.fixInFiles')))));
     }
   } finally {
     clearTimeout(slow);
   }
   if (id !== showId) return;
-  document.title = `${view.title} · korsa`;
+  document.title = `${t(`nav.${route.view}`)} · korsa`;
   navigating = false;
   if (refreshAgain) {
     refreshAgain = false;
@@ -153,7 +155,7 @@ async function show({ quiet = false } = {}) {
 
 document.getElementById('nav').append(...Object.entries(VIEWS).map(([name, view]) => {
   counts[name] = h('span', { class: 'count badge is-warn', hidden: true });
-  return h('li', {}, h('a', { href: link(name), 'data-view': name }, icon(view.icon), view.title, counts[name]));
+  return h('li', {}, h('a', { href: link(name), 'data-view': name }, icon(view.icon), t(`nav.${name}`), counts[name]));
 }));
 
 document.querySelector('.skip-link').addEventListener('click', (event) => {

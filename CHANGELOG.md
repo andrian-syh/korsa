@@ -26,6 +26,7 @@ The first public release.
 - Added sign-in to Google Drive from a browser or from a machine without one.
 - Added an optional Git layer that commits the vault and checks commits with hooks.
 - Added a local dashboard to review problems, edit files, search memory, and resolve conflicts.
+- Added light, dark, and system themes, five accent colors, three text sizes, and compact spacing to the dashboard.
 - Added an inspector panel for Antigravity.
 - Added `--claude-native-memory`, which keeps a pointer to the vault in Claude Code auto memory.
 

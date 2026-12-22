@@ -179,9 +179,3 @@ export function loadMachineConfig(homeDir?: string): MachineConfig {
   }
 }
 
-export function saveMachineConfig(config: MachineConfig, homeDir?: string): void {
-  const { configFile } = resolvePlaneBPaths({ homeDir });
-  const rendered = `${YAML.stringify({ ...config, version: 1 }, { lineWidth: 0 }).trimEnd()}\n`;
-  assertNoSecrets(rendered, 'config.yaml');
-  atomicWriteFileSync(configFile, rendered);
-}

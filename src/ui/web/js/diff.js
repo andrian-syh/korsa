@@ -49,10 +49,10 @@ export function lineDiff(before, after) {
   return out.concat(a.slice(endA).map(same));
 }
 
-/** Changed lines with a few lines around them. Each changed line keeps its +/- sign, never colour alone. */
-export function renderDiff(before, after, label) {
+/** Changed lines with a few lines around them. Each changed line keeps its +/- sign, never color alone. */
+export function renderDiff(before, after, label, tooDifferent) {
   const lines = lineDiff(before, after);
-  if (!lines) return h('p', { class: 'muted' }, 'The two versions differ too much to compare here.');
+  if (!lines) return h('p', { class: 'muted' }, tooDifferent);
   const near = (index) =>
     lines.slice(Math.max(0, index - CONTEXT_LINES), index + CONTEXT_LINES + 1).some((l) => l.type !== ' ');
 

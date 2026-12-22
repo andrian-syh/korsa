@@ -51,8 +51,8 @@ const REF: SettingType = { kind: 'text', pattern: /^[A-Za-z0-9_][A-Za-z0-9._/-]*
 
 const vault = (key: string, type: SettingType, description: string, value?: SettingValue): Setting =>
   ({ key, scope: 'vault', type, description, ...(value === undefined ? {} : { default: value }) });
-const device = (key: string, type: SettingType, description: string): Setting =>
-  ({ key, scope: 'device', type, description });
+const device = (key: string, type: SettingType, description: string, value?: SettingValue): Setting =>
+  ({ key, scope: 'device', type, description, ...(value === undefined ? {} : { default: value }) });
 const limit = (key: string, value: number, description: string): Setting =>
   vault(key, { kind: 'integer', min: 1 }, description, value);
 
@@ -96,6 +96,11 @@ export const SETTINGS: readonly Setting[] = [
   device('deviceId', SLUG, 'Name of this device in memory and sync'),
   device('author', { kind: 'text' }, 'Your name'),
   device('defaultVaultDir', { kind: 'text' }, 'Vault used when a command names none'),
+
+  device('ui.theme', { kind: 'choice', options: ['system', 'light', 'dark'] }, 'Dashboard theme', 'system'),
+  device('ui.accent', { kind: 'choice', options: ['cobalt', 'teal', 'green', 'plum', 'ember'] }, 'Dashboard accent color', 'cobalt'),
+  device('ui.textSize', { kind: 'choice', options: ['normal', 'large', 'larger'] }, 'Dashboard text size', 'normal'),
+  device('ui.density', { kind: 'choice', options: ['comfortable', 'compact'] }, 'Dashboard spacing', 'comfortable'),
 ];
 
 export function findSetting(key: string): Setting {

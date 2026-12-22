@@ -4,7 +4,7 @@
   html {
     font-family: var(--font-ui);
     font-size: 100%;
-    line-height: 1.5;
+    line-height: 1.6;
     color: var(--text);
     background: var(--surface-page);
     scrollbar-color: var(--border-control) transparent;
@@ -13,22 +13,19 @@
   body { font-size: var(--text-sm); }
   ul { padding: 0; list-style: none; }
   button, input, textarea { font: inherit; color: inherit; }
-  a { color: var(--action); text-underline-offset: 3px; }
-  a:hover { color: var(--action-hover); }
+  a { color: var(--link); text-underline-offset: 3px; }
+  a:hover { color: var(--text-heading); }
   [hidden] { display: none !important; }
 
   h1, h2, h3 { color: var(--text-heading); text-wrap: balance; }
-  h1 {
-    font: 400 var(--text-title) / 1.1 var(--font-display);
-    letter-spacing: -0.01em;
-  }
-  h2 { font-size: var(--text-md); font-weight: 600; }
+  h1 { font-size: var(--text-title); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+  h2 { font-size: var(--text-md); font-weight: 700; line-height: 1.35; }
 
-  code, pre, .mono { font-family: var(--font-mono); font-size: 0.8125rem; }
+  code, pre, .mono { font-family: var(--font-mono); font-size: var(--text-code); }
   p code, li code { padding: 1px 5px; border-radius: 6px; background: var(--surface-hover); overflow-wrap: anywhere; }
   mark { color: inherit; background: var(--surface-selected); border-radius: 3px; box-shadow: 0 0 0 2px var(--surface-selected); }
 
-  :focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   main:focus-visible, h1:focus-visible, h2:focus-visible { outline: none; }
 
   .muted { color: var(--text-muted); }

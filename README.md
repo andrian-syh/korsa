@@ -130,7 +130,7 @@ A seventh tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled
 
 ## Dashboard
 
-`korsa ui` opens a local dashboard. It shows what needs attention, edits vault files, searches memory, previews what each agent reads, and compares both sides of a sync conflict. A save that breaks the vault is rolled back.
+`korsa ui` opens a local dashboard. It shows what needs attention, edits vault files, searches memory, shows where the vault is kept, previews what each agent reads, and compares both sides of a sync conflict. A save that breaks the vault is rolled back. Choose a light or dark theme, an accent color, the text size, and the spacing under Settings.
 
 ## Commands
 

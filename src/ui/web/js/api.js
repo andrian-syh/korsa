@@ -1,14 +1,14 @@
 // HTTP client. One place for the CSRF token, error shape, and live events.
 
 export class ApiError extends Error {
-  constructor(status, message, data = {}) {
+  constructor(status, code, message, data = {}) {
     super(message);
     this.status = status;
+    this.code = code;
     this.data = data;
   }
 }
 
-const OFFLINE = "Can't reach korsa. Check that `korsa ui` is still running, then try again.";
 let csrfToken = '';
 
 async function send(path, { method = 'GET', body, ifMatch } = {}) {
@@ -20,10 +20,10 @@ async function send(path, { method = 'GET', body, ifMatch } = {}) {
   try {
     res = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
   } catch {
-    throw new ApiError(0, OFFLINE);
+    throw new ApiError(0, 'offline', 'offline');
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `Request failed (${res.status})`, data);
+  if (!res.ok) throw new ApiError(res.status, data.code ?? 'failed', data.error ?? `Request failed (${res.status})`, data);
   return data;
 }
 

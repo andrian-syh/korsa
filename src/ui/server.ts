@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { defaultDeviceSlug } from '../core/paths.js';
 import { MAX_DOC_BYTES } from '../core/vault-doc.js';
-import { API_ROUTES, ApiError, errorStatus, type ApiContext } from './api.js';
+import { readUiPreferences } from '../core/settings-store.js';
+import { API_ROUTES, describeError, type ApiContext } from './api.js';
 import { loadStaticAssets } from './static.js';
 
 export const STRICT_CSP =
@@ -65,6 +66,13 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown, et
   setSecurityHeaders(res);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...(etag ? { etag } : {}) });
   res.end(`${JSON.stringify(payload)}\n`);
+}
+
+/** Puts the saved look on <html>, so the first paint already has the right theme and size. */
+function renderIndex(page: Buffer, homeDir: string): string {
+  const look = readUiPreferences(homeDir);
+  const attributes = `data-theme="${look['ui.theme']}" data-accent="${look['ui.accent']}" data-text="${look['ui.textSize']}" data-density="${look['ui.density']}"`;
+  return page.toString('utf8').replace('<html lang="en">', `<html lang="en" ${attributes}>`);
 }
 
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
@@ -176,7 +184,7 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
       if (asset) {
         setSecurityHeaders(res);
         res.writeHead(200, { 'content-type': asset.contentType });
-        res.end(asset.body);
+        res.end(url.pathname === '/' ? renderIndex(asset.body, homeDir) : asset.body);
         return;
       }
 
@@ -207,8 +215,8 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
       sendJson(res, 404, { error: `Not found: ${url.pathname}` });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      const extra = e instanceof ApiError ? e.extra : {};
-      sendJson(res, errorStatus(e), { ...extra, error: redactErrorPaths(msg, vaultDir, homeDir) });
+      const { status, code, extra } = describeError(e);
+      sendJson(res, status, { ...extra, code, error: redactErrorPaths(msg, vaultDir, homeDir) });
     }
   });
 

@@ -81,7 +81,7 @@ Two paths have less protection. The handoff summary in `AGENTS.md` is plain text
 
 - korsa has two runtime dependencies, `yaml` and `smol-toml`, no native addons, and no install scripts.
 - Official releases come from [andrian-syh/korsa](https://github.com/andrian-syh/korsa) on GitHub and [korsa](https://www.npmjs.com/package/korsa) on npm.
-- The dashboard loads nothing from other servers. Its fonts and icons ship in the package with their licenses.
+- The dashboard loads nothing from other servers. Its font and icons ship in the package with their licenses.
 
 Verify the registry signatures of installed packages:
 

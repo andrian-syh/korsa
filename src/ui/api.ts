@@ -8,6 +8,8 @@ import { loadProjectMemory } from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { isDerivedCatalogRelPath, listPlaneAFiles } from '../core/plane-a.js';
 import { buildRecallUnits, recall } from '../core/recall.js';
+import { changeSetting, getSetting, listSettings } from '../core/settings-store.js';
+import type { SettingValue } from '../core/settings.js';
 import { planSync } from '../core/sync-plan.js';
 import type { DriftReport } from '../core/types.js';
 import { readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode } from '../core/vault-doc.js';
@@ -41,6 +43,8 @@ type ApiHandler = (ctx: ApiContext, req: ApiRequest) => ApiResponse | Promise<Ap
 export class ApiError extends Error {
   constructor(
     readonly status: number,
+    /** Stable name the dashboard translates. */
+    readonly code: string,
     message: string,
     readonly extra: Record<string, unknown> = {},
   ) {
@@ -60,9 +64,10 @@ const DOC_ERROR_STATUS: Record<VaultDocErrorCode, number> = {
   invalid: 422,
 };
 
-export function errorStatus(err: unknown): number {
-  if (err instanceof ApiError) return err.status;
-  return err instanceof VaultDocError ? DOC_ERROR_STATUS[err.code] : 400;
+export function describeError(err: unknown): { status: number; code: string; extra: Record<string, unknown> } {
+  if (err instanceof ApiError) return { status: err.status, code: err.code, extra: err.extra };
+  if (err instanceof VaultDocError) return { status: DOC_ERROR_STATUS[err.code], code: err.code, extra: {} };
+  return { status: 400, code: 'failed', extra: {} };
 }
 
 const compile = (ctx: ApiContext, refreshCatalog = false) =>
@@ -129,6 +134,18 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     };
   },
 
+  'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type: { kind, ...type }, ...s }) => ({ ...s, kind, options: 'options' in type ? type.options : null })) } }),
+
+  'PUT /api/settings': async (ctx, { body }) => {
+    if (typeof body.key !== 'string' || body.value === undefined) {
+      throw new ApiError(400, 'bad-request', 'Expected { key, value }, with value null to restore the default');
+    }
+    const { key, value } = body;
+    await ctx.enqueue(async () => changeSetting(ctx, key, value === null ? undefined : (value as SettingValue)));
+    ctx.broadcast('settings-updated');
+    return { body: { ok: true, key, value: getSetting(ctx, key).value ?? null } };
+  },
+
   'GET /api/library': (ctx) => ({
     body: { files: listPlaneAFiles(ctx.vaultDir).map((f) => ({ ...f, readOnly: isDerivedCatalogRelPath(f.relPath) })) },
   }),
@@ -149,7 +166,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   'PUT /api/doc': async (ctx, { body, ifMatch }) => {
     const { path: relPath, content } = body;
     if (typeof relPath !== 'string' || typeof content !== 'string') {
-      throw new ApiError(400, 'Expected JSON body with string "path" and string "content"');
+      throw new ApiError(400, 'bad-request', 'Expected JSON body with string "path" and string "content"');
     }
     const saved = await ctx.enqueue(() =>
       saveVaultDoc({
@@ -200,7 +217,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     }));
     return {
       body: {
-        syncMode: planSync(cfg.storage).mode,
+        plan: planSync(cfg.storage),
         device: ctx.device,
         lastSyncedAt: loadDriveSyncState(cfg.vault.id, ctx.homeDir).lastSyncedAt ?? null,
         conflicts,
@@ -211,11 +228,11 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   'POST /api/conflicts/resolve': async (ctx, { body }) => {
     const relPath = typeof body.relPath === 'string' ? body.relPath : '';
     const keep = body.keep === 'remote' || body.keep === 'local' ? body.keep : null;
-    if (!relPath || !keep) throw new ApiError(400, 'Expected { relPath, keep: "local" | "remote" }');
+    if (!relPath || !keep) throw new ApiError(400, 'bad-request', 'Expected { relPath, keep: "local" | "remote" }');
     const resolved = await ctx.enqueue(async () => {
       const seen = body.localSha256;
       if (typeof seen === 'string' && previewFile(localConflictPath(ctx, relPath)).sha256 !== seen) {
-        throw new ApiError(412, `"${relPath}" changed on this device after the comparison was shown`);
+        throw new ApiError(412, 'local-changed', `"${relPath}" changed on this device after the comparison was shown`);
       }
       return resolveDriveConflict({ vaultDir: ctx.vaultDir, relPath, keep, device: ctx.device, homeDir: ctx.homeDir });
     });
@@ -227,7 +244,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     const result = await ctx.enqueue(async () => {
       const compiled = await compile(ctx, true);
       if (!compiled.ok) {
-        throw new ApiError(422, 'Compile/budget errors blocked sync', { diagnostics: compiled.allDiagnostics });
+        throw new ApiError(422, 'sync-blocked', 'Compile/budget errors blocked sync', { diagnostics: compiled.allDiagnostics });
       }
       return applyPlannedWrites(ctx.workspaceDir, compiled.writes, { scope: 'project', homeDir: ctx.homeDir });
     });

@@ -5,7 +5,7 @@ import { normalizeLf } from './frontmatter.js';
 import { atomicWriteFileSync } from './fs-atomic.js';
 import { resolvePlaneAPaths, resolvePlaneBPaths } from './paths.js';
 import { assertNoSecrets } from './secrets.js';
-import { assertValidSettings, findSetting, readPath, SETTINGS, type Setting, type SettingValue } from './settings.js';
+import { assertValidSettings, findSetting, readPath, settingProblem, SETTINGS, type Setting, type SettingValue } from './settings.js';
 
 export interface SettingsContext {
   vaultDir: string;
@@ -45,6 +45,22 @@ export function listSettings(ctx: SettingsContext): SettingState[] {
 export function getSetting(ctx: SettingsContext, key: string): SettingState {
   findSetting(key);
   return listSettings(ctx).find((s) => s.key === key)!;
+}
+
+/** Dashboard preferences by key. A damaged or outdated value falls back to its default, so the page always opens. */
+export function readUiPreferences(homeDir?: string): Record<string, string> {
+  const ui = SETTINGS.filter((s) => s.key.startsWith('ui.'));
+  let root: unknown;
+  try {
+    const { file, label } = settingsFile(ui[0], { vaultDir: '', homeDir });
+    root = readDocument(file, label).toJS();
+  } catch {
+    root = undefined;
+  }
+  return Object.fromEntries(ui.map((s) => {
+    const stored = readPath(root, s.key);
+    return [s.key, String(settingProblem(s, stored) === null ? stored : s.default)];
+  }));
 }
 
 /** Changes one setting, or restores its default with `undefined`. Comments in the file are kept. */

@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { initVault } from '../src/cli/init.js';
 import { defaultVaultConfig } from '../src/core/config.js';
+import { resolvePlaneBPaths } from '../src/core/paths.js';
 import { planSync } from '../src/core/sync-plan.js';
 import type { SyncProviderId } from '../src/core/types.js';
 import { addTopicEntry } from '../src/core/memory.js';
@@ -118,6 +119,27 @@ test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blo
       saved.headers.get('etag'),
       (await fetch(`${ui.url}/api/doc?path=core/profile.md`)).headers.get('etag'),
     );
+
+    // The saved look is on <html> before any script runs, and a damaged value cannot get into the page.
+    const put = (body: unknown) =>
+      fetch(`${ui.url}/api/settings`, {
+        method: 'PUT',
+        headers: { 'X-Korsa-Token': ui.csrfToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const htmlTag = async () => /<html[^>]*>/.exec(await (await fetch(`${ui.url}/`)).text())![0];
+    assert.match(await htmlTag(), /data-theme="system" data-accent="cobalt" data-text="normal" data-density="comfortable"/);
+    assert.equal((await put({ key: 'ui.theme', value: 'dark' })).status, 200);
+    assert.match(await htmlTag(), /data-theme="dark"/);
+    assert.equal((await put({ key: 'ui.theme', value: '"><script>' })).status, 400);
+    assert.equal((await put({ key: 'ui.theme' })).status, 400);
+    const deviceFile = resolvePlaneBPaths({ homeDir: home }).configFile;
+    fs.writeFileSync(deviceFile, 'version: 1\nui:\n  theme: \'"><script>alert(1)</script>\'\n  accent: plum\n');
+    assert.match(await htmlTag(), /data-theme="system" data-accent="plum"/);
+    assert.equal((await put({ key: 'ui.accent', value: null })).status, 400);
+    fs.writeFileSync(deviceFile, 'ui: [\n');
+    assert.match(await htmlTag(), /data-theme="system" data-accent="cobalt"/);
+    fs.rmSync(deviceFile);
 
     // The token and the file list stay available while the vault does not compile, so it can be repaired here.
     const goodConfig = fs.readFileSync(path.join(vault, 'korsa.yaml'), 'utf8');

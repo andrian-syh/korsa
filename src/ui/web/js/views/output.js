@@ -1,9 +1,9 @@
 import { get } from '../api.js';
 import { empty, h, icon, pageHead } from '../dom.js';
 import { fileList, splitName } from '../file-list.js';
-import { bytes, harnessName, link, number, plural } from '../format.js';
+import { bytes, harnessName, link } from '../format.js';
+import { t } from '../i18n.js';
 
-export const title = 'Agent files';
 const iconName = 'bot';
 export { iconName as icon };
 
@@ -14,28 +14,28 @@ function groupByHarness(writes, drift) {
   for (const w of writes) {
     const name = harnessName(w.harness);
     if (!groups.has(name)) groups.set(name, []);
-    const [badge, badgeTone] = drift.missing.includes(w.path) ? ['New'] : drift.modified.includes(w.path) ? ['Changed', 'warn'] : [];
+    const [badge, badgeTone] = drift.missing.includes(w.path) ? [t('badge.new')] : drift.modified.includes(w.path) ? [t('badge.changed'), 'warn'] : [];
     groups.get(name).push({ path: w.path, href: link('output', w.path), ...splitName(w.path), badge, badgeTone });
   }
   return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, items]) => ({ name, items }));
 }
 
 function detail(path, file) {
-  if (!path) return empty('Choose a file', 'Shows exactly what korsa writes for each agent. To change it, edit the vault under Files.');
+  if (!path) return empty(t('files.choose'), t('output.chooseText'));
   const head = (meta) => h('div', { class: 'detail-head' }, h('div', {},
-    h('a', { class: 'back-link', href: link('output') }, icon('arrow-left'), 'All agent files'),
+    h('a', { class: 'back-link', href: link('output') }, icon('arrow-left'), t('output.all')),
     h('h2', { tabindex: '-1', 'data-route-focus': true }, path), meta && h('p', { class: 'muted' }, meta)));
-  if (!file) return [head(), empty('This file is no longer generated', 'It may have been removed from the vault or renamed.')];
-  const meta = `${harnessName(file.harness)} · ${plural(file.lines, 'line')} · ${bytes(file.bytes)} · about ${number(file.tokens)} tokens`;
+  if (!file) return [head(), empty(t('output.gone'), t('output.goneText'))];
+  const meta = t('output.meta', { agent: harnessName(file.harness), lines: t('output.lines', { count: file.lines }), size: bytes(file.bytes), tokens: file.tokens });
   return [head(meta), file.content === null
-    ? empty('Binary file', 'It is copied as it is and has no text to show.')
-    : h('pre', { class: 'detail-body', tabindex: '0', role: 'region', 'aria-label': `Contents of ${path}` }, file.content)];
+    ? empty(t('output.binary'), t('output.binaryText'))
+    : h('pre', { class: 'detail-body', tabindex: '0', role: 'region', 'aria-label': t('files.contents', { path }) }, file.content)];
 }
 
 export function render({ writes, drift }, { path }, app) {
   return h('div', {},
-    pageHead('Agent files', 'What each agent reads, built from your vault.', !drift.ok && app.syncButton()),
+    pageHead(t('nav.output'), t('output.text'), !drift.ok && app.syncButton()),
     h('div', { class: `split ${path ? 'has-selection' : ''}` },
-      fileList({ id: 'output', label: 'Agent files', groups: groupByHarness(writes, drift), activePath: path }),
-      h('section', { class: 'card detail', 'aria-label': 'Selected file' }, detail(path, writes.find((w) => w.path === path)))));
+      fileList({ id: 'output', label: t('nav.output'), groups: groupByHarness(writes, drift), activePath: path }),
+      h('section', { class: 'card detail', 'aria-label': t('files.selected') }, detail(path, writes.find((w) => w.path === path)))));
 }

@@ -2,55 +2,63 @@
 
 How the `korsa ui` dashboard looks and behaves, and why. Read it before changing anything under `src/ui/web/`.
 
-The style is editorial: a warm cream page, serif headlines with one italic phrase, deep navy for weight, and one bright blue for actions. The dashboard is a working tool, so density and legibility win whenever the two disagree.
+The look is plain and modern: one sans-serif typeface, calm surfaces, and one accent color for actions. The dashboard is a working tool, so legibility wins over decoration.
 
 ## Files
 
 | Path | Holds |
 | --- | --- |
-| `src/ui/web/css/tokens.css` | Every colour, size, and font. The only file with raw colour values |
+| `src/ui/web/css/tokens.css` | Every color, size, and font. The only file with raw color values |
 | `src/ui/web/css/base.css` | Element defaults, focus ring, reduced motion |
 | `src/ui/web/css/components.css` | Shell, buttons, cards, notices, file list, dialog |
 | `src/ui/web/css/views.css` | Layout that belongs to one screen |
 | `src/ui/web/js/main.js` | Router, refresh, and the `VIEWS` table |
 | `src/ui/web/js/views/` | One module for each screen |
+| `src/ui/web/js/i18n.js`, `js/locales/` | Translations. No other module holds text for the user |
 | `src/ui/api.ts` | The `API_ROUTES` table behind the screens |
-| `src/ui/mcp-app.ts` | The Antigravity inspector. It follows the host theme and falls back to the same colours |
+| `src/ui/mcp-app.ts` | The Antigravity inspector. It follows the host theme and falls back to the same colors |
 
 There is no framework and no bundler. `scripts/copy-ui.mjs` copies `web/` next to the compiled server.
 
-## Colour
+## Color and theme
 
-Components use the semantic names. A new theme changes `tokens.css` and nothing else.
+Components use the semantic names in `tokens.css`. Each color is a `light-dark()` pair, so a component never needs to know the theme.
 
-| Token | Value | Use |
-| --- | --- | --- |
-| `--surface-page` | `#f9f8f6` | Page background |
-| `--surface-card` | `#ffffff` | Cards, fields |
-| `--surface-inverse` | `#0c1754` | The verdict panel on Overview |
-| `--surface-selected` | `#eaebf8` | Current item, neutral badge |
-| `--text` | `#171417` | Body text |
-| `--text-heading` | `#0c1754` | Headings |
-| `--text-muted` | `#6b655d` | Secondary text |
-| `--action` | `#2545ff` | Primary button, links, focus ring |
-| `--border` | `#f0e9e1` | Decorative lines only |
-| `--border-control` | `#8a847c` | Edges of fields and buttons |
-| `--ok`, `--warn`, `--danger` | `#17693f`, `#8a5300`, `#a8231b` | Status, always with a word or icon |
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--surface-page` | `#f9f8f6` | `#10121c` | Page background |
+| `--surface-card` | `#ffffff` | `#191c2a` | Cards, fields |
+| `--surface-inverse` | `#0c1754` | `#242c57` | The verdict panel on Overview |
+| `--text` | `#171417` | `#e8e7f0` | Body text |
+| `--text-muted` | `#625c54` | `#aeacbf` | Secondary text |
+| `--border` | `#f0e9e1` | `#2b2f44` | Decorative lines only |
+| `--border-control` | `#8a847c` | `#8588a3` | Edges of fields and buttons |
+| `--ok`, `--warn`, `--danger` | `#17693f`, `#8a5300`, `#a8231b` | `#82d6a6`, `#ecbd6d`, `#ffa399` | Status, always with a word or icon |
 
-The style reference used `#969696` for muted text and `#cccccc` for field borders. On the cream page they reach 2.79:1 and 1.51:1, below the WCAG AA minimums of 4.5:1 for text and 3:1 for control edges, so warmer and darker values replace them. `tests/ui-client.test.ts` computes the contrast of each pair and fails when one drops below its minimum.
+An accent sets three values: a fill that carries white text, its hover shade, and a link color for text. The choices are cobalt, teal, green, plum, and ember. They are fixed because `tests/ui-client.test.ts` computes the contrast of every pair in every accent and theme, and fails below the WCAG AA minimums of 4.5:1 for text and 3:1 for control edges. A free color picker could not keep that promise.
+
+The user's choices are device settings (`ui.*`). The server writes them on `<html>` as `data-theme`, `data-accent`, `data-text`, and `data-density`, so the first paint is already right.
 
 ## Type
 
-- **Instrument Serif**, regular and italic, for page titles, the verdict, and empty states. One phrase in the verdict is italic.
-- **Inter** for everything else, 14px by default. Figures in a column use tabular numerals.
+- **Plus Jakarta Sans** for all text: 15px body, 13px at the smallest, and bold 28px page titles. All sizes are in `rem`, so the text size setting scales every one.
 - The system monospace font for paths, code, and file contents.
+- Weight and brightness mark the key phrase of a headline. Italics are not used.
 
-The reference fonts, Martina Plantijn and ABC Favorit, need a commercial licence and cannot ship in a public package. Both replacements use the SIL Open Font License, and their licence files sit beside them in `src/ui/web/fonts/`. Icons come from Lucide (ISC).
+The font ships with the package under the SIL Open Font License, and its license file sits beside it. Icons come from Lucide (ISC).
 
-## Behaviour
+## Text and translation
 
-- **One verdict first.** Overview opens with the most serious condition and its action: errors, then conflicts, then files to sync, then all clear.
-- **Plain names.** The interface says Files, Search, and Agent files. Internal terms such as Plane A stay out of it.
+Every sentence is a message in `js/locales/en.js`. Views ask for it by key: `t('files.save')`, or `rich()` when the message marks a part as emphasis or code. Messages with a number have plural forms. Tests fail on a missing key, an unused message, or text written directly in a view.
+
+To add a language, copy `en.js`, translate it, and add it to `LOCALES` in `i18n.js`. A setting to choose the language comes with the second one.
+
+Errors from the server carry a `code`. A message named `error.<code>` replaces the English detail.
+
+## Behavior
+
+- **One verdict first.** Overview opens with the most serious condition and its action: errors, then conflicts, then agent files to update, then all clear.
+- **Plain names.** The interface says Memory, Files, and Agent files. Internal terms such as Plane A stay out of it.
 - **Text is never lost.** An unsaved edit stays in memory for each file while the user moves around, and closing the tab asks first. A failed save keeps the text and shows the reason beside it.
 - **No silent overwrite.** A save sends the version it started from in `If-Match`. When the file changed on disk, the server answers 412 and the user picks a version.
 - **Confirm only what cannot be undone.** Discarding text and resolving a conflict ask first, name the file, and focus Cancel.
@@ -60,12 +68,12 @@ The reference fonts, Martina Plantijn and ABC Favorit, need a commercial licence
 
 ## Add a screen
 
-1. Create `src/ui/web/js/views/<name>.js`. Export `title`, `icon` (a symbol in `icons.svg`), `load(route, app)`, and `render(data, route, app)`.
-2. Add it to `VIEWS` in `main.js`. The navigation and the router read that table.
+1. Create `src/ui/web/js/views/<name>.js`. Export `icon` (a symbol in `icons.svg`), `load(route, app)`, and `render(data, route, app)`.
+2. Add it to `VIEWS` in `main.js` and its name to the locale files as `nav.<name>`. The navigation and the router read that table.
 3. Add its data to `API_ROUTES` in `src/ui/api.ts` when no route has it yet.
 
 `load` returns plain data and `render` returns one element. The router handles loading, errors, focus, and refresh. The Content Security Policy blocks inline styles and scripts, and `h()` inserts text as text, so file contents cannot run as code.
 
 ## Not included
 
-There is no dark theme, command palette, or in-browser file creation. Add one when users ask for it.
+There is no command palette and no free color picker.

@@ -1,82 +1,63 @@
-/* Design tokens. Rules and contrast figures: docs/DESIGN.md.
-   Components read semantic tokens only, so a new theme is an edit to this file. */
+/* Design tokens. Rules: docs/DESIGN.md. Contrast is checked by tests/ui-client.test.ts.
+   Components read these names only. light-dark() picks the side that matches the theme. */
 @layer tokens, base, components, views;
 
 @font-face {
-  font-family: "Instrument Serif";
-  src: url("/fonts/instrument-serif.woff2") format("woff2");
-  font-display: swap;
-}
-@font-face {
-  font-family: "Instrument Serif";
-  src: url("/fonts/instrument-serif-italic.woff2") format("woff2");
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Inter";
-  src: url("/fonts/inter.woff2") format("woff2");
-  font-weight: 400 700;
+  font-family: "Plus Jakarta Sans";
+  src: url("/fonts/plus-jakarta-sans.woff2") format("woff2");
+  font-weight: 200 800;
   font-display: swap;
 }
 
 @layer tokens {
   :root {
-    color-scheme: light;
+    color-scheme: light dark;
 
-    /* Primitives */
-    --navy: #0c1754;
-    --cobalt: #2545ff;
-    --cobalt-dark: #1a35d6;
-    --charcoal: #171417;
-    --cream: #f9f8f6;
-    --cream-dark: #f0e9e1;
-    --white: #ffffff;
-    --umber: #6b655d;
-    --taupe: #8a847c;
-    --lavender: #eaebf8;
-    --green: #17693f;
-    --green-pale: #e6f1ea;
-    --amber: #8a5300;
-    --amber-pale: #fbf0dc;
-    --red: #a8231b;
-    --red-dark: #861a14;
-    --red-pale: #fbeae8;
+    /* Surfaces */
+    --surface-page: light-dark(#f9f8f6, #10121c);
+    --surface-card: light-dark(#ffffff, #191c2a);
+    --surface-hover: light-dark(#f0e9e1, #262a3d);
+    --surface-selected: color-mix(in srgb, var(--accent-link) 12%, var(--surface-card));
+    --surface-inverse: light-dark(#0c1754, #242c57);
 
-    /* Semantic colour */
-    --surface-page: var(--cream);
-    --surface-card: var(--white);
-    --surface-inverse: var(--navy);
-    --surface-selected: var(--lavender);
-    --surface-hover: var(--cream-dark);
-    --text: var(--charcoal);
-    --text-heading: var(--navy);
-    --text-muted: var(--umber);
-    --text-on-inverse: var(--white);
-    --text-on-inverse-muted: var(--lavender);
-    --border: var(--cream-dark); /* decorative hairlines only: 1.1:1 */
-    --border-control: var(--taupe); /* edges a user must see: 3:1 or more */
-    --action: var(--cobalt);
-    --action-hover: var(--cobalt-dark);
-    --on-action: var(--white);
-    --ok: var(--green);
-    --ok-surface: var(--green-pale);
-    --warn: var(--amber);
-    --warn-surface: var(--amber-pale);
-    --danger: var(--red);
-    --danger-hover: var(--red-dark);
-    --danger-surface: var(--red-pale);
+    /* Text */
+    --text: light-dark(#171417, #e8e7f0);
+    --text-heading: light-dark(#0c1754, #f4f3fb);
+    --text-muted: light-dark(#625c54, #aeacbf);
+    --text-on-inverse: #ffffff;
+    --text-on-inverse-muted: #dfe2fa;
+
+    /* Lines: the first is decoration, the second is an edge a user must see (3:1 or more) */
+    --border: light-dark(#f0e9e1, #2b2f44);
+    --border-control: light-dark(#8a847c, #8588a3);
+
+    /* Actions */
+    --action: var(--accent-fill);
+    --action-hover: var(--accent-fill-hover);
+    --on-action: #ffffff;
+    --link: var(--accent-link);
+    --focus: var(--accent-link);
+    --danger-fill: #a8231b;
+    --danger-fill-hover: #861a14;
+
+    /* Status: text on its own surface or on a card */
+    --ok: light-dark(#17693f, #82d6a6);
+    --ok-surface: light-dark(#e6f1ea, #17301f);
+    --warn: light-dark(#8a5300, #ecbd6d);
+    --warn-surface: light-dark(#fbf0dc, #342810);
+    --danger: light-dark(#a8231b, #ffa399);
+    --danger-surface: light-dark(#fbeae8, #3b1c1a);
 
     /* Type */
-    --font-display: "Instrument Serif", ui-serif, Georgia, serif;
-    --font-ui: "Inter", system-ui, sans-serif;
+    --font-ui: "Plus Jakarta Sans", system-ui, sans-serif;
     --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
-    --text-xs: 0.75rem;
-    --text-sm: 0.875rem;
+    --text-xs: 0.8125rem;
+    --text-sm: 0.9375rem;
     --text-md: 1rem;
     --text-lg: 1.25rem;
-    --text-title: 2.25rem;
-    --text-hero: clamp(2.25rem, 1.5rem + 2.4vw, 3.25rem);
+    --text-title: 1.75rem;
+    --text-hero: clamp(1.75rem, 1.35rem + 1.7vw, 2.5rem);
+    --text-code: 0.875rem;
 
     /* Space */
     --space-1: 4px;
@@ -88,19 +69,43 @@
     --space-7: 48px;
 
     /* Shape and size */
-    --radius-control: 16px;
+    --radius-control: 12px;
     --radius-card: 16px;
     --radius-row: 10px;
     --radius-pill: 100px;
     --control-height: 40px;
-    --sidebar-width: 232px;
+    --row-padding: 6px;
+    --sidebar-width: 15rem;
     --page-max: 1200px;
     --reading-width: 72ch;
-    --shadow-overlay: 0 8px 32px rgb(12 23 84 / 0.16);
+    --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.24);
     --transition: 120ms ease-out;
   }
 
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
+  /* Accents: the fill carries white text, the link is read as text on every surface.
+     The attribute is on <html>, and on each choice in Settings to show its colour. */
+  [data-accent="cobalt"] { --accent-fill: #2545ff; --accent-fill-hover: #1a35d6; --accent-link: light-dark(#2545ff, #a3b0ff); }
+  [data-accent="teal"] { --accent-fill: #0b7285; --accent-fill-hover: #095b6a; --accent-link: light-dark(#0b6b7d, #6fd3e3); }
+  [data-accent="green"] { --accent-fill: #1f7a45; --accent-fill-hover: #186237; --accent-link: light-dark(#1c6f3f, #84d9a5); }
+  [data-accent="plum"] { --accent-fill: #8a2fa8; --accent-fill-hover: #702688; --accent-link: light-dark(#8a2fa8, #e0a9f2); }
+  [data-accent="ember"] { --accent-fill: #b4450b; --accent-fill-hover: #923809; --accent-link: light-dark(#a53f0a, #ffb38a); }
+
+  :root[data-text="large"] { font-size: 112.5%; }
+  :root[data-text="larger"] { font-size: 125%; }
+
+  :root[data-density="compact"] {
+    --control-height: 34px;
+    --row-padding: 3px;
+    --space-4: 12px;
+    --space-5: 16px;
+    --space-6: 24px;
+    --space-7: 32px;
+  }
+
   @media (pointer: coarse) {
-    :root { --control-height: 44px; }
+    :root:root:root { --control-height: 44px; }
   }
 }

@@ -1,36 +1,31 @@
-// Names and numbers the way a user reads them.
+// Names, numbers, and links the way a user reads them.
 
-const HARNESS_NAMES = {
+import { has, locale, number, t } from './i18n.js';
+
+/** Product names are not translated. */
+const PRODUCTS = {
   'claude-code': 'Claude Code',
   antigravity: 'Antigravity',
   codex: 'Codex',
   opencode: 'OpenCode',
   cursor: 'Cursor',
   copilot: 'GitHub Copilot',
-  universal: 'All agents',
-  shared: 'Shared',
-};
-const SYNC_NAMES = {
-  local: 'Off',
-  gdrive: 'Google Drive',
-  git: 'Git',
-  hybrid: 'Google Drive and Git',
 };
 
-export const harnessName = (id) => HARNESS_NAMES[id] ?? id;
-export const syncName = (mode) => SYNC_NAMES[mode] ?? mode;
+export const harnessName = (id) => PRODUCTS[id] ?? (has(`agent.${id}`) ? t(`agent.${id}`) : id);
+export const modeName = (mode) => t(`mode.${mode}`);
 
-export const number = (n) => n.toLocaleString('en-US');
-export const plural = (n, one, many = `${one}s`) => `${number(n)} ${n === 1 ? one : many}`;
-export const bytes = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+export const bytes = (n) => (n < 1024 ? `${number(n)} B` : `${number(Math.round(n / 102.4) / 10)} KB`);
 
 export const clock = (date = new Date()) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Local date and time, or the raw text when it is not a date. */
 export function dateTime(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 }
+
+export const listOf = (items) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(items);
 
 export const isVaultPath = (p) => p === 'korsa.yaml' || /^(core|projects|shared|skills)\//.test(p ?? '');
 
