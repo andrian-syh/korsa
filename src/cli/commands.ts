@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { syncClaudeNativeMemoryPointer } from '../adapters/claude-native-memory.js';
+import { AUTOSTART_PROBLEMS, autostartState } from '../core/autostart.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
 import { resolvePlaneAPaths, resolvePlaneBPaths } from '../core/paths.js';
@@ -283,6 +284,15 @@ export async function cmdDoctor(args: ParsedArgs): Promise<number> {
     ok: hasConfig,
     detail: hasConfig ? planeA.vaultConfigFile : `Missing korsa.yaml at ${planeA.vaultConfigFile} (run "korsa init")`,
   });
+
+  const autostart = autostartState(opts.homeDir);
+  if (autostart.enabled) {
+    checks.push({
+      name: 'start-at-login',
+      ok: autostart.problems.length === 0,
+      detail: autostart.problems.map((p) => AUTOSTART_PROBLEMS[p]).join(' ') || `on, port ${autostart.entry?.port}`,
+    });
+  }
 
   if (hasConfig) {
     const cfg = loadVaultConfig(opts.vaultDir);

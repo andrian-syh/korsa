@@ -72,7 +72,8 @@
   @media (forced-colors: active) { .versions a[aria-current] { outline: 2px solid; outline-offset: -2px; } }
 
   /* Settings */
-  .settings :is(.control-row + .control-row, .form + .control-row, .control-row + .form) { margin-block-start: var(--space-4); padding-block-start: var(--space-4); border-block-start: 1px solid var(--border); }
+  :is(.settings, .overview) :is(.control-row + .control-row, .form + .control-row, .control-row + .form) { margin-block-start: var(--space-4); padding-block-start: var(--space-4); border-block-start: 1px solid var(--border); }
+  .control-row + .actions { margin-block-start: var(--space-5); }
   .settings .form { display: block; }
   .settings .control-row.form-actions { padding-block-start: 0; border-block-start: 0; }
   .disclosure > .control-row:first-of-type { margin-block-start: var(--space-4); }

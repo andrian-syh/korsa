@@ -1,7 +1,7 @@
 import { get, mutate } from '../api.js';
 import { actionButton, h, icon, notice, pageHead } from '../dom.js';
 import { clock, harnessName } from '../format.js';
-import { errorText, has, t } from '../i18n.js';
+import { errorText, has, rich, t } from '../i18n.js';
 
 /** Settings the page itself shows at once, and the attribute on <html> that carries each. */
 const LOOK = { 'ui.theme': 'theme', 'ui.accent': 'accent', 'ui.textSize': 'text', 'ui.density': 'density' };
@@ -85,13 +85,36 @@ export function selectField({ key, options, value }, app, labelOf = (option) => 
         options.map((option) => h('option', { value: option, selected: option === value }, labelOf(option)))), icon('chevron')), result(key)));
 }
 
-function targets({ key, options, value }, app) {
+export function targets({ key, options, value }, app) {
   const change = () => save(key, options.filter((id) => document.getElementById(`${key}-${id}`).checked), app);
   return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
     h('legend', {}, t(`settings.${key}`)),
     h('p', { class: 'muted', id: `${key}-help` }, helpText(key)),
     h('div', { class: 'control' }, h('div', { class: 'options' }, options.map((id) => h('label', { class: 'option' },
       h('input', { type: 'checkbox', id: `${key}-${id}`, name: key, value: id, checked: value.includes(id), onchange: change }), harnessName(id)))), result(key)));
+}
+
+export function autostart({ enabled, available, problems }, app) {
+  const key = 'autostart';
+  const toggle = async (event) => {
+    const box = event.target;
+    box.disabled = true;
+    try {
+      await mutate('POST', '/api/autostart', { enabled: box.checked });
+      outcome.set(key, { text: t('files.savedAt', { time: clock() }) });
+    } catch (err) {
+      outcome.set(key, { failed: true, text: t('settings.failed', { reason: errorText(err) }) });
+    }
+    await app.redraw();
+  };
+  return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
+    h('legend', {}, t('settings.autostart')),
+    h('p', { class: 'muted', id: `${key}-help` }, available ? t('settings.autostart.help') : rich('settings.autostart.temporary')),
+    h('div', { class: 'control' },
+      h('div', { class: 'options' }, h('label', { class: 'option' },
+        h('input', { type: 'checkbox', id: key, checked: enabled, disabled: !available && !enabled, onchange: toggle }), t('settings.autostart.on'))),
+      problems.map((problem) => notice('error', t(`settings.autostart.${problem}`))),
+      result(key)));
 }
 
 function plugins(connectable, app) {
@@ -120,14 +143,14 @@ function plugins(connectable, app) {
       report(id)))));
 }
 
-export function render({ settings, connectable }, _route, app) {
+export function render({ settings, connectable, autostart: login }, _route, app) {
   const byKey = new Map(settings.map((s) => [s.key, s]));
   const limits = settings.filter((s) => LIMITS.test(s.key));
   return h('div', {},
     pageHead(t('nav.settings'), t('settings.text')),
     h('div', { class: 'settings' },
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.appearance')), Object.keys(LOOK).map((key) => look(byKey.get(key), app))),
-      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.general')), GENERAL.map((key) => field(byKey.get(key), app))),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.general')), GENERAL.map((key) => field(byKey.get(key), app)), autostart(login, app)),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), plugins(connectable, app)),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.limits')), h('p', { class: 'muted card-note' }, t('settings.limitsText')),
         h('details', { class: 'disclosure', id: 'limits', open: limitsOpen, ontoggle: (event) => { limitsOpen = event.target.open; } },

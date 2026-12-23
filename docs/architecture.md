@@ -87,6 +87,12 @@ The engine compares three versions of a file: the local one, the remote one, and
 
 `git-engine.ts` commits only the folders Git owns, and leaves other staged files alone. It merges with `git merge-tree`, which works on commits and touches no file. Only when every path is decided does it check that the working files are unchanged, write them, move the branch, and push. When another device pushed first, it fetches and merges again, up to three times.
 
+## Running dashboard
+
+`src/ui/access.ts` signs every code and proof with the device key, for one purpose and one port. That lets a second `korsa ui` recognize the running one, make a link for it, or stop it, without sending the key. `src/ui/running.ts` holds that client side.
+
+`src/core/autostart.ts` plans the start at login for each platform as data, so all three are tested everywhere, and keeps a record in Plane B to notice when Node.js, korsa, or the vault has moved.
+
 ## MCP server
 
 `korsa mcp` speaks the stateless `2026-07-28` protocol and the earlier versions that start with `initialize`. Agents that cannot show the inspector panel do not receive its tools.

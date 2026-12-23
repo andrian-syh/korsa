@@ -7,8 +7,10 @@ import { defaultDeviceSlug } from '../core/paths.js';
 import { MAX_DOC_BYTES } from '../core/vault-doc.js';
 import { readUiPreferences } from '../core/settings-store.js';
 import { startAutoSync } from '../sync/auto-sync.js';
+import { installedVersion } from '../core/version.js';
 import type { OAuthFetchLike } from '../sync/gdrive-oauth.js';
-import { createBrowserAccess } from './access.js';
+import type { RunCommand } from '../core/autostart.js';
+import { createBrowserAccess, createCode, proveRunning } from './access.js';
 import { API_ROUTES, BODY_LIMITS, describeError, type ApiContext } from './api.js';
 import { createGoogleLogin } from './google-login.js';
 import { loadStaticAssets } from './static.js';
@@ -25,6 +27,12 @@ export interface UiServerOptions {
   device?: string;
   /** Replaces the network of Google in tests. */
   fetchImpl?: OAuthFetchLike;
+  /** Replaces the scheduler of the operating system in tests. */
+  runCommand?: RunCommand;
+  /** Runs when `korsa ui stop` or a restart asks this server to end. Without it both are refused. */
+  onStop?: (restart: boolean) => void;
+  /** Replaces the version on disk in tests. */
+  installedVersion?: () => string | undefined;
 }
 
 export interface RunningUiServer {
@@ -35,6 +43,8 @@ export interface RunningUiServer {
   csrfToken: string;
   close: () => Promise<void>;
 }
+
+export const DEFAULT_UI_PORT = 4377;
 
 /** A 2 MB document grows when it is escaped as JSON. */
 const MAX_BODY_BYTES = 2 * MAX_DOC_BYTES;
@@ -138,7 +148,7 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
     }
   }, SSE_HEARTBEAT_MS);
   sseHeartbeat.unref?.();
-  let boundPort = options.port ?? 4377;
+  let boundPort = options.port ?? DEFAULT_UI_PORT;
   let mutationChain: Promise<void> = Promise.resolve();
 
   const enqueueMutation = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -173,11 +183,23 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
     project: options.project,
     google: createGoogleLogin(homeDir, () => broadcast('sync-changed'), options.fetchImpl),
     sync: () => ({ vaultDir, homeDir, device: api.device, fetchImpl: options.fetchImpl }),
+    autostart: {
+      get port() {
+        return boundPort;
+      },
+      extraArgs: [
+        ...(options.workspaceDir && workspaceDir !== vaultDir ? ['--workspace', workspaceDir] : []),
+        ...(options.homeDir && homeDir !== path.resolve(os.homedir()) ? ['--home', homeDir] : []),
+        ...(options.project ? ['--project', options.project] : []),
+        ...(options.device ? ['--device-id', options.device] : []),
+      ],
+      run: options.runCommand,
+    },
+    installedVersion: options.installedVersion ?? installedVersion,
+    restart: options.onStop && (() => options.onStop?.(true)),
     enqueue: enqueueMutation,
     broadcast,
   };
-
-  const autoSync = startAutoSync(api.sync, () => broadcast('sync-changed'));
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -191,12 +213,26 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
 
       const allowed = access.isAllowed(req.headers.cookie);
       if (method === 'GET' && url.pathname === '/login') {
-        if (!access.claim(url.searchParams.get('code')) && !allowed) {
+        if (!access.claim(url.searchParams.get('code'), 'login', boundPort) && !allowed) {
           sendHtml(res, 401, renderPage(assets.get('/locked.html')!.body, homeDir));
           return;
         }
         // Not a redirect: browsers hold back a SameSite=Strict cookie when another app or page started the visit.
         sendHtml(res, 200, '<!DOCTYPE html><html lang="en"><title>korsa</title><meta http-equiv="refresh" content="0;url=/"><a href="/">Open the dashboard</a></html>', access.cookie);
+        return;
+      }
+      if (method === 'GET' && url.pathname === '/running') {
+        sendJson(res, 200, proveRunning(access.key, boundPort, url.searchParams.get('nonce') ?? '', vaultDir));
+        return;
+      }
+      if (method === 'POST' && url.pathname === '/stop') {
+        const { onStop } = options;
+        if (!onStop || !access.claim(url.searchParams.get('code'), 'stop', boundPort)) {
+          sendJson(res, 403, { error: 'Missing or invalid stop code' });
+          return;
+        }
+        res.once('finish', () => onStop(false));
+        sendJson(res, 200, { ok: true });
         return;
       }
       if (!allowed && url.pathname.startsWith('/api/')) {
@@ -250,6 +286,7 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
       if (Object.hasOwn(API_ROUTES, route)) {
         const body = method === 'GET' ? {} : await readJsonBody(req, BODY_LIMITS[route]);
         const result = await API_ROUTES[route](api, { query: url.searchParams, body, ifMatch: req.headers['if-match'] });
+        if (result.after) res.once('finish', result.after);
         if (result.download) {
           setSecurityHeaders(res);
           res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${result.download.name}"` });
@@ -270,16 +307,18 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(options.port ?? 4377, '127.0.0.1', () => resolve());
+    server.listen(options.port ?? DEFAULT_UI_PORT, '127.0.0.1', () => resolve());
   });
 
+  // Only now: a server that found its port in use must not sync in the background.
+  const autoSync = startAutoSync(api.sync, () => broadcast('sync-changed'));
   const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : (options.port ?? 4377);
+  const port = typeof addr === 'object' && addr ? addr.port : (options.port ?? DEFAULT_UI_PORT);
   boundPort = port;
   return {
     url: `http://127.0.0.1:${port}`,
     port,
-    loginUrl: `http://127.0.0.1:${port}${access.loginPath}`,
+    loginUrl: `http://127.0.0.1:${port}/login?code=${createCode(access.key, 'login', port)}`,
     csrfToken,
     close: async () => {
       clearInterval(sseHeartbeat);

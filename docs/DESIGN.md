@@ -77,6 +77,7 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 
 ## Behavior
 
+- **A guide that leaves.** The first visit shows the first steps on Overview, with the controls of the Settings page. Closing it once hides it for good.
 - **One verdict first.** Overview opens with the most serious condition and its action: errors, then conflicts, then agent files to update, then all clear.
 - **Plain names.** The interface says Memory, Files, and Agent files. Internal terms such as Plane A stay out of it.
 - **Text is never lost.** An unsaved edit stays in memory for each file or form while the user moves around, and closing the tab asks first. A failed save keeps the text and shows the reason beside it.

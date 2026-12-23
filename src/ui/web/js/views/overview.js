@@ -1,9 +1,13 @@
-import { h, richText, status } from '../dom.js';
+import { get, mutate } from '../api.js';
+import { actionButton, h, richText, status } from '../dom.js';
 import { clock, harnessName, isVaultPath, link, listOf, modeName } from '../format.js';
-import { number, rich, t } from '../i18n.js';
+import { errorText, number, rich, t } from '../i18n.js';
+import { autostart, targets } from './settings.js';
 
 const VISIBLE_ISSUES = 5;
 const NEAR_LIMIT = 0.8;
+const RESTART_TRIES = 40;
+const RESTART_PAUSE_MS = 500;
 
 /** Size limits to show, each with the agent that enforces it. A row without its agent is left out. */
 const METERS = [
@@ -15,7 +19,49 @@ const METERS = [
   { name: 'claudeAgents', used: 'claudeAgentTokens', limit: 'claudeEffectiveAgentTokens', unit: 'tokens', target: 'claude-code' },
 ];
 
-export const load = (_route, app) => app.overview();
+export async function load(_route, app) {
+  const o = await app.overview();
+  return o.guide ? { ...o, setup: await get('/api/settings') } : o;
+}
+
+/** The first steps, with the same controls as the Settings page. It stays until the user closes it. */
+function guideCard({ settings, autostart: login }, app) {
+  const close = async () => {
+    try {
+      await mutate('PUT', '/api/settings', { key: 'ui.guide', value: false });
+    } catch (err) {
+      app.notify('error', errorText(err));
+    }
+    await app.redraw();
+    document.querySelector('h1')?.focus();
+  };
+  return h('section', { class: 'card control-rows' }, h('h2', {}, t('guide.title')), h('p', { class: 'muted card-note' }, t('guide.text')),
+    targets(settings.find((s) => s.key === 'targets'), app),
+    h('div', { class: 'control-row' }, h('span', { class: 'control-label' }, t('nav.sync')), h('p', { class: 'muted' }, t('guide.sync')),
+      h('div', { class: 'control' }, h('a', { class: 'btn', href: link('sync') }, t('guide.syncAction')))),
+    autostart(login, app),
+    h('div', { class: 'actions' }, actionButton(t('guide.close'), t('common.busy'), close, { class: 'btn', id: 'guide-close' })));
+}
+
+function updateCard({ from, to }, app) {
+  const restart = async () => {
+    try {
+      await mutate('POST', '/api/restart', {});
+    } catch (err) {
+      app.notify('error', errorText(err));
+      return;
+    }
+    for (let i = 0; i < RESTART_TRIES; i++) {
+      await new Promise((resolve) => setTimeout(resolve, RESTART_PAUSE_MS));
+      const { version } = await get('/api/session').catch(() => ({}));
+      if (version && version !== from) return location.reload();
+    }
+    app.notify('error', rich('update.failed'));
+  };
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h2', {}, t('update.title', { version: to })), actionButton(t('update.action'), t('update.busy'), restart, { class: 'btn', id: 'restart' })),
+    h('p', {}, t('update.text', { version: from })));
+}
 
 /** The one thing to know first. The most serious condition wins. */
 function verdict(o, app) {
@@ -88,6 +134,8 @@ export function render(o, _route, app) {
       h('div', {}, h('h1', { tabindex: '-1' }, rich(`overview.${top.kind}`, { count: top.count })),
         h('p', {}, t(`overview.${top.kind}Text`)), h('p', { class: 'checked' }, t('overview.checked', { time: clock() }))),
       top.action),
+    o.update && updateCard(o.update, app),
+    o.setup && guideCard(o.setup, app),
     o.conflictsCount > 0 && top.kind !== 'conflicts' && h('section', { class: 'card' },
       h('h2', {}, t('overview.conflictsCard')),
       h('p', {}, t('overview.conflictsCount', { count: o.conflictsCount }), ' ', h('a', { href: link('sync') }, t('overview.conflictsAction')))),

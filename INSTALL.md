@@ -247,6 +247,31 @@ Delete the agent from `targets` in `korsa.yaml`, then run `korsa sync`. korsa de
 
 </details>
 
+## Start the dashboard at login
+
+This is off until you turn it on, here or on the Settings page. korsa must be installed, not run through `npx`:
+
+```bash
+korsa ui autostart on
+```
+
+From the next login on, the dashboard is ready at `http://127.0.0.1:4377`, without a window. To start it now, run `korsa ui`.
+
+### Verify the start at login
+
+```bash
+korsa ui autostart status
+```
+
+If Node.js, korsa, or the vault moves, this command and `korsa doctor` say so. Run `korsa ui autostart on` again to repair it.
+
+### Turn the start at login off
+
+```bash
+korsa ui autostart off
+korsa ui stop
+```
+
 ## Sync between devices
 
 Memory is always saved in the vault on this device. Sync is a separate choice and starts turned off. You can use Google Drive, Git, or both. With both on, each vault folder belongs to one of them; see [Settings](docs/reference.md#settings).

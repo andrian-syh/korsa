@@ -36,7 +36,9 @@ Usage:
   korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--out <dir>] [--vault <dir>] [--project <slug>]
   korsa cloud <login|logout|status|sync|conflicts|resolve> ...
   korsa git <status|install-hooks|check-commit|sync> ...
-  korsa ui [--port 4377] [--vault <dir>]
+  korsa ui [--port 4377] [--vault <dir>] [--no-open]
+  korsa ui stop [--port 4377]
+  korsa ui autostart <on|off|status> [--port 4377] [--vault <dir>]
 `;
 
 export async function runCli(argv: readonly string[]): Promise<number> {

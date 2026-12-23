@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { connectHarnessMcp, CONNECTABLE_AGENTS } from '../cli/connect.js';
 import { importValidator, runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
+import { autostartState, disableAutostart, enableAutostart, isTemporaryInstall, type RunCommand } from '../core/autostart.js';
 import { measureWrite } from '../core/budget.js';
 import { loadVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
@@ -18,6 +19,7 @@ import { buildRecallUnits, recall } from '../core/recall.js';
 import { changeSetting, getSetting, listSettings } from '../core/settings-store.js';
 import type { SettingValue } from '../core/settings.js';
 import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
+import { KORSA_VERSION } from '../core/version.js';
 import type { DriftReport, KorsaVaultConfig, SyncProviderId } from '../core/types.js';
 import { readVaultBytes, readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode, type VaultWriteContext } from '../core/vault-doc.js';
 import {
@@ -39,6 +41,11 @@ export interface ApiContext {
   google: ReturnType<typeof createGoogleLogin>;
   /** Sync runs outside the queue: it takes a lock of its own and re-checks each file before it writes. */
   sync: () => SyncContext;
+  /** How this server would be started again at login. */
+  autostart: { readonly port: number; extraArgs: string[]; run?: RunCommand };
+  installedVersion: () => string | undefined;
+  /** Starts this server again. Undefined when nothing can. */
+  restart?: () => void;
   /** Runs vault and workspace writes one at a time. */
   enqueue: <T>(fn: () => Promise<T>) => Promise<T>;
   broadcast: (event: string) => void;
@@ -55,6 +62,8 @@ export interface ApiResponse {
   etag?: string;
   /** Sent as a download in place of the body. */
   download?: { name: string; content: Buffer };
+  /** Runs once the response has been sent. */
+  after?: () => void;
 }
 
 type ApiHandler = (ctx: ApiContext, req: ApiRequest) => ApiResponse | Promise<ApiResponse>;
@@ -199,13 +208,29 @@ function hasGoogleClient(ctx: ApiContext): boolean {
   }
 }
 
+/** The installed version when it is not the running one. */
+function updateOf(ctx: ApiContext): { from: string; to: string } | null {
+  const to = ctx.restart && ctx.installedVersion();
+  return to && to !== KORSA_VERSION ? { from: KORSA_VERSION, to } : null;
+}
+
+function describeAutostart(ctx: ApiContext) {
+  const { enabled, problems, entry } = autostartState(ctx.homeDir, ctx.autostart.run);
+  return { enabled, problems: entry && entry.vaultDir !== ctx.vaultDir ? [...problems, 'other-vault'] : problems, available: !isTemporaryInstall() };
+}
+
 /** Largest request of a route that takes more than one document. Base64 adds a third. */
 export const BODY_LIMITS: Record<string, number> = { 'POST /api/import': Math.ceil(IMPORT_LIMITS.totalBytes * 1.4) };
 
 /** Route table of the dashboard API. Add an endpoint by adding one entry. */
 export const API_ROUTES: Record<string, ApiHandler> = {
   // Separate from the overview so the dashboard can still save a fix when the vault does not compile.
-  'GET /api/session': (ctx) => ({ body: { csrfToken: ctx.csrfToken } }),
+  'GET /api/session': (ctx) => ({ body: { csrfToken: ctx.csrfToken, version: KORSA_VERSION } }),
+
+  'POST /api/restart': (ctx) => {
+    if (!ctx.restart) throw new ApiError(409, 'failed', 'This dashboard cannot restart itself. Stop it and run "korsa ui" again.');
+    return { body: { ok: true }, after: ctx.restart };
+  },
 
   'GET /api/overview': async (ctx) => {
     const cfg = loadVaultConfig(ctx.vaultDir);
@@ -222,11 +247,21 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         diagnostics: compiled.allDiagnostics,
         conflictsCount: loadConflicts(cfg.vault.id, ctx.homeDir).length,
         syncProblems: pausedProviders(ctx, cfg).length,
+        guide: getSetting(ctx, 'ui.guide').value === true,
+        update: updateOf(ctx),
       },
     };
   },
 
-  'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type, ...s }) => ({ ...s, kind: type.kind, options: 'options' in type ? type.options : null, min: 'min' in type ? type.min : null })), connectable: CONNECTABLE_AGENTS } }),
+  'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type, ...s }) => ({ ...s, kind: type.kind, options: 'options' in type ? type.options : null, min: 'min' in type ? type.min : null })), connectable: CONNECTABLE_AGENTS, autostart: describeAutostart(ctx) } }),
+
+  'POST /api/autostart': async (ctx, { body }) => {
+    if (typeof body.enabled !== 'boolean') throw new ApiError(400, 'bad-request', 'Expected { enabled: true | false }');
+    const { vaultDir, homeDir, autostart: { port, extraArgs, run } } = ctx;
+    if (body.enabled) enableAutostart({ vaultDir, homeDir, port, extraArgs }, run);
+    else disableAutostart(homeDir, run);
+    return { body: describeAutostart(ctx) };
+  },
 
   'POST /api/connect': async (ctx, { body }) => {
     const harness = oneOf(body, 'harness', CONNECTABLE_AGENTS);

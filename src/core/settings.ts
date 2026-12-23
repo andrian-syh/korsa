@@ -103,6 +103,7 @@ export const SETTINGS: readonly Setting[] = [
   device('ui.accent', { kind: 'choice', options: ['cobalt', 'teal', 'green', 'plum', 'ember'] }, 'Dashboard accent color', 'cobalt'),
   device('ui.textSize', { kind: 'choice', options: ['normal', 'large', 'larger'] }, 'Dashboard text size', 'normal'),
   device('ui.density', { kind: 'choice', options: ['comfortable', 'compact'] }, 'Dashboard spacing', 'comfortable'),
+  device('ui.guide', { kind: 'boolean' }, 'Show the setup guide on the Overview page', true),
 ];
 
 export function findSetting(key: string): Setting {

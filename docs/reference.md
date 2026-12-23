@@ -111,9 +111,19 @@ korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, 
 
 ## Dashboard
 
-`korsa ui [--port 4377] [--workspace <dir>]` serves the dashboard on `127.0.0.1` until you press Ctrl+C.
+| Command | What it does |
+| :--- | :--- |
+| `korsa ui` | Serves the dashboard on `127.0.0.1` until you press Ctrl+C. `--port 4377`, `--workspace <dir>`, `--no-open` |
+| `korsa ui stop` | Ends the dashboard on this port, also one in the background |
+| `korsa ui autostart on` | Starts the dashboard at every login, from the next one on. Takes the options of `korsa ui` |
+| `korsa ui autostart off` | Undoes that. A running dashboard keeps running |
+| `korsa ui autostart status` | Shows whether it is on. Exits `1` when Node.js, korsa, or the vault has moved |
 
-It prints a link that gives one browser access and works once. On Windows it also opens the link. The browser stays signed in for 400 days after the last visit, so you can bookmark `http://127.0.0.1:4377`. To let in another browser, stop the command and start it again for a new link.
+`korsa ui` prints a link that gives one browser access. The link works once, for 10 minutes. On Windows it also opens the link. The browser stays signed in for 400 days after the last visit, so you can bookmark `http://127.0.0.1:4377`. To let in another browser, run `korsa ui` again: it finds the running dashboard and prints a new link.
+
+The start at login is off until you turn it on. It uses Task Scheduler on Windows, a launch agent on macOS, and a systemd user service on Linux, and needs no administrator rights. One vault starts for each user. korsa refuses to turn it on from the temporary folder of `npx`.
+
+After an update, the Overview page offers to restart a dashboard that still runs the earlier version.
 
 ## Vault files
 
@@ -168,7 +178,7 @@ These live in `korsa.yaml` and travel with the vault:
 
 The sync mode follows from the providers: none keeps the vault on this device, one syncs every folder, and two share the vault by folder. No file has two owners, and `korsa.yaml` belongs to the owner of `core`. Memory is saved locally in every mode and has no switch.
 
-These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, `autoSyncMinutes` (how often a running dashboard syncs, `0` for never), and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`.
+These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, `autoSyncMinutes` (how often a running dashboard syncs, `0` for never), and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`. `ui.guide` shows the setup guide on the Overview page; `korsa config unset ui.guide` brings it back.
 
 ## Size limits
 

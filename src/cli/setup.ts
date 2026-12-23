@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
+import { autostartState, disableAutostart, enableAutostart, isTemporaryInstall } from '../core/autostart.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { defaultDeviceSlug, resolvePlaneBPaths, validateKebabSlug } from '../core/paths.js';
 import { changeSetting } from '../core/settings-store.js';
 import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
 import type { SyncProviderId } from '../core/types.js';
+import { DEFAULT_UI_PORT } from '../ui/server.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
 import { warnUnlessReady } from './config.js';
 import { connectHarnessMcp, type ConnectResult } from './connect.js';
@@ -53,6 +55,7 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
   let author = defaultAuthor;
   let defaultVaultDir = candidateVault;
   let sync = options.sync;
+  let autostart: boolean | undefined;
 
   const interactive = !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY);
   if (interactive) {
@@ -68,6 +71,11 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
         const current = planSync(loadVaultConfig(defaultVaultDir).storage).active.join(',') || 'none';
         const sIn = (await rl.question(`Sync with (gdrive, git, or none) [${current}]: `)).trim().toLowerCase();
         if (sIn) sync = parseProviders(sIn.split(',').map((s) => s.trim()).filter(Boolean));
+      }
+      if (defaultVaultDir && !isTemporaryInstall()) {
+        const current = autostartState(homeDir).enabled ? 'yes' : 'no';
+        const uIn = (await rl.question(`Start the dashboard when you log in (yes or no) [${current}]: `)).trim().toLowerCase();
+        if (uIn) autostart = uIn.startsWith('y');
       }
     } finally {
       rl.close();
@@ -87,6 +95,10 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
       if (sync.includes(id)) await warnUnlessReady({ ...ctx, device: deviceId }, id);
     }
   }
+
+  if (autostart && defaultVaultDir) {
+    enableAutostart({ homeDir, vaultDir: defaultVaultDir, port: DEFAULT_UI_PORT, extraArgs: options.homeDir ? ['--home', homeDir] : [] });
+  } else if (autostart === false) disableAutostart(homeDir);
 
   const connected: ConnectResult[] = [];
   const targets = options.connectHarnesses ?? [];
