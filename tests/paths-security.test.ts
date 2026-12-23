@@ -25,6 +25,18 @@ test('Plane B resolves XDG overrides and OS-native fallbacks cleanly', () => {
   assert.equal(xdg.cacheDir, path.join(path.resolve('/tmp/cache'), 'korsa'));
   assert.equal(xdg.stateDir, path.join(path.resolve('/tmp/state'), 'korsa'));
 
+  // Another home folder must not reach the real XDG folders of this process.
+  const before = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = path.resolve('/tmp/cfg');
+  try {
+    const other = path.join(os.tmpdir(), 'korsa-other-home');
+    assert.ok(resolvePlaneBPaths({ homeDir: other }).configDir.startsWith(other));
+    assert.equal(resolvePlaneBPaths().configDir, path.join(path.resolve('/tmp/cfg'), 'korsa'));
+  } finally {
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = before;
+  }
+
   const win = resolvePlaneBPaths({
     homeDir: path.join(os.tmpdir(), 'korsa-win-fake-home'),
     platform: 'win32',

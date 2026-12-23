@@ -395,15 +395,7 @@ test('Audit: Drive OAuth single-flight refresh, 401 retry, upload cap, catalog e
     fs.mkdirSync(conflictDir, { recursive: true });
     const remoteCopy = path.join(conflictDir, 'invariants.md');
     fs.writeFileSync(remoteCopy, '---\nid: core-invariants\n---\n\n- Remote wins\n');
-    const planeBIdx = path.join(
-      process.platform === 'win32'
-        ? path.join(home, 'AppData', 'Local', 'korsa', 'state')
-        : path.join(home, '.local', 'state', 'korsa'),
-      'conflicts',
-      init.vaultId,
-      'index.json',
-    );
-    fs.mkdirSync(path.dirname(planeBIdx), { recursive: true });
+    const planeBIdx = path.join(path.dirname(conflictDir), 'index.json');
     fs.writeFileSync(
       planeBIdx,
       JSON.stringify([

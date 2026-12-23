@@ -211,7 +211,9 @@ test('The ZIP reader refuses bombs, links, passwords, and damage', () => {
 
 test('ZIP files work with the tools of Windows in both directions', { skip: process.platform !== 'win32' }, (t) => {
   const dir = tempDir(t);
-  const ps = (command: string) => execFileSync('powershell.exe', ['-NoProfile', '-Command', command], { cwd: dir });
+  // PowerShell 7 passes on its module path, and Windows PowerShell cannot run the archive module it finds there.
+  const env = { ...process.env, PSModulePath: undefined };
+  const ps = (command: string) => execFileSync('powershell.exe', ['-NoProfile', '-Command', command], { cwd: dir, env });
   fs.mkdirSync(path.join(dir, 'pack', 'core'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'pack', 'core', 'a.md'), 'from windows\n'.repeat(20));
   ps('Compress-Archive -Path pack -DestinationPath w.zip');

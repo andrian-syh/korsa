@@ -206,4 +206,4 @@ Token counts are estimates.
 | `KORSA_DEVICE` | Device name for this session |
 | `KORSA_GDRIVE_CLIENT_ID`, `KORSA_GDRIVE_CLIENT_SECRET` | OAuth client for Google Drive |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Followed when set, like the agents do |
-| `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Move the device folders of korsa |
+| `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Move the device folders of korsa. Ignored with `--home` |

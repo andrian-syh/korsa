@@ -141,7 +141,8 @@ export function assertNoSymlinkEscape(baseDir: string, absTarget: string, label 
 
 /**
  * Resolves Plane B (machine-local ephemeral runtime, config, and rebuildable caches).
- * Honors explicit XDG_* env overrides on all OSes, then falls back to OS-native directories.
+ * Honors XDG_* env overrides on all OSes, then falls back to OS-native directories.
+ * Another home folder ignores the overrides of this process, or its state would mix with the real one.
  */
 export function resolvePlaneBPaths(options?: {
   homeDir?: string;
@@ -153,9 +154,10 @@ export function resolvePlaneBPaths(options?: {
   const home = path.resolve(options?.homeDir ?? os.homedir());
   const isRealHome = home === path.resolve(os.homedir());
 
-  const xdgConfig = env.XDG_CONFIG_HOME?.trim();
-  const xdgCache = env.XDG_CACHE_HOME?.trim();
-  const xdgState = env.XDG_STATE_HOME?.trim();
+  const xdg = isRealHome || options?.env ? env : {};
+  const xdgConfig = xdg.XDG_CONFIG_HOME?.trim();
+  const xdgCache = xdg.XDG_CACHE_HOME?.trim();
+  const xdgState = xdg.XDG_STATE_HOME?.trim();
 
   let configDir: string;
   let cacheDir: string;
