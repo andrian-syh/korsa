@@ -24,6 +24,11 @@ export function isDerivedCatalogRelPath(relPath: string): boolean {
   return /^projects\/[^/]+\/catalog\.yaml$/.test(relPath);
 }
 
+/** Facts, decisions, handoffs, and logs. */
+export function isMemoryRelPath(relPath: string): boolean {
+  return /^(?:projects\/[^/]+\/(?:topics|decisions|working|recall)|shared\/(?:topics|decisions))\//.test(relPath);
+}
+
 /** Whether a harness tool call that names `filePath` would write inside Plane A of `vaultDir`. */
 export function isPlaneATarget(filePath: string, vaultDir: string): boolean {
   const root = path.resolve(vaultDir);

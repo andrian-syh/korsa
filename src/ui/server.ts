@@ -7,7 +7,7 @@ import { defaultDeviceSlug } from '../core/paths.js';
 import { MAX_DOC_BYTES } from '../core/vault-doc.js';
 import { readUiPreferences } from '../core/settings-store.js';
 import { createBrowserAccess } from './access.js';
-import { API_ROUTES, describeError, type ApiContext } from './api.js';
+import { API_ROUTES, BODY_LIMITS, describeError, type ApiContext } from './api.js';
 import { loadStaticAssets } from './static.js';
 
 export const STRICT_CSP =
@@ -85,14 +85,14 @@ function renderPage(page: Buffer, homeDir: string): string {
   return page.toString('utf8').replace('<html lang="en">', `<html lang="en" ${attributes}>`);
 }
 
-function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+function readJsonBody(req: http.IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
     req.on('data', (chunk: Buffer) => {
       total += chunk.byteLength;
-      if (total > MAX_BODY_BYTES) {
-        reject(new Error('Request body exceeds 4 MB limit'));
+      if (total > limit) {
+        reject(new Error(`Request body exceeds the limit of ${limit} bytes`));
         req.destroy();
         return;
       }
@@ -239,8 +239,14 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
 
       const route = `${method} ${url.pathname}`;
       if (Object.hasOwn(API_ROUTES, route)) {
-        const body = method === 'GET' ? {} : await readJsonBody(req);
+        const body = method === 'GET' ? {} : await readJsonBody(req, BODY_LIMITS[route]);
         const result = await API_ROUTES[route](api, { query: url.searchParams, body, ifMatch: req.headers['if-match'] });
+        if (result.download) {
+          setSecurityHeaders(res);
+          res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${result.download.name}"` });
+          res.end(result.download.content);
+          return;
+        }
         sendJson(res, 200, result.body, result.etag);
         return;
       }

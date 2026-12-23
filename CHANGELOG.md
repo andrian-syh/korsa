@@ -29,6 +29,8 @@ The first public release.
 - Added writing to the dashboard: facts, corrections, decisions, handoffs, and log entries.
 - Added creating, renaming, deleting, and restoring files, in the dashboard and with `korsa file`.
 - Added a history of the last 20 versions of each file, with a comparison and a way back.
+- Added `korsa export` and `korsa import` for folders, ZIP, Markdown, and JSON, also in the dashboard.
+- Added import of `CLAUDE.md`, `AGENTS.md`, and the rules, skills, and agents of other tools.
 - Added a settings page for the project, device, agents, plugins, and size limits.
 - Added light, dark, and system themes, five accent colors, three text sizes, and compact spacing to the dashboard.
 - Added an inspector panel for Antigravity.

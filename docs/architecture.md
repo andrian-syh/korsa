@@ -61,6 +61,10 @@ An error in steps 1 to 5 stops the run before step 6.
 
 Before it writes, `src/core/history.ts` keeps the bytes that are about to be replaced. A deleted file is one with history that the vault no longer has, so there is no separate trash. `src/core/vault-files.ts` builds create, rename, delete, and restore on these two.
 
+## Import and export
+
+`src/core/export.ts` collects vault files and packs them, and `src/core/import.ts` reads them back. `planImport` gives every file one result and writes nothing. `applyImport` builds the same plan again from the current vault and hands it to `changeVaultFiles`. Topics and logs merge through `mergeMemoryFile` in `memory.ts`, which Drive sync also uses. `src/core/zip.ts` reads and writes ZIP on `node:zlib`. [Vault and export format](format.md) owns the rules.
+
 ## Memory
 
 A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.

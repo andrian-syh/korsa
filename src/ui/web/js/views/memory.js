@@ -113,7 +113,9 @@ function home({ memory, found: first }) {
   paint(first);
 
   return h('div', {},
-    pageHead(t('nav.memory'), t('memory.text')),
+    pageHead(t('nav.memory'), t('memory.text'), h('div', { class: 'actions' },
+      h('a', { class: 'btn', href: `${link('files')}?view=export&scope=memory` }, t('files.export')),
+      h('a', { class: 'btn', href: `${link('files')}?view=import` }, t('files.import')))),
     h('search', {}, h('form', { class: 'search-form field', onsubmit: (event) => { event.preventDefault(); run(); } },
       h('label', { for: 'query' }, t('memory.query')), input)),
     summary, list);

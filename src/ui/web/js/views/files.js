@@ -137,7 +137,7 @@ function detail(doc, app) {
 }
 
 export function render({ files, doc, tool }, _route, app) {
-  const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, app) : detail(doc, app);
+  const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, files, app) : detail(doc, app);
   return h('div', {},
     pageHead(t('nav.files'), t('files.text'), pageActions()),
     h('div', { class: `split ${doc || tool ? 'has-selection' : ''}` },

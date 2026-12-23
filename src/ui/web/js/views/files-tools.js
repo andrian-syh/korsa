@@ -7,13 +7,14 @@ import { dropDraft, getDraft } from '../drafts.js';
 import { form, slugify } from '../form.js';
 import { bytes, dateTime, link, listOf } from '../format.js';
 import { errorText, rich, t } from '../i18n.js';
+import { exportForm, importView } from './files-transfer.js';
 
 const viewLink = (path, view, params = {}) => `${link('files', path)}?${new URLSearchParams({ view, ...params })}`;
 
 /** Loads what a tool shows, or null when the route names none. */
 export async function loadTool({ path, params }) {
   const view = params.get('view');
-  if (!path) return view === 'deleted' ? { view, ...(await get('/api/files/deleted')) } : view === 'new' ? { view } : null;
+  if (!path) return view === 'deleted' ? { view, ...(await get('/api/files/deleted')) } : ['new', 'import', 'export'].includes(view) ? { view, params } : null;
   if (view === 'rename') return { view };
   if (view !== 'history') return null;
   const { versions } = await get('/api/history', { path });
@@ -112,8 +113,10 @@ function deleted(files, app) {
         actionButton(t('files.restore'), t('common.saving'), () => restore(path), { 'aria-label': t('files.restoreNamed', { path }) })))))];
 }
 
-export function renderTool(tool, doc, app) {
-  return { new: () => newItem(app), deleted: () => deleted(tool.files, app), rename: () => rename(doc, app), history: () => history(doc, tool, app) }[tool.view]();
+const pane = (title, content) => [head(title, link('files'), t('files.all')), h('div', { class: 'detail-scroll' }, content)];
+
+export function renderTool(tool, doc, files, app) {
+  return { new: () => newItem(app), import: () => pane(t('files.import'), importView(app)), export: () => pane(t('files.export'), exportForm(files, tool.params, app)), deleted: () => deleted(tool.files, app), rename: () => rename(doc, app), history: () => history(doc, tool, app) }[tool.view]();
 }
 
 async function remove(doc, app) {
@@ -142,4 +145,6 @@ export const fileActions = (doc, app) => h('div', { class: 'file-tools' },
 
 export const pageActions = () => h('div', { class: 'actions' },
   h('a', { class: 'btn', href: `${link('files')}?view=deleted` }, t('files.deleted')),
+  h('a', { class: 'btn', href: `${link('files')}?view=export` }, t('files.export')),
+  h('a', { class: 'btn', href: `${link('files')}?view=import` }, t('files.import')),
   h('a', { class: 'btn btn-primary', href: `${link('files')}?view=new` }, t('files.new')));

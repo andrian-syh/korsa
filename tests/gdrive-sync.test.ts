@@ -1,3 +1,4 @@
+import { mergeRecallJsonl } from '../src/core/memory.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,6 @@ import { resolvePlaneBPaths } from '../src/core/paths.js';
 import { GoogleDriveClient } from '../src/sync/gdrive-api.js';
 import {
   loadConflicts,
-  mergeRecallJsonl,
   resolveDriveConflict,
   syncVaultWithGoogleDrive,
 } from '../src/sync/gdrive-engine.js';

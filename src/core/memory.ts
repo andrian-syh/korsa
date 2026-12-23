@@ -6,6 +6,7 @@ import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './
 import { atomicWriteFileSync } from './fs-atomic.js';
 import { keepVersions } from './history.js';
 import { assertNoSymlinkEscape, toPosixRelPath, validateKebabSlug, validatePortableSegment } from './paths.js';
+import { isTextFile } from './plane-a.js';
 import { assertNoSecrets, redactPrivate } from './secrets.js';
 import { compareAscii } from './sort.js';
 
@@ -851,4 +852,40 @@ export function mergeTopicMarkdown(
   } catch (err) {
     return { ok: false, reason: (err as Error).message };
   }
+}
+
+/** Lossless deduplicated line-union merge for append-only recall JSONL logs. */
+export function mergeRecallJsonl(localRaw: string, remoteRaw: string): string {
+  const seen = new Set<string>();
+  const rows: Array<{ ts: string; id: string; line: string }> = [];
+  for (const raw of [normalizeLf(localRaw), normalizeLf(remoteRaw)]) {
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = JSON.parse(trimmed) as { id?: string; timestamp?: string };
+        const key = parsed.id ? `id:${parsed.id}` : `raw:${trimmed}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rows.push({ ts: String(parsed.timestamp ?? ''), id: String(parsed.id ?? ''), line: trimmed });
+      } catch {
+        if (!seen.has(`raw:${trimmed}`)) {
+          seen.add(`raw:${trimmed}`);
+          rows.push({ ts: '', id: '', line: trimmed });
+        }
+      }
+    }
+  }
+  rows.sort((a, b) => compareAscii(a.ts, b.ts) || compareAscii(a.id, b.id));
+  return rows.length > 0 ? `${rows.map((r) => r.line).join('\n')}\n` : '';
+}
+
+/** Merges two versions of a topic or a log without losing a line. Null when a person has to choose. */
+export function mergeMemoryFile(relPath: string, local: Buffer, remote: Buffer): string | null {
+  if (!isTextFile(relPath, local) || !isTextFile(relPath, remote)) return null;
+  const [a, b] = [local.toString('utf8'), remote.toString('utf8')];
+  if (/^projects\/[^/]+\/recall\/[a-z0-9-]+\.jsonl$/.test(relPath)) return mergeRecallJsonl(a, b);
+  if (!/^(?:projects\/[^/]+|shared)\/topics\/[a-z0-9-]+\.md$/.test(relPath)) return null;
+  const merged = mergeTopicMarkdown(a, b, relPath);
+  return merged.ok ? merged.content : null;
 }

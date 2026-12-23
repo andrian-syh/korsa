@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import { connectHarnessMcp, CONNECTABLE_AGENTS } from '../cli/connect.js';
-import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
+import { importValidator, runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
 import { measureWrite } from '../core/budget.js';
 import { loadVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
 import { applyPlannedWrites, checkDrift, sha256 } from '../core/fs-atomic.js';
+import { collectExport, EXPORT_SCOPES, EXPORT_SHAPES, exportName, packExport } from '../core/export.js';
+import { applyImport, IMPORT_LIMITS, planImport } from '../core/import.js';
 import { listDeleted, listVersions, readVersion } from '../core/history.js';
 import {
   addTopicEntry, appendRecallLog, compactTopic, createDecision, loadProjectMemory, parseHandoffBody,
@@ -44,6 +46,8 @@ export interface ApiRequest {
 export interface ApiResponse {
   body: unknown;
   etag?: string;
+  /** Sent as a download in place of the body. */
+  download?: { name: string; content: Buffer };
 }
 
 type ApiHandler = (ctx: ApiContext, req: ApiRequest) => ApiResponse | Promise<ApiResponse>;
@@ -172,6 +176,9 @@ async function changeMemory<T>(ctx: ApiContext, run: (base: { vaultDir: string; 
 const UI_HARNESS = 'dashboard';
 const RECENT_LOGS = 10;
 
+/** Largest request of a route that takes more than one document. Base64 adds a third. */
+export const BODY_LIMITS: Record<string, number> = { 'POST /api/import': Math.ceil(IMPORT_LIMITS.totalBytes * 1.4) };
+
 /** Route table of the dashboard API. Add an endpoint by adding one entry. */
 export const API_ROUTES: Record<string, ApiHandler> = {
   // Separate from the overview so the dashboard can still save a fix when the vault does not compile.
@@ -275,6 +282,30 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     const content = readVersion(ctx, query.get('path') ?? '', query.get('version') ?? '');
     if (!content) throw new ApiError(404, 'not-found', 'This version is no longer kept');
     return { body: { text: content.includes(0) ? null : normalizeLf(content.toString('utf8')) } };
+  },
+
+  'GET /api/export': (ctx, { query }) => {
+    const params = Object.fromEntries(query);
+    const shape = oneOf(params, 'shape', EXPORT_SHAPES);
+    const exported = collectExport({ vaultDir: ctx.vaultDir, scope: oneOf(params, 'scope', EXPORT_SCOPES), project: projectOf(ctx), paths: query.getAll('path') });
+    return { body: null, download: { name: exportName(exported, shape), content: packExport(exported, shape) } };
+  },
+
+  'POST /api/import': async (ctx, { body }) => {
+    const files = Array.isArray(body.files) ? (body.files as Array<Record<string, unknown>>) : [];
+    if (files.length === 0) throw new ApiError(400, 'bad-request', 'Expected { files: [{ path, base64 }] }');
+    const project = projectOf(ctx);
+    const options = {
+      uploads: files.map((f) => ({ path: text(f, 'path'), content: Buffer.from(typeof f.base64 === 'string' ? f.base64 : '', 'base64') })),
+      project,
+      replace: list(body, 'replace'),
+    };
+    const plan = planImport(ctx.vaultDir, options);
+    if (body.apply !== true) return { body: { ...plan, written: null } };
+    const result = await ctx.enqueue(() =>
+      applyImport({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, validate: importValidator({ ...ctx, project }, plan.rows) }, options));
+    ctx.broadcast('files-changed');
+    return { body: result };
   },
 
   'GET /api/memory': (ctx) => {

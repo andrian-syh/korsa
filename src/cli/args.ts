@@ -17,6 +17,7 @@ const BOOLEAN_FLAGS = new Set([
   'device',
   'yes',
   'plugin',
+  'replace',
   'claude-native-memory',
 ]);
 

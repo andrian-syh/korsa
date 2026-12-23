@@ -1,0 +1,318 @@
+// Imports into the vault. planImport decides what each file becomes and writes nothing, so a person can
+// look first. docs/format.md lists every source it understands.
+
+import path from 'node:path';
+import { EXPORT_FORMAT, MANIFEST_FILE, type ExportManifest } from './export.js';
+import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
+import { sha256, toWriteBuffer } from './fs-atomic.js';
+import { DECISION_FILE_RE, mergeMemoryFile } from './memory.js';
+import { KEBAB_SLUG_RE, toPosixRelPath, validateKebabSlug, validatePortableRelPath } from './paths.js';
+import { isDerivedCatalogRelPath, isPlaneARelPath, isTextFile, listPlaneAFiles } from './plane-a.js';
+import { assertNoSecretsInBytes } from './secrets.js';
+import { changeVaultFiles, readVaultBytes, type VaultWriteContext } from './vault-doc.js';
+import { readZip, type ArchiveFile, type ArchiveLimits } from './zip.js';
+
+export const IMPORT_LIMITS: ArchiveLimits = { files: 5_000, fileBytes: 8 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
+
+export type ImportAction = 'create' | 'merge' | 'skip' | 'conflict' | 'reject';
+
+export interface ImportRow {
+  /** Name in the import, for a person to recognize. */
+  source: string;
+  target?: string;
+  action: ImportAction;
+  /** Stable name of the reason, which the dashboard translates. */
+  reason: string;
+  detail?: string;
+  /** An agent can start commands from this file. */
+  runsCommands?: boolean;
+  /** The file is not the one that was exported. */
+  edited?: boolean;
+}
+
+export interface ImportPlan {
+  rows: ImportRow[];
+  /** Files that are neither vault files nor agent files. */
+  ignored: string[];
+}
+
+interface Planned extends ImportPlan {
+  contents: Map<string, Buffer>;
+}
+
+const RESERVED_NOTES = /^(readme|changelog|contributing|security|license|code_of_conduct|install)(\.|$)/i;
+const IGNORED_FOLDER = /(^|\/)(node_modules|\.git|__MACOSX)\//;
+/** Files whose content an agent runs, or starts a program from. */
+const RUNS_COMMANDS = /^(?:shared|projects\/[^/]+)\/(?:hooks|mcp)\.(?:yaml|yml|json)$/;
+
+const slugOf = (name: string) =>
+  name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-$/, '') || 'imported';
+
+// --- Reading exports ---
+
+function checkManifest(value: unknown): ExportManifest {
+  const manifest = value as Partial<ExportManifest> | null;
+  if (!manifest || typeof manifest.format !== 'number' || !Array.isArray(manifest.files)) throw new Error('The export has no valid description of its content');
+  if (manifest.format > EXPORT_FORMAT) throw new Error(`This export uses format ${manifest.format}, and this version of korsa reads up to ${EXPORT_FORMAT}. Update korsa first`);
+  return manifest as ExportManifest;
+}
+
+interface Source {
+  files: ArchiveFile[];
+  manifest?: ExportManifest;
+}
+
+function readMarkdownExport(text: string): Source | null {
+  const head = /^<!-- korsa-export:([a-f0-9]{12}) (\{.*\}) -->\n/.exec(text);
+  if (!head) return null;
+  const marker = new RegExp(`^<!-- ${head[1]} (.+) -->$`, 'gm');
+  const marks = [...text.matchAll(marker)];
+  return {
+    manifest: checkManifest(JSON.parse(head[2])),
+    files: marks.map((m, i) => ({
+      path: m[1],
+      // The writer adds one line break after each file, and only that one is removed.
+      content: Buffer.from(text.slice(m.index + m[0].length + 1, marks[i + 1]?.index ?? text.length).replace(/\n$/, ''), 'utf8'),
+    })),
+  };
+}
+
+function readJsonExport(text: string): Source | null {
+  let parsed: { korsaExport?: { files?: Array<{ path?: unknown; text?: unknown; base64?: unknown }> } } | null;
+  try {
+    parsed = JSON.parse(text) as typeof parsed;
+  } catch {
+    return null;
+  }
+  if (!parsed?.korsaExport) return null;
+  const manifest = checkManifest(parsed.korsaExport);
+  return {
+    manifest,
+    files: (parsed.korsaExport.files ?? []).map((f) => {
+      if (typeof f.path !== 'string' || (typeof f.text !== 'string' && typeof f.base64 !== 'string')) throw new Error('The export holds a file without a path or content');
+      return { path: f.path, content: typeof f.text === 'string' ? Buffer.from(f.text, 'utf8') : Buffer.from(f.base64 as string, 'base64') };
+    }),
+  };
+}
+
+/** Removes the one folder that holds everything, which tools add when they pack a folder. */
+function withoutWrapper(files: ArchiveFile[]): ArchiveFile[] {
+  const top = files[0]?.path.split('/')[0];
+  const wrapped = files.length > 0 && files.every((f) => f.path.startsWith(`${top}/`)) && !isPlaneARelPath(`${top}/x`) && !top.startsWith('.');
+  // The folder of one skill is its name.
+  if (!wrapped || files.some((f) => f.path === `${top}/SKILL.md`)) return files;
+  return files.map((f) => ({ ...f, path: f.path.slice(top.length + 1) }));
+}
+
+/** Opens archives and exports. Everything else passes through under its own name. */
+function openSources(uploads: readonly ArchiveFile[]): Source[] {
+  /** Files by their top folder, because each folder a person picks is its own source. */
+  const loose = new Map<string, ArchiveFile[]>();
+  const sources: Source[] = [];
+  for (const { path: raw, content } of uploads) {
+    const name = toPosixRelPath(raw);
+    const isTop = !name.includes('/');
+    if (isTop && /\.zip$/i.test(name)) {
+      sources.push({ files: readZip(content, IMPORT_LIMITS) });
+      continue;
+    }
+    const text = isTop && /\.(md|json)$/i.test(name) ? normalizeLf(content.toString('utf8')) : null;
+    const opened = text === null ? null : /\.md$/i.test(name) ? readMarkdownExport(text) : readJsonExport(text);
+    if (opened) sources.push(opened);
+    else {
+      const group = isTop ? '' : name.slice(0, name.indexOf('/'));
+      if (!loose.has(group)) loose.set(group, []);
+      loose.get(group)!.push({ path: name, content });
+    }
+  }
+  for (const files of loose.values()) sources.push({ files });
+
+  return sources.map((source) => {
+    const files = withoutWrapper(source.files.filter((f) => !IGNORED_FOLDER.test(f.path) && path.posix.basename(f.path) !== '.DS_Store'));
+    const own = files.find((f) => f.path === MANIFEST_FILE);
+    if (!own) return { ...source, files };
+    return { manifest: checkManifest(JSON.parse(own.content.toString('utf8'))), files: files.filter((f) => f !== own) };
+  });
+}
+
+// --- Placing files ---
+
+interface Place {
+  target: string;
+  content: Buffer;
+}
+
+const asRule = (project: string, slug: string, fields: Record<string, unknown>, body: string): Place => ({
+  target: `projects/${project}/rules/${slug}.md`,
+  content: Buffer.from(formatMarkdownWithFrontmatter({ id: slug, ...fields }, body), 'utf8'),
+});
+
+const listOf = (value: unknown) => (Array.isArray(value) ? value.map(String) : String(value ?? '').split(',')).map((s) => s.trim()).filter(Boolean);
+
+/** Turns the rule of another tool into a korsa rule with the same reach. */
+function convertRule(project: string, name: string, text: string, everywhere: (data: Record<string, unknown>) => boolean, globField: string): Place {
+  const { data, body } = parseFrontmatter(text);
+  const description = typeof data.description === 'string' ? data.description.trim() : '';
+  const globs = listOf(data[globField]);
+  const trigger = everywhere(data) ? 'always_on' : globs.length > 0 ? 'glob' : description ? 'model_decision' : 'manual';
+  return asRule(project, slugOf(name), { ...(description ? { description } : {}), trigger, ...(trigger === 'glob' ? { globs } : {}) }, body);
+}
+
+/** First heading or line, so that an agent can decide when a plain note is useful. */
+const summaryOf = (body: string) => (body.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean) ?? '').slice(0, 200);
+
+/** A Markdown file without a folder says what it is in its frontmatter. */
+function placeLooseMarkdown(name: string, text: string, project: string, content: Buffer): Place | null {
+  const { data, body } = parseFrontmatter(text);
+  const stem = name.replace(/\.md$/i, '');
+  const base = `projects/${project}`;
+  if (data.type === 'topic') return { target: `${base}/topics/${slugOf(String(data.id ?? stem))}.md`, content };
+  if (data.type === 'decision' && DECISION_FILE_RE.test(String(data.id))) return { target: `${base}/decisions/${data.id}.md`, content };
+  if (typeof data.device === 'string' && KEBAB_SLUG_RE.test(data.device)) return { target: `${base}/working/${data.device}.md`, content };
+  if (data.trigger !== undefined || data.globs !== undefined) return { target: `${base}/rules/${slugOf(stem)}.md`, content };
+  const summary = summaryOf(body);
+  return summary ? asRule(project, slugOf(stem), { description: typeof data.description === 'string' ? data.description : summary, trigger: 'model_decision' }, body) : null;
+}
+
+/** Where a file belongs in the vault, or null when it is neither a vault file nor an agent file. */
+function placeOf({ path: name, content }: ArchiveFile, project: string): Place | null {
+  if (isPlaneARelPath(name)) return { target: name, content };
+
+  const skill = /^\.(?:claude|agents|codex|opencode|github|cursor)\/skills\/([^/]+)\/(.+)$/.exec(name);
+  if (skill) return { target: `skills/${skill[1]}/${skill[2]}`, content };
+
+  const text = () => normalizeLf(content.toString('utf8'));
+  if (/^(CLAUDE|AGENTS|GEMINI)\.md$/.test(name) || name === '.github/copilot-instructions.md') {
+    return asRule(project, slugOf(path.posix.basename(name)), { description: `Instructions imported from ${name}`, trigger: 'always_on' }, text());
+  }
+  const rule = /^\.(cursor|claude)\/rules\/(?:.+\/)?([^/]+)\.mdc?$/.exec(name);
+  if (rule) {
+    return rule[1] === 'cursor'
+      ? convertRule(project, rule[2], text(), (d) => d.alwaysApply === true, 'globs')
+      : convertRule(project, rule[2], text(), (d) => listOf(d.paths).length === 0, 'paths');
+  }
+  const copilot = /^\.github\/instructions\/(?:.+\/)?([^/]+)\.instructions\.md$/.exec(name);
+  if (copilot) return convertRule(project, copilot[1], text(), (d) => ['**', '**/*'].includes(String(d.applyTo)), 'applyTo');
+  const agent = /^\.claude\/agents\/([^/]+)\.md$/.exec(name);
+  if (agent) return { target: `projects/${project}/agents/${slugOf(agent[1])}.md`, content };
+
+  if (!name.includes('/') && /\.md$/i.test(name) && !RESERVED_NOTES.test(name)) {
+    if (name === 'SKILL.md') {
+      const { data } = parseFrontmatter(text());
+      return { target: `skills/${slugOf(String(data.name ?? 'imported'))}/SKILL.md`, content };
+    }
+    return placeLooseMarkdown(name, text(), project, content);
+  }
+  return null;
+}
+
+// --- Planning ---
+
+function planAll(vaultDir: string, uploads: readonly ArchiveFile[], project: string, replace: ReadonlySet<string>): Planned {
+  validateKebabSlug(project, 'project');
+  const plan: Planned = { rows: [], ignored: [], contents: new Map() };
+  // Lowercase path to the real one, because two names that differ only in case are one file on many systems.
+  const names = new Map(listPlaneAFiles(vaultDir).map((f) => [f.relPath.toLowerCase(), f.relPath]));
+
+  for (const { files, manifest } of openSources(uploads)) {
+    if (files.length > IMPORT_LIMITS.files) throw new Error(`An import holds at most ${IMPORT_LIMITS.files} files, and this one has ${files.length}`);
+    const listed = new Map(manifest?.files.map((f) => [f.path, f.sha256]));
+    const generated = generatedByKorsa(files);
+    // A folder with SKILL.md is a skill, wherever it came from.
+    const skillFolders = new Set(files.filter((f) => /^[^/.][^/]*\/SKILL\.md$/.test(f.path)).map((f) => f.path.split('/')[0]));
+
+    for (const file of files) {
+      const source = file.path;
+      const folder = source.split('/')[0];
+      let place: Place | null;
+      try {
+        validatePortableRelPath(source);
+        place = !isPlaneARelPath(source) && skillFolders.has(folder) ? { target: `skills/${slugOf(folder)}/${source.slice(folder.length + 1)}`, content: file.content } : placeOf(file, project);
+      } catch (err) {
+        plan.rows.push({ source, action: 'reject', reason: 'unsafe', detail: (err as Error).message });
+        continue;
+      }
+      if (!place) {
+        plan.ignored.push(source);
+        continue;
+      }
+      if (generated.has(source)) {
+        plan.rows.push({ source, action: 'skip', reason: 'generated' });
+        continue;
+      }
+      plan.rows.push({
+        source,
+        ...planFile(vaultDir, place, plan.contents, names, replace),
+        ...(RUNS_COMMANDS.test(place.target) ? { runsCommands: true } : {}),
+        ...(listed.has(source) && listed.get(source) !== sha256(file.content) ? { edited: true } : {}),
+      });
+      listed.delete(source);
+    }
+    for (const missing of listed.keys()) if (!files.some((f) => f.path === missing)) plan.rows.push({ source: missing, action: 'reject', reason: 'missing' });
+  }
+  return plan;
+}
+
+/** Files that korsa itself wrote next to a vault or in a repository. Their source is the vault. */
+function generatedByKorsa(files: readonly ArchiveFile[]): Set<string> {
+  const lock = files.find((f) => f.path === 'korsa.lock.json');
+  if (!lock) return new Set();
+  try {
+    const { entries } = JSON.parse(lock.content.toString('utf8')) as { entries?: Record<string, unknown> };
+    return new Set(Object.keys(entries ?? {}));
+  } catch {
+    return new Set();
+  }
+}
+
+function planFile(vaultDir: string, { target, content: raw }: Place, planned: Map<string, Buffer>, names: Map<string, string>, replace: ReadonlySet<string>): Omit<ImportRow, 'source'> {
+  const content = isTextFile(target, raw) ? toWriteBuffer(raw.toString('utf8')) : raw;
+  if (isDerivedCatalogRelPath(target)) return { target, action: 'skip', reason: 'generated' };
+  if (content.length === 0 && target.endsWith('.md')) return { target, action: 'reject', reason: 'empty' };
+  if (content.length > IMPORT_LIMITS.fileBytes) return { target, action: 'reject', reason: 'too-large' };
+  let current: Buffer | null;
+  try {
+    assertNoSecretsInBytes(content, target);
+    current = planned.get(target) ?? readVaultBytes(vaultDir, target);
+  } catch (err) {
+    return { target, action: 'reject', reason: 'unsafe', detail: (err as Error).message };
+  }
+  const known = names.get(target.toLowerCase());
+  if (known !== undefined && known !== target) return { target, action: 'reject', reason: 'case', detail: known };
+
+  const accept = (action: ImportAction, reason: string, next = content) => {
+    planned.set(target, next);
+    names.set(target.toLowerCase(), target);
+    return { target, action, reason };
+  };
+  if (!current) return accept('create', 'new');
+  if (sha256(isTextFile(target, current) ? normalizeLf(current.toString('utf8')) : current) === sha256(content)) return { target, action: 'skip', reason: 'same' };
+  // The settings and the identity of this vault stay its own.
+  if (target === 'korsa.yaml') return { target, action: 'skip', reason: 'settings' };
+  const merged = mergeMemoryFile(target, current, content);
+  if (merged !== null) {
+    if (sha256(merged) === sha256(normalizeLf(current.toString('utf8')))) return { target, action: 'skip', reason: 'same' };
+    return accept('merge', 'merged', Buffer.from(merged, 'utf8'));
+  }
+  return replace.has(target) ? accept('create', 'replaced') : { target, action: 'conflict', reason: 'different' };
+}
+
+export interface ImportOptions {
+  uploads: readonly ArchiveFile[];
+  /** Project that receives agent files and loose notes. */
+  project: string;
+  /** Vault paths whose current file the import may replace. */
+  replace?: readonly string[];
+}
+
+export function planImport(vaultDir: string, { uploads, project, replace = [] }: ImportOptions): ImportPlan {
+  const { rows, ignored } = planAll(vaultDir, uploads, project, new Set(replace));
+  return { rows, ignored };
+}
+
+/** Applies every `create` and `merge` of the plan together, or nothing when the vault would not compile. */
+export async function applyImport(ctx: VaultWriteContext, options: ImportOptions): Promise<ImportPlan & { written: string[] }> {
+  const { rows, ignored, contents } = planAll(ctx.vaultDir, options.uploads, options.project, new Set(options.replace));
+  if (contents.size > 0) await changeVaultFiles(ctx, contents);
+  return { rows, ignored, written: [...contents.keys()] };
+}

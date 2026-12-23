@@ -2,7 +2,7 @@
 // another page never loses it.
 
 import { actionButton, h, icon, notice } from './dom.js';
-import { dropDraft, getDraft, setDraft } from './drafts.js';
+import { dropDraft, getDraft, setDraft, TRANSIENT } from './drafts.js';
 import { errorText, t } from './i18n.js';
 
 /** Turns a title a person typed into a name korsa accepts. */
@@ -13,6 +13,14 @@ export const linesOf = (text) => text.split('\n').map((line) => line.trim()).fil
 
 function control(field, id, value) {
   const attrs = { id, name: field.name, class: 'input', required: !field.optional, 'aria-describedby': field.help ? `${id}-help` : null };
+  if (field.checks) {
+    const chosen = new Set(linesOf(value));
+    const list = h('div', { id, class: 'checks', role: 'group', tabindex: '0', 'aria-label': field.label }, field.checks.map((item) =>
+      h('label', {}, h('input', { type: 'checkbox', value: item, checked: chosen.has(item) }), item)));
+    // Reads like the other controls: the chosen items, one per line.
+    Object.defineProperty(list, 'value', { get: () => [...list.querySelectorAll(':checked')].map((el) => el.value).join('\n') });
+    return list;
+  }
   if (field.options) {
     return h('select', attrs, field.options.map((o) => h('option', { value: o.value, selected: o.value === value }, o.label)));
   }
@@ -28,11 +36,11 @@ function control(field, id, value) {
 
 /**
  * fields: [{ name, label, help, value, optional, multiline, options: [{ value, label }], when(values) }]
- * A field with `when` is shown, and required, only while that returns true.
+ * A field with `checks: [text]` is a list to choose several from. A field with `when` is shown, and required, only while that returns true.
  * `submit` receives the values by name. When it fails, the text stays and the reason appears above it.
  */
-export function form({ id, fields, label, cancel, submit }) {
-  const key = `form:${id}`;
+export function form({ id, fields, label, cancel, submit, transient = false }) {
+  const key = `${transient ? TRANSIENT : 'form:'}${id}`;
   const draft = getDraft(key)?.text ?? {};
   const alerts = h('div', {});
   const controls = new Map();
@@ -42,7 +50,7 @@ export function form({ id, fields, label, cancel, submit }) {
     const el = control(field, fieldId, draft[field.name] ?? field.value ?? (field.options ? field.options[0].value : ''));
     controls.set(field.name, el);
     const row = h('div', { class: 'control-row' },
-      h('label', { for: fieldId }, field.optional ? t('form.optional', { label: field.label }) : field.label),
+      h(field.checks ? 'span' : 'label', { class: 'control-label', for: field.checks ? null : fieldId }, field.optional ? t('form.optional', { label: field.label }) : field.label),
       field.help && h('p', { class: 'muted', id: `${fieldId}-help` }, field.help),
       h('div', { class: 'control' }, field.options ? h('span', { class: 'select' }, el, icon('chevron')) : el));
     return { row, el, when: field.when };

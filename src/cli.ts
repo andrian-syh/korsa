@@ -13,6 +13,7 @@ import { cmdMem } from './cli/mem.js';
 import { cmdMcp, cmdRecall } from './cli/recall.js';
 import { cmdSetup } from './cli/setup.js';
 import { cmdUi } from './cli/ui.js';
+import { cmdExport, cmdImport } from './cli/transfer.js';
 import { KORSA_VERSION } from './core/version.js';
 
 const HELP_TEXT = `korsa v${KORSA_VERSION} - AI agent context and memory compiler
@@ -28,6 +29,8 @@ Usage:
   korsa config <list|get|set|unset> ...
   korsa mem <add|patch|compact|decide|handoff|log> ...
   korsa file <new|rename|delete|history|restore> ...
+  korsa export <folder|file.zip|file.md|file.json> [--scope vault|project|memory] [--files a,b] [--force]
+  korsa import <file|folder> ... [--replace] [--dry-run]
   korsa recall <query> [--limit n] [--max-tokens n] [--compact] [--refs a,b] [--json]
   korsa mcp [--vault <dir>] [--project <slug>]
   korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--out <dir>] [--vault <dir>] [--project <slug>]
@@ -71,6 +74,10 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return cmdMem(subArgs);
     case 'file':
       return await cmdFile(subArgs);
+    case 'export':
+      return cmdExport(subArgs);
+    case 'import':
+      return await cmdImport(subArgs);
     case 'recall':
       return cmdRecall(subArgs);
     case 'mcp':

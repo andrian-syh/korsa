@@ -7,6 +7,9 @@ export const setDraft = (path, text, baseSha256) => drafts.set(path, { text, bas
 export const dropDraft = (path) => drafts.delete(path);
 export const draftCount = () => drafts.size;
 
+/** Choices worth keeping while the page is open, and not worth a warning when it closes. */
+export const TRANSIENT = 'choice:';
+
 addEventListener('beforeunload', (event) => {
-  if (drafts.size > 0) event.preventDefault();
+  if ([...drafts.keys()].some((key) => !key.startsWith(TRANSIENT))) event.preventDefault();
 });

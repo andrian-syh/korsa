@@ -134,6 +134,7 @@ A seventh tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled
 
 - See what needs attention and preview what each agent reads.
 - Create, edit, rename, delete, and restore vault files. A save that breaks the vault is rolled back, and the last 20 versions of a file stay on this device.
+- Import and export a ZIP, a folder, or single files, with every change shown first.
 - Search memory, add and correct facts, and record decisions, handoffs, and log entries.
 - See where the vault is kept and compare both sides of a sync conflict.
 - Set the project, the agents and their plugins, the size limits, and the look.
@@ -152,6 +153,8 @@ korsa mem add|patch|decide|...   # write memory from the terminal
 korsa recall "<query>"           # search memory
 korsa connect <agent>            # register the MCP server or install a plugin
 korsa cloud sync                 # sync the vault through Google Drive
+korsa export backup.zip          # copy the vault, or only its memory
+korsa import ./repo              # read exports, notes, and files of other agents
 korsa ui                         # open the dashboard
 ```
 

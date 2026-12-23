@@ -11,7 +11,7 @@ export class ApiError extends Error {
 
 let csrfToken = '';
 
-async function send(path, { method = 'GET', body, ifMatch } = {}) {
+async function request(path, { method = 'GET', body, ifMatch } = {}) {
   const headers = {};
   if (method !== 'GET') headers['X-Korsa-Token'] = csrfToken;
   if (body) headers['Content-Type'] = 'application/json';
@@ -22,12 +22,27 @@ async function send(path, { method = 'GET', body, ifMatch } = {}) {
   } catch {
     throw new ApiError(0, 'offline', 'offline');
   }
+  if (res.ok) return res;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.code ?? 'failed', data.error ?? `Request failed (${res.status})`, data);
-  return data;
+  throw new ApiError(res.status, data.code ?? 'failed', data.error ?? `Request failed (${res.status})`, data);
 }
 
+const send = async (path, options) => (await request(path, options)).json();
+
 export const get = (path, params) => send(params ? `${path}?${new URLSearchParams(params)}` : path);
+
+/** Saves a file from the server and returns its name. Fetched first, so a failure is a message and not a broken file. */
+export async function download(path, params) {
+  const res = await request(`${path}?${new URLSearchParams(params)}`);
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'korsa';
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+  return name;
+}
 
 /** Sends a change. A restarted server issues a new token, so a refused one is renewed once. */
 export async function mutate(method, path, body, options) {

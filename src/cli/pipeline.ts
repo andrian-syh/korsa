@@ -132,3 +132,14 @@ export function vaultValidator(
   const owner = /^projects\/([^/]+)\//.exec(relPath)?.[1];
   return () => runCompilePipeline({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, project: owner ?? ctx.project });
 }
+
+/** Compiles every project that an import touches, so a broken file in any of them stops it. */
+export function importValidator(
+  ctx: { vaultDir: string; homeDir?: string; project?: string },
+  rows: ReadonlyArray<{ target?: string }>,
+): () => Promise<void> {
+  const owners = new Map(rows.map(({ target = '' }) => [/^projects\/([^/]+)\//.exec(target)?.[1], target]));
+  return async () => {
+    for (const target of owners.size > 0 ? owners.values() : ['']) await vaultValidator(ctx, target)();
+  };
+}

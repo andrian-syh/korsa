@@ -3,7 +3,7 @@ import path from 'node:path';
 import { loadVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
-import { mergeTopicMarkdown, refreshProjectCatalog } from '../core/memory.js';
+import { mergeMemoryFile, refreshProjectCatalog } from '../core/memory.js';
 import {
   assertNoSymlinkEscape,
   detectCaseCollisions,
@@ -84,40 +84,6 @@ function mimeTypeForPath(relPath: string): string {
   if (ext === '.yaml' || ext === '.yml') return 'application/yaml';
   if (ext === '.txt') return 'text/plain';
   return 'application/octet-stream';
-}
-
-function isTopicRelPath(relPath: string): boolean {
-  return /^(?:projects\/[^/]+\/topics|shared\/topics)\/[a-z0-9-]+\.md$/.test(relPath);
-}
-
-function isRecallJsonlRelPath(relPath: string): boolean {
-  return /^projects\/[^/]+\/recall\/[a-z0-9-]+\.jsonl$/.test(relPath);
-}
-
-/** Lossless deduplicated line-union merge for append-only recall JSONL logs. */
-export function mergeRecallJsonl(localRaw: string, remoteRaw: string): string {
-  const seen = new Set<string>();
-  const rows: Array<{ ts: string; id: string; line: string }> = [];
-  for (const raw of [normalizeLf(localRaw), normalizeLf(remoteRaw)]) {
-    for (const line of raw.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const parsed = JSON.parse(trimmed) as { id?: string; timestamp?: string };
-        const key = parsed.id ? `id:${parsed.id}` : `raw:${trimmed}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        rows.push({ ts: String(parsed.timestamp ?? ''), id: String(parsed.id ?? ''), line: trimmed });
-      } catch {
-        if (!seen.has(`raw:${trimmed}`)) {
-          seen.add(`raw:${trimmed}`);
-          rows.push({ ts: '', id: '', line: trimmed });
-        }
-      }
-    }
-  }
-  rows.sort((a, b) => compareAscii(a.ts, b.ts) || compareAscii(a.id, b.id));
-  return rows.length > 0 ? `${rows.map((r) => r.line).join('\n')}\n` : '';
 }
 
 function stateFilePath(vaultId: string, homeDir?: string): string {
@@ -697,16 +663,8 @@ export async function syncVaultWithGoogleDrive(options: {
         }
 
         // Attempt lossless CRDT auto-merge for ACE topics and append-only recall logs.
-        let mergedText: string | undefined;
-        const bothText = isTextFile(action.relPath, localData.buf) && isTextFile(action.relPath, remoteBuf);
-        if (bothText && isTopicRelPath(action.relPath)) {
-          const merged = mergeTopicMarkdown(localData.buf.toString('utf8'), remoteBuf.toString('utf8'), action.relPath);
-          if (merged.ok) mergedText = merged.content;
-        } else if (bothText && isRecallJsonlRelPath(action.relPath)) {
-          mergedText = mergeRecallJsonl(localData.buf.toString('utf8'), remoteBuf.toString('utf8'));
-        }
-
-        if (mergedText !== undefined) {
+        const mergedText = mergeMemoryFile(action.relPath, localData.buf, remoteBuf);
+        if (mergedText !== null) {
           if (dryRun) {
             summary.autoMerged.push(action.relPath);
             return;

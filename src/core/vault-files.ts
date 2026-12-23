@@ -29,7 +29,7 @@ export function itemOf(relPath: string): VaultItem | null {
 export const isRemovable = (relPath: string) => relPath !== 'korsa.yaml' && !isDerivedCatalogRelPath(relPath);
 
 /** A skill is its whole folder. Every other item is one file. */
-function filesOf(vaultDir: string, relPath: string): string[] {
+export function filesOf(vaultDir: string, relPath: string): string[] {
   if (itemOf(relPath)?.kind !== 'skill') return [relPath];
   const folder = relPath.slice(0, -'SKILL.md'.length);
   return listPlaneAFiles(vaultDir).map((f) => f.relPath).filter((p) => p.startsWith(folder));

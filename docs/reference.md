@@ -76,6 +76,23 @@ Each command works on one device and takes a path inside the vault, such as `sha
 
 korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config` or a sync.
 
+## Import and export
+
+| Command | What it does |
+| :--- | :--- |
+| `korsa export <target>` | Writes a copy of the vault to a new folder, or to a file that ends in `.zip`, `.md`, or `.json` |
+| `korsa import <source> ...` | Imports files, folders, ZIP files, and exports |
+
+| Option | Meaning |
+| :--- | :--- |
+| `--scope vault\|project\|memory` | `export`: everything (default), one project, or its memory with the shared memory |
+| `--files a,b` | `export`: only these vault files. A `SKILL.md` brings its folder |
+| `--force` | `export`: replace an existing file |
+| `--dry-run` | `import`: show what would happen and write nothing |
+| `--replace` | `import`: replace vault files that differ. Their earlier version stays in the history |
+
+`korsa import` exits `1` while a conflict or a rejected file is left. [Vault and export format](format.md) describes what it accepts. To move to another computer, export a ZIP and import it into an empty folder with `--vault <dir>`.
+
 ## Sync between devices
 
 | Command | What it does |
