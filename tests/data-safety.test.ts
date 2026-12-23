@@ -339,6 +339,26 @@ test('Parallel processes never lose memory writes', async (t) => {
   assert.equal(memory.recall.length, 120);
 });
 
+test('A fact added while another process creates the topic is kept', async (t) => {
+  const vault = makeVault(t);
+  const file = path.join(vault, 'projects/demo/topics/fresh.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const creator = fs.openSync(file, 'wx');
+  const code = `
+    const m = await import(${JSON.stringify(new URL('../src/core/memory.js', import.meta.url).href)});
+    console.log('ready');
+    m.addTopicEntry({ vaultDir: ${JSON.stringify(vault)}, project: 'demo', topic: 'fresh', actor: 'b', text: 'second fact' });`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const exit = new Promise((resolve) => child.on('exit', resolve));
+  await new Promise((resolve) => child.stdout.once('data', resolve));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  fs.writeSync(creator, '---\nid: fresh\ntype: topic\ntitle: fresh\n---\n\n- [id:aaaaaa][ts:2026-01-01T00:00:00Z][by:a] first fact\n', 0);
+  fs.closeSync(creator);
+  assert.equal(await exit, 0);
+  const topic = loadProjectMemory(vault, 'demo').topics.find((x) => x.slug === 'fresh');
+  assert.deepEqual(topic?.entries.map((e) => e.text), ['first fact', 'second fact']);
+});
+
 test('Git hooks check their own repository and never replace a foreign hook', (t) => {
   const repo = tempDir(t);
   assert.match(generatePreCommitHook(), /--vault "\$\(git rev-parse --show-toplevel\)"/);

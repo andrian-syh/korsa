@@ -25,7 +25,7 @@ function diskMatches(absPath: string, expectedSha: string): boolean {
   return sha256(bytes) === expectedSha || sha256(bytes.toString('utf8')) === expectedSha;
 }
 
-function sleepSync(ms: number): void {
+export function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 

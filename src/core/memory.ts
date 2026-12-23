@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
-import { atomicWriteFileSync } from './fs-atomic.js';
+import { atomicWriteFileSync, sleepSync } from './fs-atomic.js';
 import { keepVersions } from './history.js';
 import { assertNoSymlinkEscape, toPosixRelPath, validateKebabSlug, validatePortableSegment } from './paths.js';
 import { isTextFile } from './plane-a.js';
@@ -478,6 +478,8 @@ export function addTopicEntry(options: {
   }
 
   assertNoSymlinkEscape(vaultRoot, fileAbs, relPath);
+  // An empty file is one another process is creating. Its first write would replace a line added now.
+  for (let waited = 0; fs.statSync(fileAbs).size === 0 && waited < 2000; waited += 20) sleepSync(20);
   const existingRaw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
   const { body } = parseFrontmatter(existingRaw, { strict: true, label: relPath });
   const { entries } = parseTopicBody(body);
