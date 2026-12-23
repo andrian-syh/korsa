@@ -81,6 +81,8 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 
 The plugins also block direct edits of vault files with the edit tools of an agent. They do not see a write through a shell command, and an agent without a plugin has no such guard. A change made through korsa keeps the earlier version in the history; a write around it does not.
 
+The inspector panel in Antigravity has the same rights as `korsa_file_change`, because korsa cannot tell whether a person or the model used it. Antigravity decides whether to ask first.
+
 ## Policy gates and least privilege
 
 - **Secret scanner:** 19 patterns cover common API keys, access tokens, private keys, and passwords in URLs. A match stops the load, save, or upload. The scanner recognizes known formats only, so an unusual secret can pass.

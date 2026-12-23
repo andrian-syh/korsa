@@ -17,6 +17,8 @@ import {
   mergeTopicMarkdown,
   supersededIds,
 } from '../src/core/memory.js';
+import { changeVaultFiles } from '../src/core/vault-doc.js';
+import { VAULT_LOCK_FILE } from '../src/core/vault-lock.js';
 import { KORSA_VERSION } from '../src/core/version.js';
 import { handleMcpRequest } from '../src/mcp/server.js';
 import { GoogleDriveClient, runWithConcurrency } from '../src/sync/gdrive-api.js';
@@ -316,47 +318,72 @@ test('A colliding short id is refused instead of dropping the new fact', (t) => 
   assert.throws(() => addTopicEntry({ ...base, text: second }), /different fact/);
 });
 
-test('Parallel processes never lose memory writes', async (t) => {
-  const vault = makeVault(t);
-  const moduleUrl = new URL('../src/core/memory.js', import.meta.url).href;
-  const code = `
-    const m = await import(${JSON.stringify(moduleUrl)});
-    const base = { vaultDir: ${JSON.stringify(vault)}, project: 'demo' };
-    for (let i = 0; i < 20; i++) {
-      m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'fact ' + process.pid + ' ' + i });
-      m.appendRecallLog({ ...base, device: 'x', harness: 'cli', timestamp: '2026-01-01T00:00:00Z', text: 'log ' + process.pid + ' ' + i });
-    }`;
+/** Runs the same module code in several processes at once and expects each to succeed. */
+async function inProcesses(count: number, vault: string, code: string): Promise<void> {
+  const from = (file: string) => JSON.stringify(new URL(`../src/core/${file}.js`, import.meta.url).href);
+  const script = `const m = await import(${from('memory')}); const base = { vaultDir: ${JSON.stringify(vault)}, homeDir: ${JSON.stringify(path.join(vault, '.home'))}, project: 'demo' }; ${code}`;
   const exits = await Promise.all(
-    Array.from({ length: 6 }, () =>
+    Array.from({ length: count }, () =>
       new Promise((resolve) => {
-        spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'inherit' }).on('exit', resolve);
+        spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit' }).on('exit', resolve);
       }),
     ),
   );
-  assert.deepEqual(exits, [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(exits, Array(count).fill(0));
+}
+
+test('Parallel processes never lose memory writes, also while a topic is compacted', async (t) => {
+  const vault = makeVault(t);
+  await inProcesses(6, vault, `
+    for (let i = 0; i < 15; i++) {
+      const { id } = m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'draft ' + process.pid + ' ' + i });
+      m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'fact ' + process.pid + ' ' + i, supersedes: [id] });
+      m.compactTopic({ ...base, topic: 't' });
+      m.appendRecallLog({ ...base, device: 'x', harness: 'cli', timestamp: '2026-01-01T00:00:00Z', text: 'log ' + process.pid + ' ' + i });
+    }
+    m.createDecision({ ...base, slug: 'same', title: 'T', summary: 's', context: 'c', decision: 'from ' + process.pid });`);
   const memory = loadProjectMemory(vault, 'demo');
-  assert.equal(memory.topics[0].entries.length, 120);
-  assert.equal(memory.recall.length, 120);
+  assert.equal(memory.topics[0].entries.filter((e) => e.text.startsWith('fact')).length, 90);
+  assert.equal(memory.recall.length, 90);
+  assert.equal(memory.decisions.length, 6);
+  assert.ok(!fs.existsSync(path.join(vault, VAULT_LOCK_FILE)));
 });
 
-test('A fact added while another process creates the topic is kept', async (t) => {
+test('A write waits for the vault lock, and a lock left by a crash does not block for good', async (t) => {
   const vault = makeVault(t);
-  const file = path.join(vault, 'projects/demo/topics/fresh.md');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const creator = fs.openSync(file, 'wx');
-  const code = `
-    const m = await import(${JSON.stringify(new URL('../src/core/memory.js', import.meta.url).href)});
-    console.log('ready');
-    m.addTopicEntry({ vaultDir: ${JSON.stringify(vault)}, project: 'demo', topic: 'fresh', actor: 'b', text: 'second fact' });`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const exit = new Promise((resolve) => child.on('exit', resolve));
-  await new Promise((resolve) => child.stdout.once('data', resolve));
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  fs.writeSync(creator, '---\nid: fresh\ntype: topic\ntitle: fresh\n---\n\n- [id:aaaaaa][ts:2026-01-01T00:00:00Z][by:a] first fact\n', 0);
-  fs.closeSync(creator);
-  assert.equal(await exit, 0);
-  const topic = loadProjectMemory(vault, 'demo').topics.find((x) => x.slug === 'fresh');
-  assert.deepEqual(topic?.entries.map((e) => e.text), ['first fact', 'second fact']);
+  const lock = path.join(vault, VAULT_LOCK_FILE);
+  const add = (text: string) => addTopicEntry({ vaultDir: vault, project: 'demo', topic: 't', actor: 'a', text });
+  fs.writeFileSync(lock, 'other');
+  const waiting = inProcesses(1, vault, "m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'waited' });");
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.equal(loadProjectMemory(vault, 'demo').topics.length, 0);
+  fs.rmSync(lock);
+  await waiting;
+  assert.equal(loadProjectMemory(vault, 'demo').topics[0].entries.length, 1);
+
+  fs.writeFileSync(lock, 'crashed');
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(lock, old, old);
+  add('after a crash');
+  assert.ok(!fs.existsSync(lock));
+});
+
+test('Undoing a save keeps what someone else wrote while the vault compiled', async (t) => {
+  const vault = makeVault(t);
+  const homeDir = tempDir(t);
+  const add = (text: string) => addTopicEntry({ vaultDir: vault, project: 'demo', topic: 't', actor: 'a', text });
+  add('first');
+  const relPath = 'projects/demo/topics/t.md';
+  const edited = read(vault, relPath).replace('first', 'edited');
+  let calls = 0;
+  const validate = async () => {
+    if (calls++ > 0) return;
+    add('second');
+    throw new Error('broken');
+  };
+  await assert.rejects(changeVaultFiles({ vaultDir: vault, homeDir, validate }, new Map([[relPath, edited], ['core/new.md', 'x\n']])), /broken\. Not rolled back.*t\.md/);
+  assert.match(read(vault, relPath), /second/);
+  assert.ok(!fs.existsSync(path.join(vault, 'core/new.md')));
 });
 
 test('Git hooks check their own repository and never replace a foreign hook', (t) => {

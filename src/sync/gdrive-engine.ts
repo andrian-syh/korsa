@@ -23,6 +23,7 @@ import {
   type DriveFileMeta,
 } from './gdrive-api.js';
 import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
+import { withVaultLock } from '../core/vault-lock.js';
 import { acquireSyncLock, dropConflict, loadConflicts, recordConflict, saveConflicts, SyncError, type ConflictRecord } from './sync-store.js';
 
 export const DEFAULT_SYNC_CONCURRENCY = 4;
@@ -42,6 +43,8 @@ export interface DriveSyncState {
   rootFolderId?: string;
   startPageToken?: string;
   lastSyncedAt?: string;
+  /** Vault folders Drive owned at that sync. */
+  folders?: string[];
   files: Record<string, SyncStateEntry>;
 }
 
@@ -93,6 +96,7 @@ export function loadDriveSyncState(vaultId: string, homeDir?: string): DriveSync
       rootFolderId: typeof parsed.rootFolderId === 'string' ? parsed.rootFolderId : undefined,
       startPageToken: typeof parsed.startPageToken === 'string' ? parsed.startPageToken : undefined,
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
+      folders: Array.isArray(parsed.folders) ? parsed.folders : undefined,
       files: parsed.files && typeof parsed.files === 'object' ? parsed.files : {},
     };
   } catch {
@@ -229,6 +233,9 @@ function driveAppProperties(vaultId: string, relPath: string, sha: string, devic
   };
 }
 
+/** Hash of what is on Drive. The property alone would hide an edit made in Drive itself. */
+const remoteShaOf = (file: DriveFileMeta): string | undefined => file.sha256Checksum ?? file.appProperties?.korsaSha256;
+
 const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
   !isDerivedCatalogRelPath(relPath) && ownsVaultPath(plan, 'gdrive', relPath);
 
@@ -259,11 +266,14 @@ export async function syncVaultWithGoogleDrive(options: {
 
   const unlock = acquireSyncLock(vaultId, options.homeDir);
   const prevState = loadDriveSyncState(vaultId, options.homeDir);
+  // Changes in a folder that Drive did not own were skipped, so a new folder needs the full list once.
+  if (plan.folders.gdrive.some((folder) => !prevState.folders?.includes(folder))) prevState.startPageToken = undefined;
   const nextState: DriveSyncState = {
     version: 1,
     vaultId,
     rootFolderId: prevState.rootFolderId ?? config.storage.providers.gdrive.rootFolderId,
     startPageToken: prevState.startPageToken,
+    folders: [...plan.folders.gdrive],
     files: { ...prevState.files },
   };
   let stateDirty = false;
@@ -302,11 +312,15 @@ export async function syncVaultWithGoogleDrive(options: {
     // Step 1: Build remote view (delta Changes API when token exists; flat files.list on first sync or expired token).
     const remoteByPath = new Map<string, DriveFileMeta>();
     const remoteRemovedPaths = new Set<string>();
+    /** Whether a file that this device synced before is still on Drive. */
+    let isLive = (_fileId: string): boolean => true;
 
     const bootstrapFullRemote = async () => {
       summary.fullRebootstrap = true;
       const startToken = await options.client.getStartPageToken();
       const files = await options.client.listVaultFiles(vaultId);
+      const listed = new Set(files.filter((f) => !f.trashed).map((f) => f.id));
+      isLive = (id) => listed.has(id);
       for (const f of files) {
         const rp = f.appProperties?.korsaPath;
         if (!rp || f.trashed) continue;
@@ -345,6 +359,8 @@ export async function syncVaultWithGoogleDrive(options: {
       try {
         const delta = await options.client.listChanges(nextState.startPageToken);
         nextState.startPageToken = delta.newStartPageToken;
+        const removed = new Set(delta.changes.filter((c) => c.removed || c.file?.trashed).map((c) => c.fileId));
+        isLive = (id) => !removed.has(id);
         for (const ch of delta.changes) {
           const file = ch.file;
           if (ch.removed || file?.trashed) {
@@ -388,7 +404,7 @@ export async function syncVaultWithGoogleDrive(options: {
     );
 
     type PlannedAction =
-      | { kind: 'upload'; relPath: string; existingFileId?: string }
+      | { kind: 'upload'; relPath: string; remote?: DriveFileMeta }
       | { kind: 'download'; relPath: string; remote: DriveFileMeta }
       | { kind: 'both-changed'; relPath: string; remote: DriveFileMeta }
       | { kind: 'trash-remote'; relPath: string; fileId: string }
@@ -403,8 +419,10 @@ export async function syncVaultWithGoogleDrive(options: {
       const prev = baseFiles[relPath];
 
       if (local && remote) {
-        const remoteSha = remote.appProperties?.korsaSha256;
-        const localChanged = !prev || local.sha256 !== prev.sha256;
+        const remoteSha = remoteShaOf(remote);
+        // Two devices that created the same file at the same time made two files on Drive.
+        const isSecondFile = prev !== undefined && remote.id !== prev.fileId && isLive(prev.fileId);
+        const localChanged = !prev || isSecondFile || local.sha256 !== prev.sha256;
         const remoteChanged =
           !prev ||
           (remoteSha !== undefined ? remoteSha !== prev.sha256 : remote.headRevisionId !== prev.headRevisionId);
@@ -417,7 +435,7 @@ export async function syncVaultWithGoogleDrive(options: {
         }
 
         if (localChanged && !remoteChanged) {
-          actions.push({ kind: 'upload', relPath, existingFileId: remote.id });
+          actions.push({ kind: 'upload', relPath, remote });
         } else if (!localChanged && remoteChanged) {
           actions.push({ kind: 'download', relPath, remote });
         } else if (localChanged && remoteChanged) {
@@ -440,7 +458,7 @@ export async function syncVaultWithGoogleDrive(options: {
       }
 
       if (!local && remote) {
-        const remoteSha = remote.appProperties?.korsaSha256;
+        const remoteSha = remoteShaOf(remote);
         const remoteUnchanged = prev && (remoteSha ? remoteSha === prev.sha256 : remote.headRevisionId === prev.headRevisionId);
         if (prev && remoteUnchanged) {
           actions.push({ kind: 'trash-remote', relPath, fileId: remote.id });
@@ -455,14 +473,20 @@ export async function syncVaultWithGoogleDrive(options: {
     }
 
     // Step 4: Pre-allocate Drive file IDs for all brand-new uploads (idempotency on retry).
-    const newUploads = actions.filter((a): a is { kind: 'upload'; relPath: string; existingFileId?: string } =>
-      a.kind === 'upload' && !a.existingFileId,
-    );
+    const newUploads = actions.filter((a) => a.kind === 'upload' && !a.remote);
     const preIds = !dryRun && newUploads.length > 0 ? await options.client.generateIds(newUploads.length) : [];
     const preIdByPath = new Map<string, string>();
     newUploads.forEach((u, idx) => {
       if (preIds[idx]) preIdByPath.set(u.relPath, preIds[idx]);
     });
+
+    // Drive cannot refuse an outdated update, so look again right before one.
+    const assertRemoteUnchanged = async (relPath: string, seen: DriveFileMeta) => {
+      const now = await options.client.getFile(seen.id);
+      if (now.trashed || remoteShaOf(now) !== remoteShaOf(seen)) {
+        throw new SyncError('changed', `"${relPath}" changed on Drive during the sync. Sync again`);
+      }
+    };
 
     // Step 5: Execute actions with bounded concurrency (default 4).
     await runWithConcurrency(actions, concurrency, async (action) => {
@@ -474,8 +498,9 @@ export async function syncVaultWithGoogleDrive(options: {
           summary.uploaded.push(action.relPath);
           return;
         }
+        if (action.remote) await assertRemoteUnchanged(action.relPath, action.remote);
         const meta = await options.client.upsertFile({
-          fileId: action.existingFileId,
+          fileId: action.remote?.id,
           preGeneratedId: preIdByPath.get(action.relPath),
           parentId: rootFolderId,
           name: action.relPath,
@@ -497,10 +522,12 @@ export async function syncVaultWithGoogleDrive(options: {
         }
         const buf = await downloadScanned(options.client, action.remote.id, action.relPath);
         const hash = sha256(buf);
-        assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
-        keepLocal(action.relPath, absPath);
-        atomicWriteFileSync(absPath, buf);
-        const stat = fs.statSync(absPath);
+        const stat = withVaultLock(resolvedVault, () => {
+          assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
+          keepLocal(action.relPath, absPath);
+          atomicWriteFileSync(absPath, buf);
+          return fs.statSync(absPath);
+        });
         nextState.files[action.relPath] = toStateEntry(hash, stat, action.remote);
         conflictsByPath.delete(action.relPath);
         stateDirty = true;
@@ -531,11 +558,15 @@ export async function syncVaultWithGoogleDrive(options: {
             return;
           }
           assertNoSecrets(mergedText, action.relPath);
+          await assertRemoteUnchanged(action.relPath, action.remote);
           const mergedBuf = Buffer.from(normalizeLf(mergedText), 'utf8');
           const mergedHash = sha256(mergedBuf);
-          keepLocal(action.relPath, absPath);
-          atomicWriteFileSync(absPath, mergedBuf);
-          const stat = fs.statSync(absPath);
+          const stat = withVaultLock(resolvedVault, () => {
+            assertUnchangedSinceScan(absPath, action.relPath, localData.hash);
+            keepLocal(action.relPath, absPath);
+            atomicWriteFileSync(absPath, mergedBuf);
+            return fs.statSync(absPath);
+          });
           const meta = await options.client.upsertFile({
             fileId: action.remote.id,
             parentId: rootFolderId,
@@ -596,9 +627,11 @@ export async function syncVaultWithGoogleDrive(options: {
 
       if (action.kind === 'trash-local') {
         if (!dryRun && fs.existsSync(absPath)) {
-          assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
-          keepLocal(action.relPath, absPath);
-          fs.unlinkSync(absPath);
+          withVaultLock(resolvedVault, () => {
+            assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
+            keepLocal(action.relPath, absPath);
+            fs.unlinkSync(absPath);
+          });
           delete nextState.files[action.relPath];
           stateDirty = true;
           noteTouchedProject(action.relPath);
@@ -616,8 +649,9 @@ export async function syncVaultWithGoogleDrive(options: {
         }
       }
       nextState.lastSyncedAt = new Date().toISOString();
-      saveDriveSyncState(nextState, options.homeDir);
+      // The state says that these changes were seen, so a crash in between must not lose a conflict.
       saveConflicts(vaultId, 'gdrive', [...conflictsByPath.values()], options.homeDir);
+      saveDriveSyncState(nextState, options.homeDir);
       completedCleanly = true;
     }
 

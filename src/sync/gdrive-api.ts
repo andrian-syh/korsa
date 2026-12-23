@@ -15,6 +15,8 @@ export interface DriveFileMeta {
   parents?: string[];
   modifiedTime?: string;
   md5Checksum?: string;
+  /** Computed by Drive from the content, so it also shows an edit made in Drive itself. */
+  sha256Checksum?: string;
   headRevisionId?: string;
   trashed?: boolean;
   appProperties?: Record<string, string>;
@@ -54,7 +56,7 @@ export interface DriveClientOptions {
   timeoutMs?: number;
 }
 
-const FILE_FIELDS = 'id,name,mimeType,parents,modifiedTime,md5Checksum,headRevisionId,trashed,appProperties';
+const FILE_FIELDS = 'id,name,mimeType,parents,modifiedTime,md5Checksum,sha256Checksum,headRevisionId,trashed,appProperties';
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 const RETRYABLE_REASONS = new Set(['userRateLimitExceeded', 'rateLimitExceeded', 'backendError', 'internalError']);
 
@@ -279,6 +281,11 @@ export class GoogleDriveClient {
     }
 
     return { changes, newStartPageToken };
+  }
+
+  async getFile(fileId: string): Promise<DriveFileMeta> {
+    const res = await this.request(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(FILE_FIELDS)}`);
+    return (await res.json()) as DriveFileMeta;
   }
 
   async downloadFile(fileId: string): Promise<Buffer> {

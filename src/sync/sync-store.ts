@@ -8,6 +8,7 @@ import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
 import { resolveInside, resolvePlaneBPaths } from '../core/paths.js';
 import { compareAscii } from '../core/sort.js';
 import type { SyncProviderId } from '../core/types.js';
+import { readToken, removeStaleLock } from '../core/vault-lock.js';
 
 /** A failure a person can act on. The code is stable, and the message says what to do. */
 export class SyncError extends Error {
@@ -113,6 +114,7 @@ function isProcessAlive(pid: number): boolean {
 const HEARTBEAT_MS = 60_000;
 /** A crash can leave a lock whose process number now belongs to another program, so an old lock counts as free. */
 const LOCK_EXPIRES_MS = 10 * HEARTBEAT_MS;
+const UNNAMED_LOCK_MS = 10_000;
 
 /** One sync at a time for each vault, across processes and providers. */
 export function acquireSyncLock(vaultId: string, homeDir?: string): () => void {
@@ -130,10 +132,12 @@ export function acquireSyncLock(vaultId: string, homeDir?: string): () => void {
     }
   };
   if (!create()) {
+    const content = readToken(lockPath);
     const holder = readJson(lockPath) as { pid?: number } | null;
-    const touchedAt = fs.statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-    if (holder?.pid && isProcessAlive(holder.pid) && Math.abs(Date.now() - touchedAt) < LOCK_EXPIRES_MS) throw busy();
-    fs.rmSync(lockPath, { force: true });
+    const age = Math.abs(Date.now() - (fs.statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+    // A new lock is empty until its owner has written its name.
+    if (age < (holder?.pid ? LOCK_EXPIRES_MS : UNNAMED_LOCK_MS) && (!holder?.pid || isProcessAlive(holder.pid))) throw busy();
+    removeStaleLock(lockPath, content);
     if (!create()) throw busy();
   }
   const heartbeat = setInterval(() => {

@@ -15,6 +15,7 @@ import { isDerivedCatalogRelPath, isPlaneARelPath, isTextFile } from '../core/pl
 import { assertNoSecrets, assertNoSecretsInBytes, findSecrets } from '../core/secrets.js';
 import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
 import type { KorsaVaultConfig } from '../core/types.js';
+import { withVaultLock } from '../core/vault-lock.js';
 import { validateCommitMessage } from './git-layer.js';
 import { acquireSyncLock, loadConflicts, loadSyncStatus, recordConflict, saveConflicts, SyncError, updateSyncStatus, type ConflictRecord } from './sync-store.js';
 
@@ -55,6 +56,12 @@ function git(cwd: string, args: readonly string[], { input, env, network = false
     child.stderr.on('data', (d: Buffer) => err.push(d));
     child.on('error', (e: NodeJS.ErrnoException) =>
       reject(e.code === 'ENOENT' ? new SyncError('git-missing', 'Git is not installed, or not on the PATH. Install Git 2.38 or later.') : e));
+    // After a timeout, a helper such as git-remote-https can live on and hold the pipes open, and "close" would never come.
+    child.on('exit', (code) => {
+      if (code !== null) return;
+      child.stdout.destroy();
+      child.stderr.destroy();
+    });
     child.on('close', (code) => {
       const stderr = Buffer.concat(err).toString('utf8').trim();
       if (code === 0 || allow.includes(code ?? -1)) resolve({ code: code ?? 0, stdout: Buffer.concat(out), stderr });
@@ -371,10 +378,26 @@ async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string)
 
   // Fails when the user staged something the merge also changes, and leaves other staged files alone.
   await git(dir, ['read-tree', '-m', from, tree]);
-  keepVersions({ vaultDir: dir, homeDir }, writes.flatMap((w) => (w.current && isPlaneARelPath(w.relPath) ? [{ relPath: w.relPath, content: w.current }] : [])));
-  for (const { abs, content } of writes) {
-    if (content) atomicWriteFileSync(abs, content);
-    else removeWithEmptyFolders(dir, abs);
+  const changedSince = withVaultLock(dir, () => {
+    // Other processes could write while Git ran. A new fact joins the merged topic and is sent by the next sync.
+    for (const w of writes) {
+      const now = fs.existsSync(w.abs) ? fs.readFileSync(w.abs) : null;
+      if (now === null || w.current === null ? now === w.current : now.equals(w.current)) continue;
+      const union = now && w.content ? mergeMemoryFile(w.relPath, now, w.content) : null;
+      if (union === null) return w.relPath;
+      w.current = now;
+      w.content = Buffer.from(union, 'utf8');
+    }
+    keepVersions({ vaultDir: dir, homeDir }, writes.flatMap((w) => (w.current && isPlaneARelPath(w.relPath) ? [{ relPath: w.relPath, content: w.current }] : [])));
+    for (const { abs, content } of writes) {
+      if (content) atomicWriteFileSync(abs, content);
+      else removeWithEmptyFolders(dir, abs);
+    }
+    return null;
+  });
+  if (changedSince !== null) {
+    await git(dir, ['read-tree', '-m', tree, from]);
+    throw new SyncError('changed', `"${changedSince}" changed on this device during the sync. Sync again`);
   }
   await git(dir, ['update-index', '-q', '--refresh'], { allow: [1] });
   return writes.map((w) => w.relPath);

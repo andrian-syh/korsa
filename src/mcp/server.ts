@@ -504,6 +504,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         : {}) as Record<string, unknown>;
       const agent = agentOf(ctx, req.params);
       const actor = `${agent}:${ctx.device}`;
+      if (!getVisibleMcpTools(ctx).some((t) => t.name === toolName)) return err(-32601, `Unknown MCP tool "${toolName}"`);
 
       if (toolName === 'korsa_recall' || toolName === 'korsa_app_recall') {
         const query = typeof args.query === 'string' ? args.query : '';
@@ -678,6 +679,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         if (typeof args.path !== 'string' || typeof args.content !== 'string') {
           return err(-32602, 'Expected string "path" and string "content"');
         }
+        // An application can offer this tool to the model, so it gets no more rights than korsa_file_change.
+        assertAgentMayChange(args.path);
         const saved = await saveVaultDoc({
           vaultDir: ctx.vaultDir,
           homeDir: ctx.homeDir,

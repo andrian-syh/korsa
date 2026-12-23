@@ -50,6 +50,7 @@ A change that breaks one of these is not merged:
 - Every path that loads, saves, or uploads a vault file runs the secret scanner in `src/core/secrets.ts`.
 - A file, hook, or configuration value that korsa did not write is merged around or refused by name. Only `--force` replaces it.
 - An agent changes a vault file only after `assertAgentMayChange`, from the version it read.
+- Code that reads a vault file and writes it back does both inside `withVaultLock` from `src/core/vault-lock.ts`.
 - A guard hook that fails must deny or ask. It must not let the tool call through.
 - Memory returned to an agent goes through `spotlightWrap` in `src/core/recall.ts`.
 - `korsa ui` listens on `127.0.0.1` only and keeps its Content Security Policy, its browser key, its `Host`, `Origin`, and token checks, and the rollback of invalid saves.
@@ -99,7 +100,7 @@ For maintainers. Betas are numbered `1.0.0-beta.1`, `1.0.0-beta.2`, and so on.
 2. In [CHANGELOG.md](CHANGELOG.md), replace the `[Unreleased]` heading with the version and the date, and add its link at the end of the file.
 3. Commit, push, and wait until CI passes on every system.
 4. From a clean checkout of that commit, tag it `v<version>`, push the tag, and run `npm ci` and `npm publish --tag beta`. It rebuilds `dist/` and repeats the checks. Stop if npm prints that it corrected `package.json`: it can drop the `korsa` command that way.
-5. Run `npm dist-tag ls @andrian-syh/korsa`. The `beta` tag must point to the new version.
+5. Run `npm dist-tag ls @andrian-syh/korsa`. The `beta` tag must point to the new version. Until 1.0.0, also run `npm dist-tag add @andrian-syh/korsa@<version> latest`, because npm leaves `latest` on an earlier beta.
 6. Create a GitHub release from the tag, marked as a pre-release, with the text of the changelog section.
 
 For 1.0.0, publish without `--tag beta`, and remove `@beta` from the install commands in the documents and in `src/`.

@@ -1,3 +1,4 @@
+// Every repeat that something must follow has an upper limit, or a crafted text could stall the scan for hours.
 const SECRET_PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = [
   { name: 'OpenAI/Anthropic/Stripe secret key (sk-)', re: /\bsk-[A-Za-z0-9_-]{6,}/ },
   { name: 'GitHub classic PAT (ghp_)', re: /\bghp_[A-Za-z0-9]{6,}/ },
@@ -12,8 +13,8 @@ const SECRET_PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = [
   { name: 'npm access token (npm_)', re: /\bnpm_[A-Za-z0-9]{36}\b/ },
   { name: 'Slack token (xox?-)', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/ },
   { name: 'DigitalOcean token (dop_v1_)', re: /\bdop_v1_[a-f0-9]{64}\b/ },
-  { name: 'JSON Web Token', re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/ },
-  { name: 'Password in URL', re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#@:"'<>]+:(?!\$\{)[^\s/?#@"'<>]+@/i },
+  { name: 'JSON Web Token', re: /\beyJ[A-Za-z0-9_-]{10,1024}\.eyJ[A-Za-z0-9_-]{10,8192}\.[A-Za-z0-9_-]{10}/ },
+  { name: 'Password in URL', re: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/?#@:"'<>]+:(?!\$\{)[^\s/?#@"'<>]+@/i },
   { name: 'Google OAuth client secret (GOCSPX-)', re: /\bGOCSPX-[A-Za-z0-9_-]{16,}/ },
   { name: 'Google OAuth access token (ya29.)', re: /\bya29\.[A-Za-z0-9._-]{20,}/ },
   { name: 'Google OAuth refresh token (1//)', re: /(?:^|[\s"'=:])1\/\/[0-9A-Za-z_-]{24,}/ },

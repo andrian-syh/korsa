@@ -199,6 +199,7 @@ export async function applyPlannedWrites(
       nextEntries[oldKey] = oldEntry;
       continue;
     }
+    if (!pruneOrphans) nextEntries[oldKey] = oldEntry;
     if (!pruneOrphans || oldEntry.merged) continue;
     const absOld = absPathForLockKey(targetRoot, oldKey, scope);
     if (!fs.existsSync(absOld)) continue;
@@ -206,6 +207,12 @@ export async function applyPlannedWrites(
       throw new Error(`Refusing to prune hand-modified orphan "${oldKey}" without --force`);
     }
     toPrune.push({ key: oldKey, abs: absOld });
+  }
+
+  // Before the writes: where case does not matter, an old name can be the file that is about to be written.
+  for (const { key, abs } of toPrune) {
+    fs.unlinkSync(abs);
+    pruned.push(key);
   }
 
   for (const { write, key, abs } of targets) {
@@ -224,11 +231,6 @@ export async function applyPlannedWrites(
     nextEntries[key] = isMergedWrite(write)
       ? { sha256: sha256(buf), harness: write.harness, merged: true, managed: write.managed ?? [] }
       : { sha256: sha256(buf), harness: write.harness };
-  }
-
-  for (const { key, abs } of toPrune) {
-    fs.unlinkSync(abs);
-    pruned.push(key);
   }
 
   const sortedEntries: Record<string, LockEntry> = {};

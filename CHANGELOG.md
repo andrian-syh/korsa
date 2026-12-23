@@ -4,6 +4,31 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Changed
+
+- The inspector panel in Antigravity no longer saves memory, `korsa.yaml`, hooks, or MCP servers. Change those in the dashboard or an editor.
+
+### Fixed
+
+- Facts are no longer lost when several agents write while `korsa mem compact`, a save, an import, or a sync rewrites the same file. In beta 1, avoid `korsa mem compact` while an agent is working.
+- Undoing a save that breaks the vault no longer removes what someone else wrote in the meantime.
+- A sync keeps an MCP server or hook group that you already had under the same name as one in the vault, and warns about it.
+- Renaming a file only in upper or lower case no longer deletes its copies for agents on Windows and macOS.
+- Running `korsa connect` again no longer replaces the backup that still has your comments.
+- Files kept with `--no-prune` are removed again by a later sync.
+- Google Drive sync no longer overwrites a version that another device uploaded at the same moment, that was edited in Drive itself, or that arrived while the folder belonged to Git.
+- A conflict in Google Drive is no longer forgotten when korsa stops while saving it.
+- Two devices that create the same topic at the same time keep the facts of both.
+- A Git sync that runs out of time now ends instead of waiting for good.
+- Two syncs of one vault can no longer start in the same instant.
+
+### Security
+
+- Agents can no longer reach settings, hooks, MCP servers, or memory files through the tools of the inspector, or through another Windows name of the file, such as a short name.
+- A crafted text can no longer stall the secret scan.
+
 ## [1.0.0-beta.1] - 2026-12-23
 
 The first public release. [Beta status](README.md#beta-status) lists what has not been tested yet.
@@ -55,4 +80,5 @@ The first public release. [Beta status](README.md#beta-status) lists what has no
 - The dashboard answers only on this device, to browsers that opened a one-time link, with a token for every change and a strict Content Security Policy.
 - The Google sign-in is stored outside the vault, readable only by your user on Linux and macOS.
 
+[Unreleased]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.1...main
 [1.0.0-beta.1]: https://github.com/andrian-syh/korsa/releases/tag/v1.0.0-beta.1

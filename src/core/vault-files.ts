@@ -6,6 +6,7 @@ import { listDeleted, listVersions, moveHistory, readVersion } from './history.j
 import { validateKebabSlug, validatePortableRelPath } from './paths.js';
 import { isDerivedCatalogRelPath, isMemoryRelPath, isTextFile, listPlaneAFiles, runsCommands } from './plane-a.js';
 import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, saveVaultDoc, VaultDocError, type VaultWriteContext } from './vault-doc.js';
+import { withVaultLock } from './vault-lock.js';
 
 export const NEW_ITEM_KINDS = ['rule', 'skill', 'agent'] as const;
 export type NewItemKind = (typeof NEW_ITEM_KINDS)[number];
@@ -126,12 +127,16 @@ export async function renameVaultItem(ctx: VaultWriteContext, relPath: string, n
   // A file system that ignores case finds the old file under a name that differs only in case.
   if (to.toLowerCase() !== from.toLowerCase() && readVaultBytes(ctx.vaultDir, to)) throw new VaultDocError('exists', `"${to}" already exists`);
 
-  const bytes = requireBytes(ctx.vaultDir, from);
   const linkedFrom = findLinks(ctx.vaultDir, from);
-  const files = filesOf(ctx.vaultDir, from);
-  const removed = files.map((p) => [p, null] as const);
-  const added = files.map((p) => [rename(p), p === from ? withName(bytes.toString('utf8'), item, slug) : requireBytes(ctx.vaultDir, p)] as const);
-  await changeVaultFiles(ctx, new Map<string, string | Buffer | null>([...removed, ...added]));
+  // A fact added to a topic between the read and the write would stay behind under the old name.
+  const { files, saved } = withVaultLock(ctx.vaultDir, () => {
+    const bytes = requireBytes(ctx.vaultDir, from);
+    const files = filesOf(ctx.vaultDir, from);
+    const removed = files.map((p) => [p, null] as const);
+    const added = files.map((p) => [rename(p), p === from ? withName(bytes.toString('utf8'), item, slug) : requireBytes(ctx.vaultDir, p)] as const);
+    return { files, saved: changeVaultFiles(ctx, new Map<string, string | Buffer | null>([...removed, ...added])) };
+  });
+  await saved;
   for (const p of files) moveHistory(ctx, p, rename(p));
   return { path: to, linkedFrom };
 }

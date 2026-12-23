@@ -25,6 +25,7 @@ npm test
 - Load a user-owned configuration file through `readMergeBase` in `src/adapters/shared.ts` before you merge into it. List each value an adapter adds in `owned`, or later syncs cannot remove it.
 - Change vault files for a person only through `changeVaultFiles` or `saveVaultDoc` in `src/core/vault-doc.ts`, which keep the earlier version. Scan every other load, write, and upload with `src/core/secrets.ts`.
 - Let an agent change a vault file only after `assertAgentMayChange`, and through `writeVaultFile` or `deleteVaultItem` with the hash it read.
+- Read a vault file and write it back inside one `withVaultLock` from `src/core/vault-lock.ts`, without an `await` in between. Other agents write at the same time.
 - Wrap memory returned to an agent in `spotlightWrap` from `src/core/recall.ts`.
 - A guard hook that fails must deny or ask.
 - Keep `korsa ui` on `127.0.0.1` with its Content Security Policy, browser key, `Host`, `Origin`, and token checks, queued writes, and rollback of invalid saves.

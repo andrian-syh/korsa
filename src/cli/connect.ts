@@ -6,7 +6,7 @@ import { resolveOpenCodeConfigDir } from '../adapters/opencode.js';
 import { readMergeBase } from '../adapters/shared.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
-import { renderToml } from '../core/toml.js';
+import { losesTomlLayout, renderToml } from '../core/toml.js';
 import { buildAntigravityPlugin } from '../plugins/antigravity.js';
 import { buildClaudeCodePlugin } from '../plugins/claude-code.js';
 import { buildCodexPlugin } from '../plugins/codex.js';
@@ -103,7 +103,7 @@ const CONNECTORS: Record<string, Connector> = {
 
 export const CONNECTABLE_AGENTS = Object.keys(CONNECTORS);
 
-/** Replaces a user config, keeping the previous version as `.bak`. */
+/** Replaces a user config, keeping the previous version as `.bak`. A version Korsa rendered never replaces an earlier backup. */
 function writeWithBackup(targetPath: string, content: string): { status: 'written' | 'skipped'; backupPath?: string } {
   if (!fs.lstatSync(targetPath, { throwIfNoEntry: false })) return { status: atomicWriteFileSync(targetPath, content) };
   if (fs.lstatSync(targetPath).isSymbolicLink()) {
@@ -111,8 +111,10 @@ function writeWithBackup(targetPath: string, content: string): { status: 'writte
   }
   if (sha256(fs.readFileSync(targetPath)) === sha256(content)) return { status: 'skipped' };
   const backupPath = `${targetPath}.bak`;
-  fs.copyFileSync(targetPath, backupPath);
-  return { status: atomicWriteFileSync(targetPath, content), backupPath };
+  const hasUserLayout = targetPath.endsWith('.toml') && losesTomlLayout(fs.readFileSync(targetPath, 'utf8'));
+  const backUp = hasUserLayout || !fs.existsSync(backupPath);
+  if (backUp) fs.copyFileSync(targetPath, backupPath);
+  return { status: atomicWriteFileSync(targetPath, content), ...(backUp ? { backupPath } : {}) };
 }
 
 export function connectHarnessMcp(options: {

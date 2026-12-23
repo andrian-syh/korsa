@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
-import { atomicWriteFileSync, sleepSync } from './fs-atomic.js';
+import { atomicWriteFileSync } from './fs-atomic.js';
 import { keepVersions } from './history.js';
 import { assertNoSymlinkEscape, toPosixRelPath, validateKebabSlug, validatePortableSegment } from './paths.js';
 import { isTextFile } from './plane-a.js';
 import { assertNoSecrets, redactPrivate } from './secrets.js';
 import { compareAscii } from './sort.js';
+import { withVaultLock } from './vault-lock.js';
 
 export const SIMILAR_ENTRY_THRESHOLD = 0.6;
 export const DECISION_FILE_RE = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
@@ -399,12 +400,17 @@ export function loadProjectMemory(vaultDir: string, project: string): LoadedProj
   };
 }
 
+/** Every function that writes memory reads the vault first, so all of them take turns with other processes. */
+function locked<O extends { vaultDir: string }, R>(write: (options: O) => R): (options: O) => R {
+  return (options) => withVaultLock(options.vaultDir, () => write(options));
+}
+
 /**
  * ACE anti-collapse itemized append to projects/<project>/topics/<slug>.md (or shared/topics/<slug>.md).
  * Never rewrites existing lines; supports [supersedes:id] corrections and warns on similar entries.
  * With `retract`, the entry takes the superseded facts back and `text` is the reason.
  */
-export function addTopicEntry(options: {
+export const addTopicEntry = locked(function addEntry(options: {
   vaultDir: string;
   project: string;
   topic: string;
@@ -472,14 +478,12 @@ export function addTopicEntry(options: {
       fs.writeFileSync(fileAbs, rendered, { flag: 'wx' });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      return addTopicEntry(options);
+      return addEntry(options);
     }
     return { action: 'appended', id, relPath };
   }
 
   assertNoSymlinkEscape(vaultRoot, fileAbs, relPath);
-  // An empty file is one another process is creating. Its first write would replace a line added now.
-  for (let waited = 0; fs.statSync(fileAbs).size === 0 && waited < 2000; waited += 20) sleepSync(20);
   const existingRaw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
   const { body } = parseFrontmatter(existingRaw, { strict: true, label: relPath });
   const { entries } = parseTopicBody(body);
@@ -511,7 +515,6 @@ export function addTopicEntry(options: {
 
   const similarTo = retracts ? undefined : findSimilarEntry(entries, cleanText, new Set(supersedes));
   const sep = existingRaw.endsWith('\n') ? '' : '\n';
-  // O_APPEND keeps entries that other harness processes add at the same time.
   fs.appendFileSync(fileAbs, `${sep}${line}\n`);
   return {
     action: 'appended',
@@ -519,10 +522,10 @@ export function addTopicEntry(options: {
     relPath,
     ...(similarTo ? { similarTo } : {}),
   };
-}
+});
 
 /** Write immutable numbered MADR decision record (0001-<slug>.md). Never overwrites existing ADRs. */
-export function createDecision(options: {
+export const createDecision = locked((options: {
   vaultDir: string;
   project: string;
   slug: string;
@@ -537,7 +540,7 @@ export function createDecision(options: {
   scope?: 'project' | 'shared';
   actor?: string;
   date?: string;
-}): { id: string; relPath: string } {
+}): { id: string; relPath: string } => {
   const cleanSlug = validateKebabSlug(options.slug, 'decision slug');
   const scope = options.scope ?? 'project';
   const dirAbs = scope === 'shared'
@@ -592,10 +595,10 @@ export function createDecision(options: {
   assertNoSecrets(rendered, relPath);
   atomicWriteFileSync(fileAbs, rendered);
   return { id, relPath };
-}
+});
 
 /** Single-writer working handoff under projects/<project>/working/<device>.md (zero Drive write conflicts). */
-export function writeWorkingHandoff(options: {
+export const writeWorkingHandoff = locked((options: {
   vaultDir: string;
   homeDir: string | undefined;
   project: string;
@@ -608,7 +611,7 @@ export function writeWorkingHandoff(options: {
   activeFiles?: string[];
   blockers?: string[];
   updatedAt?: string;
-}): { relPath: string } {
+}): { relPath: string } => {
   const project = validateKebabSlug(options.project, 'project');
   const device = validateKebabSlug(options.device, 'device');
   const harness = validateKebabSlug(options.harness, 'harness');
@@ -644,7 +647,7 @@ export function writeWorkingHandoff(options: {
   if (fs.existsSync(fileAbs)) keepVersions(options, [{ relPath, content: fs.readFileSync(fileAbs) }]);
   atomicWriteFileSync(fileAbs, rendered);
   return { relPath };
-}
+});
 
 /** Reads back the parts that writeWorkingHandoff wrote, for editing. */
 export function parseHandoffBody(body: string): { objective: string; nextSteps: string[]; activeFiles: string[]; blockers: string[] } {
@@ -667,7 +670,7 @@ export function parseHandoffBody(body: string): { objective: string; nextSteps: 
 }
 
 /** Append one immutable episodic entry into projects/<project>/recall/YYYY-MM-DD-<device>.jsonl. */
-export function appendRecallLog(options: {
+export const appendRecallLog = locked((options: {
   vaultDir: string;
   project: string;
   device: string;
@@ -677,7 +680,7 @@ export function appendRecallLog(options: {
   topics?: string[];
   text: string;
   timestamp?: string;
-}): { id: string; relPath: string } {
+}): { id: string; relPath: string } => {
   const project = validateKebabSlug(options.project, 'project');
   const device = validateKebabSlug(options.device, 'device');
   const harness = validateKebabSlug(options.harness, 'harness');
@@ -712,7 +715,7 @@ export function appendRecallLog(options: {
   const sep = existing && !existing.endsWith('\n') ? '\n' : '';
   fs.appendFileSync(fileAbs, `${sep}${line}`);
   return { id, relPath };
-}
+});
 
 /** Render deterministic Tier-1 JIT pointer index (`projects/<project>/catalog.yaml`). */
 export function renderProjectCatalog(memory: LoadedProjectMemory): string {
@@ -754,9 +757,8 @@ export function renderProjectCatalog(memory: LoadedProjectMemory): string {
 
 /** Refresh projects/<project>/catalog.yaml atomically from current Plane A memory. */
 export function refreshProjectCatalog(vaultDir: string, project: string): string {
-  const memory = loadProjectMemory(vaultDir, project);
   const fileAbs = path.join(path.resolve(vaultDir), 'projects', validateKebabSlug(project, 'project'), 'catalog.yaml');
-  atomicWriteFileSync(fileAbs, renderProjectCatalog(memory));
+  withVaultLock(vaultDir, () => atomicWriteFileSync(fileAbs, renderProjectCatalog(loadProjectMemory(vaultDir, project))));
   return toPosixRelPath(path.relative(path.resolve(vaultDir), fileAbs));
 }
 
@@ -766,13 +768,13 @@ export function refreshProjectCatalog(vaultDir: string, project: string): string
  * the surviving line so cross-device union-merge never resurrects deleted lines. The line that took a
  * fact back stays for the same reason.
  */
-export function compactTopic(options: {
+export const compactTopic = locked((options: {
   vaultDir: string;
   homeDir: string | undefined;
   project: string;
   topic: string;
   scope?: 'project' | 'shared';
-}): { relPath: string; removed: number; kept: number } {
+}): { relPath: string; removed: number; kept: number } => {
   const slug = validateKebabSlug(options.topic, 'topic');
   const scope = options.scope ?? 'project';
   const baseDir = scope === 'shared'
@@ -813,7 +815,7 @@ export function compactTopic(options: {
     atomicWriteFileSync(fileAbs, formatMarkdownWithFrontmatter(nextFm, nextLines.join('\n')));
   }
   return { relPath, removed, kept: liveEntries(surviving).length };
-}
+});
 
 /** Lossless append-only CRDT-like union-merge for topic Markdown files across devices (Drive/Git sync). */
 export function mergeTopicMarkdown(

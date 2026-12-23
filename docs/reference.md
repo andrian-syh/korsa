@@ -80,6 +80,8 @@ Each command works on one device and takes a path inside the vault, such as `sha
 | `korsa file history [path]` | Lists the earlier versions of a file, or without a path the deleted files |
 | `korsa file restore <path> [version]` | Brings back a deleted file or an earlier version. Default: the newest |
 
+While korsa writes to a vault it keeps a file named `.korsa.lock` there for a moment. A crash can leave one behind, and korsa removes it after 20 seconds.
+
 korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an agent through `korsa_file_change`, an import, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
 
 ## Import and export

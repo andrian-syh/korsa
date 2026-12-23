@@ -10,6 +10,7 @@ import { KEBAB_SLUG_RE, toPosixRelPath, validateKebabSlug, validatePortableRelPa
 import { isDerivedCatalogRelPath, isPlaneARelPath, isTextFile, listPlaneAFiles, runsCommands } from './plane-a.js';
 import { assertNoSecretsInBytes } from './secrets.js';
 import { changeVaultFiles, readVaultBytes, type VaultWriteContext } from './vault-doc.js';
+import { withVaultLock } from './vault-lock.js';
 import { readZip, type ArchiveFile, type ArchiveLimits } from './zip.js';
 
 export const IMPORT_LIMITS: ArchiveLimits = { files: 5_000, fileBytes: 8 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 };
@@ -311,7 +312,11 @@ export function planImport(vaultDir: string, { uploads, project, replace = [] }:
 
 /** Applies every `create` and `merge` of the plan together, or nothing when the vault would not compile. */
 export async function applyImport(ctx: VaultWriteContext, options: ImportOptions): Promise<ImportPlan & { written: string[] }> {
-  const { rows, ignored, contents } = planAll(ctx.vaultDir, options.uploads, options.project, new Set(options.replace));
-  if (contents.size > 0) await changeVaultFiles(ctx, contents);
+  // The plan holds merged memory, so nothing may be added between the plan and the write.
+  const { rows, ignored, contents, saved } = withVaultLock(ctx.vaultDir, () => {
+    const plan = planAll(ctx.vaultDir, options.uploads, options.project, new Set(options.replace));
+    return { ...plan, saved: plan.contents.size > 0 ? changeVaultFiles(ctx, plan.contents) : undefined };
+  });
+  await saved;
   return { rows, ignored, written: [...contents.keys()] };
 }

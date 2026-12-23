@@ -1,4 +1,6 @@
 /** In-memory Google Drive v3 server shared by sync tests. */
+import { createHash } from 'node:crypto';
+
 interface StoredRemoteFile {
   id: string;
   name: string;
@@ -41,6 +43,7 @@ export class FakeGoogleDriveServer {
       parents: f.parents,
       modifiedTime: f.modifiedTime,
       headRevisionId: f.headRevisionId,
+      sha256Checksum: createHash('sha256').update(f.content).digest('hex'),
       trashed: f.trashed,
       appProperties: f.appProperties,
     };

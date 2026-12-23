@@ -4,8 +4,9 @@ import { normalizeLf } from './frontmatter.js';
 import { atomicWriteFileSync, sha256, toWriteBuffer } from './fs-atomic.js';
 import { keepVersions, type HistoryContext } from './history.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from './paths.js';
-import { isDerivedCatalogRelPath, isPlaneARelPath } from './plane-a.js';
+import { isAlias, isDerivedCatalogRelPath, isPlaneARelPath } from './plane-a.js';
 import { assertNoSecretsInBytes } from './secrets.js';
+import { withVaultLock } from './vault-lock.js';
 
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
 
@@ -43,6 +44,8 @@ function locate(vaultDir: string, relPath: string): { rel: string; abs: string }
   if (!isPlaneARelPath(rel)) throw new VaultDocError('outside-vault', `Path "${rel}" is outside Plane A tiers`);
   const abs = resolveInside(vaultDir, rel, 'Vault document');
   assertNoSymlinkEscape(vaultDir, abs, 'Vault document');
+  // The rules for a file go by its name, so a second name would get around them.
+  if (isAlias(vaultDir, abs)) throw new VaultDocError('outside-vault', `"${rel}" is another name for a file. Use its full name`);
   return { rel, abs };
 }
 
@@ -97,39 +100,53 @@ export async function changeVaultFiles(
   changes: ReadonlyMap<string, string | Buffer | null>,
   base?: { relPath: string; sha256: string },
 ): Promise<void> {
-  const files = [...changes].map(([relPath, content]) => {
-    const { rel, abs } = locate(ctx.vaultDir, relPath);
-    if (content !== null) assertNoSecretsInBytes(toWriteBuffer(content), rel);
-    return { rel, abs, next: content, previous: readVaultBytes(ctx.vaultDir, rel) };
-  });
-  const seen = files.find((f) => f.rel === base?.relPath);
-  if (base && seen && (!seen.previous || sha256(seen.previous) !== base.sha256)) {
-    throw new VaultDocError('stale', seen.previous ? `"${seen.rel}" changed on disk after it was opened` : `"${seen.rel}" was deleted after it was opened`);
-  }
-
-  keepVersions(ctx, files.flatMap((f) => (f.previous ? [{ relPath: f.rel, content: f.previous }] : [])));
+  type Change = { rel: string; abs: string; next: Buffer | null; previous: Buffer | null };
   // Removing first lets a rename change only the case of a name.
-  const put = (side: 'next' | 'previous') => {
+  const put = (files: readonly Change[], side: 'next' | 'previous') => {
     for (const f of files) if (f[side] === null) removeFile(ctx.vaultDir, f.abs);
     for (const f of files) if (f[side] !== null) atomicWriteFileSync(f.abs, f[side]);
   };
-  try {
-    put('next');
-  } catch (err) {
-    put('previous');
-    throw err;
-  }
+  const files = withVaultLock(ctx.vaultDir, () => {
+    const found = [...changes].map(([relPath, content]): Change => {
+      const { rel, abs } = locate(ctx.vaultDir, relPath);
+      const next = content === null ? null : toWriteBuffer(content);
+      if (next) assertNoSecretsInBytes(next, rel);
+      return { rel, abs, next, previous: readVaultBytes(ctx.vaultDir, rel) };
+    });
+    const seen = found.find((f) => f.rel === base?.relPath);
+    if (base && seen && (!seen.previous || sha256(seen.previous) !== base.sha256)) {
+      throw new VaultDocError('stale', seen.previous ? `"${seen.rel}" changed on disk after it was opened` : `"${seen.rel}" was deleted after it was opened`);
+    }
+    keepVersions(ctx, found.flatMap((f) => (f.previous ? [{ relPath: f.rel, content: f.previous }] : [])));
+    try {
+      put(found, 'next');
+    } catch (err) {
+      put(found, 'previous');
+      throw err;
+    }
+    return found;
+  });
+  // The lock is free while the vault compiles, so a file that someone else changed since then stays as it is.
+  const swap = (from: 'next' | 'previous', to: 'next' | 'previous') => withVaultLock(ctx.vaultDir, () => {
+    const same = ({ rel, [from]: mine }: Change) => {
+      const now = readVaultBytes(ctx.vaultDir, rel);
+      return now === null || mine === null ? now === mine : now.equals(mine);
+    };
+    const [ours, theirs] = [files.filter(same), files.filter((f) => !same(f))];
+    put(ours, to);
+    return theirs.map((f) => f.rel);
+  });
   const failure = () => ctx.validate().then(() => null, messageOf);
   const after = await failure();
   if (after === null) return;
-  put('previous');
+  const kept = swap('next', 'previous');
   // With two broken files, fixing either one still leaves an error, so an error elsewhere must not block the fix.
   const before = await failure();
   if (before !== null && (after === before || !files.some((f) => after.includes(f.rel)))) {
-    put('next');
+    swap('previous', 'next');
     return;
   }
-  throw new VaultDocError('invalid', `Save rolled back: ${after}`);
+  throw new VaultDocError('invalid', `Save rolled back: ${after}${kept.length > 0 ? `. Not rolled back, because it changed again since: ${kept.join(', ')}` : ''}`);
 }
 
 /** Saves one text file. */

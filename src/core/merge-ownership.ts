@@ -77,6 +77,7 @@ export function reconcileMergedWrites(
     const key = lockKeyForWrite(write);
     planned.add(key);
     if (!write.owned) return write;
+    const kept = diagnostics.length;
 
     const previous = lock.entries[key];
     const abs = absTargetPath(options.workspaceDir, write);
@@ -89,14 +90,29 @@ export function reconcileMergedWrites(
       sha256: valueSha(value),
       ...(item ? { item } : {}),
     }));
-    // A value the user already had before Korsa declared the same one stays theirs.
-    const managed = declared.filter((e) => legacyLock || previousSlots.has(slotOf(e)) || !holds(onDisk, e));
+    const doc = parseDoc(String(write.content), abs);
+    // A value the user already had under the same name stays theirs, whether it is the same or not.
+    const managed = declared.filter((e) => {
+      if (legacyLock || previousSlots.has(slotOf(e))) return true;
+      if (holds(onDisk, e)) return false;
+      const theirs = e.item ? undefined : parentOf(onDisk, e.at);
+      if (!theirs) return true;
+      const name = e.at[e.at.length - 1];
+      parentOf(doc, e.at)![name] = theirs[name];
+      diagnostics.push({
+        severity: 'warn',
+        code: 'MERGE_USER_ENTRY_KEPT',
+        path: key,
+        message: `"${e.at.join('.')}" in "${key}" is your own entry and differs from the vault, so Korsa left it alone. Remove it there to use the one from the vault, or rename one of them.`,
+      });
+      return false;
+    });
 
     const declaredSlots = new Set(declared.map(slotOf));
     const stale = (previous?.managed ?? []).filter((e) => !declaredSlots.has(slotOf(e)));
-    const doc = parseDoc(String(write.content), abs);
     const removed = stale.filter((e) => remove(doc, e));
-    return { ...write, managed, ...(removed.length > 0 ? { content: renderDoc(doc, abs) } : {}) };
+    const changed = removed.length > 0 || diagnostics.length > kept;
+    return { ...write, managed, ...(changed ? { content: renderDoc(doc, abs) } : {}) };
   });
 
   // Files no adapter merges into any more still hold what Korsa added earlier.
