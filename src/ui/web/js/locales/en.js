@@ -18,6 +18,7 @@ export default {
 
   'form.optional': '{label} (optional)',
   'form.lines': 'One per line.',
+  'form.required': 'This field is required.',
   'form.failed': 'Not saved, and your text is still here. {reason}',
 
   'scope.label': 'Where it applies',
@@ -62,7 +63,7 @@ export default {
   'overview.notes': 'Notes ({count})',
   'overview.showMore': 'Show {count} more',
   'overview.openFile': 'Open file',
-  'overview.openNamed': 'Open {path}',
+  'overview.openNamed': 'Open file {path}',
   'overview.driftCard': 'Agent files to update',
   'overview.driftWarning': 'An update replaces edits made directly in a generated file. To keep one, copy it into the vault first.',
   'overview.driftShow': { one: 'Show {count} file', other: 'Show {count} files' },
@@ -107,7 +108,7 @@ export default {
   'meter.near': 'Near limit',
   'meter.within': 'Within limit',
 
-  'badge.new': 'New',
+  'badge.notWritten': 'Not written',
   'badge.changed': 'Changed',
   'badge.unsaved': 'Unsaved',
 
@@ -308,7 +309,7 @@ export default {
   'files.import.ignored': { one: '{count} other file is not for korsa and is left out.', other: '{count} other files are not for korsa and are left out.' },
   'files.import.from': 'From {source}',
   'files.import.replace': 'Replace mine',
-  'files.import.replaceNamed': 'Replace my version of {path}',
+  'files.import.replaceNamed': 'Replace mine: {path}',
   'files.import.runsCommands': 'Can run commands',
   'files.import.edited': 'Changed after the export',
   'files.import.reason.different': 'Your version stays unless you replace it. A replaced version is kept in the history.',
@@ -445,7 +446,7 @@ export default {
   'settings.plugins': 'Plugins',
   'settings.pluginsText': 'A plugin gives an agent your memory, and stops it from writing secrets or editing generated files. Install it again after you update korsa.',
   'settings.install': 'Install plugin',
-  'settings.installNamed': 'Install the plugin for {agent}',
+  'settings.installNamed': 'Install plugin for {agent}',
   'settings.installing': 'Installing…',
   'settings.pluginDone': 'The plugin is in {path}. To finish:',
   'settings.pluginCurrent': 'The plugin in {path} was already current. If the agent does not show it yet:',

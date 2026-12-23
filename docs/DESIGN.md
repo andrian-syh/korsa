@@ -42,17 +42,40 @@ The user's choices are device settings (`ui.*`). The server writes them on `<htm
 
 ## Type
 
-- **Plus Jakarta Sans** for all text: 15px body, 13px at the smallest, and bold 28px page titles. All sizes are in `rem`, so the text size setting scales every one.
+- **Plus Jakarta Sans** for all text.
+- Each size has one job: 28px page title, 18px section title, 16px lead text, 15px body and labels, 14px help and messages below a label or field, and 13px facts about an item, such as its date. A size between two of these needs a new job, not a new value.
+- Text, space, and control heights are in `rem`, so the text size setting scales the page as a whole. It works through the font size of `<html>`, which no other rule may set.
 - The system monospace font for paths, code, and file contents.
 - Weight and brightness mark the key phrase of a headline. Italics are not used.
 
-The font ships with the package under the SIL Open Font License, and its license file sits beside it. 
+The font ships with the package under the SIL Open Font License, and its license file sits beside it.
+
 ## Layout
 
 - **One page edge.** Every screen fills the page column, up to `--page-max`. A card never sets its own maximum width. Only running text does, through `--reading-width`.
 - **One row for controls.** `.control-row` puts the label and its help in a 16rem column and the control beside them. Forms and Settings both use it inside `.control-rows`, and it stacks when its container is narrow.
 - **One control height.** Buttons, fields, and lists take `--control-height`. A field for several lines grows with its text.
+- **Shared lines.** Items side by side share the lines of their parts, also when a name wraps. A row never ends with one item beside a hole. Choices fill one width in every setting, a file name stands under the name of its group, and an option stands under the text of its field.
+- **Corners that nest.** A box inside another takes the outer radius less the space between them. Cards have 16px, fields 12px, rows 10px, and buttons and choices are pills.
+- **Small screens.** Below 56.25em the navigation moves to the top. Below 40em cards take less padding and buttons fill the row in equal halves. Every screen works from 320px.
 - **One list style.** A choice between known values is a `<select>` in a `.select` wrapper, which draws the arrow. Do not use `<datalist>`: browsers do not let a page style its arrow or its list. Firefox and touch devices show their own open list.
+
+## Motion
+
+Motion explains what changed: a page or file that opened, a message that arrived, the page that is now current. Nothing moves on scroll, repeats, or delays input.
+
+- Durations, easing, and distances are tokens in `tokens.css`. Entering takes 220ms, leaving 140ms.
+- Reduced motion sets every moving token to rest in that one file. Fades stay, because they do not move.
+- The router sets `data-enter` on `<main>` to the part that is new. A background refresh sets nothing, so the page stays still.
+- The sliding navigation highlight, the opening height of a section, and the exit of a dialog need newer browser features. Without them the change is instant, and nothing else differs.
+
+## Accessibility
+
+- A button that waits uses `aria-disabled` and ignores clicks. `disabled` would drop the keyboard focus.
+- A redraw returns focus to the same control or link, or else to the heading of the page.
+- A required field that is empty gets its error below it, linked with `aria-describedby`, and the first one takes the focus.
+- The title of the tab names the open file or topic before the screen.
+- `prefers-contrast: more` strengthens decorative lines and secondary text.
 
 ## Logo and icons
 

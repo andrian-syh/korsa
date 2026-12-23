@@ -48,38 +48,57 @@
     --danger: light-dark(#a8231b, #ffa399);
     --danger-surface: light-dark(#fbeae8, #3b1c1a);
 
-    /* Type */
+    /* Type: meta, help and code, body, lead, section title, page title. Every size is in rem, so the text size setting scales it. */
     --font-ui: "Plus Jakarta Sans", system-ui, sans-serif;
     --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
     --text-xs: 0.8125rem;
+    --text-help: 0.875rem;
     --text-sm: 0.9375rem;
     --text-md: 1rem;
-    --text-lg: 1.25rem;
+    --text-lg: 1.125rem;
     --text-title: 1.75rem;
     --text-hero: clamp(1.75rem, 1.35rem + 1.7vw, 2.5rem);
     --text-code: 0.875rem;
 
-    /* Space */
-    --space-1: 4px;
-    --space-2: 8px;
-    --space-3: 12px;
-    --space-4: 16px;
-    --space-5: 24px;
-    --space-6: 32px;
-    --space-7: 48px;
+    /* Space: steps of 4px that grow with the text */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+    --space-7: 3rem;
 
     /* Shape and size */
     --radius-control: 12px;
     --radius-card: 16px;
     --radius-row: 10px;
     --radius-pill: 100px;
-    --control-height: 40px;
-    --row-padding: 6px;
+    --control-height: 2.5rem;
+    --row-padding: 0.375rem;
     --sidebar-width: 15rem;
     --page-max: 1200px;
     --reading-width: 72ch;
     --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.24);
+
+    /* Motion: colour and opacity use the durations, and anything that moves uses the last four */
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
     --transition: 120ms ease-out;
+    --enter: 220ms var(--ease-out);
+    --exit: 140ms ease-in;
+    --move: 240ms var(--ease-out);
+    --enter-shift: 8px;
+    --enter-scale: 0.97;
+    --press-scale: 0.98;
+  }
+
+  /* Fades stay, because they do not move. */
+  @media (prefers-reduced-motion: reduce) {
+    :root { --move: 0s; --enter-shift: 0px; --enter-scale: 1; --press-scale: 1; }
+  }
+
+  @media (prefers-contrast: more) {
+    :root { --border: var(--border-control); --text-muted: var(--text); --text-on-inverse-muted: var(--text-on-inverse); }
   }
 
   :root[data-theme="light"] { color-scheme: light; }
@@ -97,15 +116,15 @@
   :root[data-text="larger"] { font-size: 125%; }
 
   :root[data-density="compact"] {
-    --control-height: 34px;
-    --row-padding: 3px;
-    --space-4: 12px;
-    --space-5: 16px;
-    --space-6: 24px;
-    --space-7: 32px;
+    --control-height: 2.125rem;
+    --row-padding: 0.1875rem;
+    --space-4: 0.75rem;
+    --space-5: 1rem;
+    --space-6: 1.5rem;
+    --space-7: 2rem;
   }
 
   @media (pointer: coarse) {
-    :root:root:root { --control-height: 44px; }
+    :root:root:root { --control-height: max(44px, 2.75rem); }
   }
 }

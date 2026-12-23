@@ -53,7 +53,7 @@ function editor(doc, app) {
 
   const paint = () => {
     const dirty = Boolean(getDraft(doc.path));
-    save.disabled = !dirty;
+    save.setAttribute('aria-disabled', String(!dirty));
     discard.hidden = !dirty;
     state.textContent = t(doc.readOnly ? 'files.readOnly' : dirty ? 'files.dirty' : savedAt.has(doc.path) ? 'files.savedAt' : 'files.clean', { time: savedAt.get(doc.path) });
   };
@@ -78,8 +78,9 @@ function editor(doc, app) {
     }
   };
 
-  const save = h('button', { type: 'button', class: 'btn btn-primary', 'aria-keyshortcuts': 'Control+S Meta+S', title: 'Ctrl+S', onclick: async () => {
-    save.disabled = true;
+  const save = h('button', { type: 'button', class: 'btn btn-primary', id: 'editor-save', 'aria-keyshortcuts': 'Control+S Meta+S', title: 'Ctrl+S', onclick: async () => {
+    if (save.getAttribute('aria-disabled') === 'true') return;
+    save.setAttribute('aria-disabled', 'true');
     save.textContent = t('common.saving');
     await store(getDraft(doc.path)?.baseSha256 ?? doc.sha256);
     save.textContent = t('files.save');
@@ -150,5 +151,5 @@ addEventListener('keydown', (event) => {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== 's') return;
   if (!document.getElementById('editor')) return;
   event.preventDefault();
-  document.querySelector('.detail-head .btn-primary:not(:disabled, [hidden])')?.click();
+  document.querySelector('#editor-save:not([hidden])')?.click();
 });

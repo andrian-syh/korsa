@@ -122,7 +122,7 @@ function comparison({ relPath, provider, local, remote }, device) {
     ];
   }
   const describe = (side) => t(`sync.state.${side.state}`, { size: bytes(side.bytes) });
-  return [h('dl', { class: 'facts legend' },
+  return [h('dl', { class: 'facts' },
     h('dt', {}, t('sync.thisDevice', { device })), h('dd', {}, describe(local)),
     h('dt', {}, other), h('dd', {}, describe(remote)))];
 }

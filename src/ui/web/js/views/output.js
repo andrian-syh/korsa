@@ -11,7 +11,7 @@ function groupByHarness(writes, drift) {
   for (const w of writes) {
     const name = harnessName(w.harness);
     if (!groups.has(name)) groups.set(name, []);
-    const [badge, badgeTone] = drift.missing.includes(w.path) ? [t('badge.new')] : drift.modified.includes(w.path) ? [t('badge.changed'), 'warn'] : [];
+    const [badge, badgeTone] = drift.missing.includes(w.path) ? [t('badge.notWritten')] : drift.modified.includes(w.path) ? [t('badge.changed'), 'warn'] : [];
     groups.get(name).push({ path: w.path, href: link('output', w.path), ...splitName(w.path), badge, badgeTone });
   }
   return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, items]) => ({ name, items }));

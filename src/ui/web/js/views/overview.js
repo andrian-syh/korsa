@@ -1,5 +1,5 @@
 import { get, mutate } from '../api.js';
-import { actionButton, h, richText, status } from '../dom.js';
+import { actionButton, h, icon, richText, status } from '../dom.js';
 import { clock, harnessName, isVaultPath, link, listOf, modeName } from '../format.js';
 import { errorText, number, rich, t } from '../i18n.js';
 import { autostart, targets } from './settings.js';
@@ -40,7 +40,7 @@ function guideCard({ settings, autostart: login }, app) {
     h('div', { class: 'control-row' }, h('span', { class: 'control-label' }, t('nav.sync')), h('p', { class: 'muted' }, t('guide.sync')),
       h('div', { class: 'control' }, h('a', { class: 'btn', href: link('sync') }, t('guide.syncAction')))),
     autostart(login, app),
-    h('div', { class: 'actions' }, actionButton(t('guide.close'), t('common.busy'), close, { class: 'btn', id: 'guide-close' })));
+    h('div', { class: 'control-row form-actions' }, h('div', { class: 'control' }, actionButton(t('guide.close'), t('common.busy'), close, { class: 'btn', id: 'guide-close' }))));
 }
 
 function updateCard({ from, to }, app) {
@@ -87,7 +87,7 @@ function issueList(items) {
   const rest = rows.slice(VISIBLE_ISSUES);
   return [
     h('ul', { class: 'issues' }, rows.slice(0, VISIBLE_ISSUES)),
-    rest.length > 0 && h('details', { class: 'disclosure' }, h('summary', {}, t('overview.showMore', { count: rest.length })), h('ul', { class: 'issues' }, rest)),
+    rest.length > 0 && h('details', { class: 'disclosure' }, h('summary', {}, icon('chevron'), t('overview.showMore', { count: rest.length })), h('ul', { class: 'issues' }, rest)),
   ];
 }
 
@@ -97,9 +97,9 @@ function driftCard({ modified, missing }, app, withAction) {
     h('div', { class: 'card-head' }, h('h2', {}, t('overview.driftCard')), withAction && app.syncButton(undefined, { class: 'btn' })),
     modified.length > 0 && h('p', {}, t('overview.driftWarning')),
     h('details', { class: 'disclosure' },
-      h('summary', {}, t('overview.driftShow', { count: modified.length + missing.length })),
+      h('summary', {}, icon('chevron'), t('overview.driftShow', { count: modified.length + missing.length })),
       h('ul', { class: 'drift', tabindex: '0', 'aria-label': t('overview.driftCard') },
-        modified.map(row(t('badge.changed'), 'is-warn')), missing.map(row(t('badge.new'), '')))));
+        modified.map(row(t('badge.changed'), 'is-warn')), missing.map(row(t('badge.notWritten'), '')))));
 }
 
 function meterRow({ name, unit, value, max }) {
@@ -108,9 +108,9 @@ function meterRow({ name, unit, value, max }) {
   const [tone, word] = ratio > 1 ? ['error', 'over'] : ratio >= NEAR_LIMIT ? ['warn', 'near'] : ['ok', 'within'];
   // <meter> stops at max, so an exceeded limit gets a longer scale and still reads as red.
   return h('li', { class: 'meter-row' },
-    h('b', {}, label), h('span', { class: 'numbers' }, t(`meter.${unit}`, { used: value, max })),
+    h('div', { class: 'meter-line' }, h('b', {}, label), h('span', { class: 'numbers' }, `${number(Math.round(ratio * 100))}%`)),
     h('meter', { min: 0, max: Math.max(max, value), low: max * NEAR_LIMIT, high: ratio > 1 ? max * 0.999 : max, optimum: 0, value, 'aria-label': label }),
-    status(tone, t(`meter.${word}`)), h('span', { class: 'muted numbers' }, `${number(Math.round(ratio * 100))}%`));
+    h('div', { class: 'meter-line' }, status(tone, t(`meter.${word}`)), h('span', { class: 'muted numbers' }, t(`meter.${unit}`, { used: value, max }))));
 }
 
 export function render(o, _route, app) {
@@ -141,11 +141,10 @@ export function render(o, _route, app) {
       h('p', {}, t('overview.conflictsCount', { count: o.conflictsCount }), ' ', h('a', { href: link('sync') }, t('overview.conflictsAction')))),
     issues.length > 0 && h('section', { class: 'card' }, h('h2', {}, t('overview.attention', { count: issues.length })), issueList(issues)),
     !o.drift.ok && driftCard(o.drift, app, top.kind === 'conflicts'),
-    h('div', { class: 'overview-columns' },
-      h('section', { class: 'card' }, h('h2', {}, t('overview.size')), h('p', { class: 'muted card-note' }, t('overview.sizeHelp')), h('ul', { class: 'meters' }, meters.map(meterRow))),
-      h('section', { class: 'card' }, h('h2', {}, t('overview.vault')),
-        h('dl', { class: 'facts' },
-          Object.entries(facts).flatMap(([name, value]) => [h('dt', {}, t(`overview.${name}`)), h('dd', {}, value)]),
-          h('dt', {}, t('overview.id')), h('dd', { class: 'mono' }, o.vaultId)))),
+    h('section', { class: 'card' }, h('h2', {}, t('overview.size')), h('p', { class: 'muted card-note' }, t('overview.sizeHelp')), h('ul', { class: 'meters' }, meters.map(meterRow))),
+    h('section', { class: 'card' }, h('h2', {}, t('overview.vault')),
+      h('dl', { class: 'vault-facts' },
+        Object.entries(facts).map(([name, value]) => h('div', {}, h('dt', {}, t(`overview.${name}`)), h('dd', {}, value))),
+        h('div', {}, h('dt', {}, t('overview.id')), h('dd', { class: 'mono' }, o.vaultId)))),
     notes.length > 0 && h('section', { class: 'card' }, h('h2', {}, t('overview.notes', { count: notes.length })), issueList(notes)));
 }

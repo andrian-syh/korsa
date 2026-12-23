@@ -23,6 +23,7 @@ const counts = {};
 
 let showId = 0;
 let shownJson = '';
+let shownView = '';
 let overviewRequest = null;
 let lastHash = '';
 let navigating = false;
@@ -106,9 +107,14 @@ async function updateShell(route) {
   }
 }
 
+/** The heading that names what the page shows. */
+const pageHeading = () => mainEl.querySelector('[data-route-focus]') ?? mainEl.querySelector('h1');
+
 /** Swaps the page and puts focus, selection, and list scroll back where they were. */
-function mount(node) {
+function mount(node, quiet) {
   const active = document.activeElement;
+  const hadFocus = active !== mainEl && mainEl.contains(active);
+  const href = quiet && hadFocus && active.getAttribute('href');
   const keep = active?.id && mainEl.contains(active) ? { id: active.id, typed: active.dataset.keep === undefined ? null : active.value, start: active.selectionStart, end: active.selectionEnd, top: active.scrollTop } : null;
   const scrolls = [...mainEl.querySelectorAll('[data-scroll-key]')].map((el) => [el.dataset.scrollKey, el.scrollTop]);
   mainEl.replaceChildren(node);
@@ -117,7 +123,11 @@ function mount(node) {
     if (el) el.scrollTop = top;
   }
   const target = keep && document.getElementById(keep.id);
-  if (!target) return;
+  if (!target) {
+    // The focused control has no ID or is gone. Without this, the keyboard starts again at the top.
+    if (quiet && hadFocus) ((href && mainEl.querySelector(`a[href="${CSS.escape(href)}"]`)) || pageHeading() || mainEl).focus({ preventScroll: true });
+    return;
+  }
   target.focus({ preventScroll: true });
   if (keep.typed !== null) target.value = keep.typed;
   if (keep.start !== null && keep.start !== undefined) target.setSelectionRange(keep.start, keep.end);
@@ -139,7 +149,11 @@ async function show({ quiet = false } = {}) {
     const json = JSON.stringify(data);
     if (quiet && json === shownJson) return;
     shownJson = json;
-    mount(view.render(data, route, app));
+    const page = view.render(data, route, app);
+    if (quiet) delete mainEl.dataset.enter;
+    else mainEl.dataset.enter = route.view === shownView && page.querySelector('.detail') ? 'detail' : 'page';
+    shownView = route.view;
+    mount(page, quiet);
     mainEl.querySelector('.file-groups [aria-current]')?.scrollIntoView({ block: 'nearest' });
   } catch (err) {
     if (!(err instanceof ApiError)) console.error(err);
@@ -156,7 +170,7 @@ async function show({ quiet = false } = {}) {
     clearTimeout(slow);
   }
   if (id !== showId) return;
-  document.title = `${t(`nav.${route.view}`)} · korsa`;
+  document.title = [...new Set([pageHeading()?.textContent, t(`nav.${route.view}`), 'korsa'])].filter(Boolean).join(' · ');
   navigating = false;
   if (refreshAgain) {
     refreshAgain = false;
@@ -185,7 +199,7 @@ addEventListener('hashchange', async () => {
   // A link that is still on the new page, such as one of several versions, keeps the focus.
   if (document.activeElement !== mainEl && mainEl.contains(document.activeElement)) return;
   scrollTo(0, 0);
-  (mainEl.querySelector('[data-route-focus]') ?? mainEl.querySelector('h1') ?? mainEl).focus({ preventScroll: true });
+  (pageHeading() ?? mainEl).focus({ preventScroll: true });
 });
 
 subscribe(() => app.refresh());

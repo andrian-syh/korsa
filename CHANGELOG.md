@@ -35,6 +35,8 @@ The first public release.
 - Added import of `CLAUDE.md`, `AGENTS.md`, and the rules, skills, and agents of other tools.
 - Added a settings page for the project, device, agents, plugins, and size limits.
 - Added light, dark, and system themes, five accent colors, three text sizes, and compact spacing to the dashboard.
+- Added short transitions to the dashboard, without movement when your system asks for reduced motion.
+- Added error messages beside the required fields of a form, and stronger lines and text when your system asks for more contrast.
 - Added an optional start of the dashboard at login, off by default, in the dashboard and with `korsa ui autostart`.
 - Added `korsa ui stop`, and a new sign-in link when `korsa ui` finds the dashboard already running.
 - Added a setup guide on the first visit, and an offer to restart the dashboard after an update.

@@ -1,5 +1,5 @@
 import { get, mutate } from '../api.js';
-import { actionButton, h, icon, notice, pageHead } from '../dom.js';
+import { actionButton, crossfade, h, icon, notice, pageHead } from '../dom.js';
 import { clock, harnessName } from '../format.js';
 import { errorText, has, rich, t } from '../i18n.js';
 
@@ -40,7 +40,7 @@ function look({ key, options, value }, app) {
   const { dataset } = document.documentElement;
   const change = async (next) => {
     const previous = dataset[LOOK[key]];
-    dataset[LOOK[key]] = next;
+    await crossfade(() => { dataset[LOOK[key]] = next; });
     if (!(await save(key, next, app))) dataset[LOOK[key]] = previous;
   };
   return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
@@ -63,7 +63,7 @@ export function field(setting, app) {
   };
   const input = h('input', {
     class: 'input', id: key, name: key, 'data-keep': true, autocomplete: 'off', spellcheck: 'false', onchange: change,
-    type: kind === 'integer' ? 'number' : 'text', min, placeholder: initial, 'aria-describedby': `${key}-help ${key}-result`,
+    type: kind === 'integer' ? 'number' : 'text', min, placeholder: initial, 'aria-describedby': `${key}-help ${key}-result`, 'aria-invalid': outcome.get(key)?.failed ? 'true' : null,
   });
   input.value = isSet ? value : '';
   const about = [helpText(key), initial !== undefined && t('settings.default', { value: initial })].filter(Boolean).join(' ');
@@ -81,7 +81,7 @@ export function selectField({ key, options, value }, app, labelOf = (option) => 
     h('label', { for: key }, t(`settings.${key}`)),
     help && h('p', { class: 'muted', id: `${key}-help` }, help),
     h('div', { class: 'control' }, h('span', { class: 'select' },
-      h('select', { class: 'input', id: key, name: key, 'aria-describedby': help ? `${key}-help` : null, onchange: change },
+      h('select', { class: 'input', id: key, name: key, 'aria-describedby': `${help ? `${key}-help ` : ''}${key}-result`, 'aria-invalid': outcome.get(key)?.failed ? 'true' : null, onchange: change },
         options.map((option) => h('option', { value: option, selected: option === value }, labelOf(option)))), icon('chevron')), result(key)));
 }
 
@@ -154,6 +154,6 @@ export function render({ settings, connectable, autostart: login }, _route, app)
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), plugins(connectable, app)),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.limits')), h('p', { class: 'muted card-note' }, t('settings.limitsText')),
         h('details', { class: 'disclosure', id: 'limits', open: limitsOpen, ontoggle: (event) => { limitsOpen = event.target.open; } },
-          h('summary', {}, t('settings.limitsShow', { count: limits.length })),
+          h('summary', {}, icon('chevron'), t('settings.limitsShow', { count: limits.length })),
           limits.map((s) => field(s, app))))));
 }

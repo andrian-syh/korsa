@@ -12,10 +12,10 @@ export const slugify = (text) =>
 export const linesOf = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
 function control(field, id, value) {
-  const attrs = { id, name: field.name, class: 'input', required: !field.optional, 'aria-describedby': field.help ? `${id}-help` : null };
+  const attrs = { id, name: field.name, class: 'input', required: !field.optional, 'aria-describedby': `${field.help ? `${id}-help ` : ''}${id}-error` };
   if (field.checks) {
     const chosen = new Set(linesOf(value));
-    const list = h('div', { id, class: 'checks', role: 'group', tabindex: '0', 'aria-label': field.label }, field.checks.map((item) =>
+    const list = h('div', { id, class: 'checks', role: 'group', tabindex: '0', 'aria-label': field.label, 'aria-describedby': attrs['aria-describedby'] }, field.checks.map((item) =>
       h('label', {}, h('input', { type: 'checkbox', value: item, checked: chosen.has(item) }), item)));
     // Reads like the other controls: the chosen items, one per line.
     Object.defineProperty(list, 'value', { get: () => [...list.querySelectorAll(':checked')].map((el) => el.value).join('\n') });
@@ -43,28 +43,43 @@ function control(field, id, value) {
 export function form({ id, fields, label, cancel, submit, base, transient = false, nested = false }) {
   const key = `${transient ? TRANSIENT : 'form:'}${id}`;
   const draft = getDraft(key)?.text ?? {};
-  const alerts = h('div', {});
+  const alerts = h('div', { class: 'form-alerts' });
   const controls = new Map();
 
   const rows = fields.map((field) => {
     const fieldId = `${id}-${field.name}`;
     const el = control(field, fieldId, draft[field.name] ?? field.value ?? (field.options ? field.options[0].value : ''));
     controls.set(field.name, el);
+    const error = h('p', { class: 'control-result is-error', id: `${fieldId}-error` });
     const row = h('div', { class: 'control-row' },
       h(field.checks ? 'span' : 'label', { class: 'control-label', for: field.checks ? null : fieldId }, field.optional ? t('form.optional', { label: field.label }) : field.label),
       field.help && h('p', { class: 'muted', id: `${fieldId}-help` }, field.help),
-      h('div', { class: 'control' }, field.options ? h('span', { class: 'select' }, el, icon('chevron')) : el));
-    return { row, el, when: field.when };
+      h('div', { class: 'control' }, field.options ? h('span', { class: 'select' }, el, icon('chevron')) : el, error));
+    return { row, el, error, when: field.when, optional: field.optional };
   });
   const values = () => Object.fromEntries([...controls].map(([name, el]) => [name, el.value]));
   const adapt = () => {
     for (const { row, el, when } of rows) if (when) row.hidden = el.disabled = !when(values());
   };
   adapt();
+  /** Marks each required field that is empty, and returns the first. With `fixedOnly` it can only take a mark away. */
+  const check = (fixedOnly = false) => {
+    let first;
+    for (const { el, error, optional } of rows) {
+      const isEmpty = !optional && !el.disabled && el.value === '';
+      if (isEmpty && fixedOnly) continue;
+      error.textContent = isEmpty ? t('form.required') : '';
+      // A group of checkboxes cannot carry aria-invalid; its description names the error.
+      if (el.matches('.input')) el.setAttribute('aria-invalid', String(isEmpty));
+      if (isEmpty) first ??= el;
+    }
+    return first;
+  };
 
   const send = actionButton(label, t('common.saving'), async () => {
-    if (!element.reportValidity()) return;
     alerts.replaceChildren();
+    const missing = check();
+    if (missing) return missing.focus();
     try {
       const sent = values();
       // Text typed while the request was running stays a draft on top of the saved version.
@@ -80,7 +95,7 @@ export function form({ id, fields, label, cancel, submit, base, transient = fals
     }
   }, { class: 'btn btn-primary' });
 
-  const element = h('form', { class: `${nested ? '' : 'card '}form control-rows`, novalidate: true, oninput: () => { adapt(); setDraft(key, values(), getDraft(key)?.baseSha256 ?? base); }, onsubmit: (event) => {
+  const element = h('form', { class: `${nested ? '' : 'card '}form control-rows`, novalidate: true, oninput: () => { adapt(); check(true); setDraft(key, values(), getDraft(key)?.baseSha256 ?? base); }, onsubmit: (event) => {
     event.preventDefault();
     send.click();
   } }, alerts, rows.map(({ row }) => row),

@@ -93,6 +93,29 @@ function checkContrast(vars: Map<string, string>, side: number, theme: string): 
   atLeast(3, 'border-control', ...surfaces);
 }
 
+test('The text size setting scales the page, because nothing else sizes the root', () => {
+  const tokens = text('/css/tokens.css');
+  assert.match(tokens, /:root\[data-text="larger"\] \{ font-size: 125%; \}/);
+  assert.doesNotMatch(/:root \{([^]*?)\n  \}/.exec(tokens)![1], /--(?:text-\w+|space-\d|control-height|row-padding): [^;]*\dpx/);
+  for (const url of urls('.css').filter((u) => u !== '/css/tokens.css')) {
+    assert.doesNotMatch(text(url), /(?:html|:root)[^{}]*\{[^}]*font-size/, url);
+    assert.doesNotMatch(text(url), /font-size: [\d.]+px/, url);
+  }
+});
+
+test('Reduced motion stops everything that moves, from one place', () => {
+  const css = text('/css/tokens.css');
+  const reduced = /prefers-reduced-motion: reduce\) \{\s*:root \{([^}]+)\}/.exec(css)![1];
+  for (const token of ['--move: 0s', '--enter-shift: 0px', '--enter-scale: 1', '--press-scale: 1']) assert.ok(reduced.includes(token), token);
+  for (const url of urls('.css').filter((u) => u !== '/css/tokens.css')) {
+    const rules = text(url).replace(/@media \(prefers-reduced-motion: no-preference\) \{.*\}/g, '');
+    for (const [, value] of rules.matchAll(/(?:transition|animation): ([^;]+);/g)) {
+      assert.doesNotMatch(value, /\d(?:ms|s)\b/, `${url}: use a motion token in "${value}"`);
+      assert.doesNotMatch(value, /(?:transform|rotate|inset|block-size) var\(--(?!move)/, `${url}: movement must use --move in "${value}"`);
+    }
+  }
+});
+
 test('Every message key in the client exists, and every message is used', async () => {
   const messages = ((await import(pathToFileURL(path.join(WEB_DIR, 'js', 'locales', 'en.js')).href)) as { default: Record<string, unknown> }).default;
   const code = urls('.js').filter((u) => !u.includes('/locales/')).map(text).join('\n');

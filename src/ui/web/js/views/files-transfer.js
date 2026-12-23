@@ -1,7 +1,7 @@
 // Import and export on the Files page. An import is always shown before anything is written.
 
 import { download, mutate } from '../api.js';
-import { actionButton, h, notice } from '../dom.js';
+import { actionButton, h, icon, notice } from '../dom.js';
 import { form } from '../form.js';
 import { bytes, link } from '../format.js';
 import { errorText, t } from '../i18n.js';
@@ -144,7 +144,7 @@ function planView(app) {
   repaint();
   const section = (action, open) => {
     const list = of(action);
-    return list.length > 0 && h('details', { class: 'disclosure', open }, h('summary', {}, t(`files.import.${action}`, { count: list.length })),
+    return list.length > 0 && h('details', { class: 'disclosure', open }, h('summary', {}, icon('chevron'), t(`files.import.${action}`, { count: list.length })),
       h('ul', { class: 'rows' }, list.map((row) => planRow(row, repaint))));
   };
   return [

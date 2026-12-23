@@ -29,22 +29,28 @@ export function renderMcpAppHtml(): string {
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 14px; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-  h1 { margin: 0; font-size: 15px; font-weight: 600; }
-  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
-  .tab, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 100px; padding: 6px 12px; cursor: pointer; font-size: 12px; }
-  .tab.active, .btn.primary { border-color: var(--accent); font-weight: 600; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 100px; padding: 6px 12px; cursor: pointer; font-size: 12px; transition: border-color 120ms ease-out; }
+  .tab:hover, .btn:hover { border-color: var(--text); }
+  .tab[aria-current], .btn.primary { border-color: var(--accent); font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 8px; }
+  .grid .card { margin-bottom: 0; }
+  .files { display: flex; flex-wrap: wrap; gap: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 8px; }
   .metric { font-family: var(--mono); font-size: 16px; font-weight: 700; margin-top: 2px; }
-  .muted { color: var(--muted); font-size: 11.5px; }
-  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .input { flex: 1; min-width: 140px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12.5px; }
-  textarea { width: 100%; min-height: 220px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-family: var(--mono); font-size: 12px; }
-  pre { margin: 6px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow: auto; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .input { flex: 1; min-width: 140px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+  textarea { width: 100%; min-height: 220px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-family: var(--mono); font-size: 12px; }
+  pre { margin: 8px 0 0; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow: auto; }
+  /* A fade without movement, so it needs no reduced motion variant. */
+  @keyframes enter { from { opacity: 0; } }
+  #view > * { animation: enter 200ms ease-out; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .pill { display: inline-block; padding: 1px 6px; border-radius: 99px; font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--border); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 100px; font-family: var(--mono); font-size: 12px; border: 1px solid var(--border); }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
 </style>
 </head>
@@ -60,7 +66,7 @@ export function renderMcpAppHtml(): string {
     </div>
   </header>
   <nav class="tabs" id="tabs" aria-label="Inspector views">
-    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="overview" aria-current="page">Overview</button>
     <button class="tab" data-tab="recall">Search</button>
     <button class="tab" data-tab="files">Files</button>
     <button class="tab" data-tab="conflicts">Conflicts</button>
@@ -185,6 +191,7 @@ export function renderMcpAppHtml(): string {
   function renderRecall() {
     const input = el('input', 'input');
     input.placeholder = 'Words to look for';
+    input.setAttribute('aria-label', 'Search memory');
     const go = el('button', 'btn primary', 'Search');
     const results = el('div');
     const run = async () => {
@@ -215,7 +222,7 @@ export function renderMcpAppHtml(): string {
 
   function renderFiles() {
     const files = (overview && overview.files) || [];
-    const list = el('div', 'card');
+    const list = el('div', 'card files');
     for (const f of files) {
       const b = el('button', 'btn', f.relPath);
       b.addEventListener('click', async () => {
@@ -234,6 +241,7 @@ export function renderMcpAppHtml(): string {
     }
     const ta = document.createElement('textarea');
     ta.value = activeDoc.content || '';
+    ta.setAttribute('aria-label', 'Contents of ' + activeDoc.path);
     const saveBtn = el('button', 'btn primary', 'Save');
     saveBtn.addEventListener('click', async () => {
       try {
@@ -298,8 +306,8 @@ export function renderMcpAppHtml(): string {
   document.getElementById('tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab');
     if (!btn) return;
-    for (const t of document.querySelectorAll('.tab')) t.classList.remove('active');
-    btn.classList.add('active');
+    for (const t of document.querySelectorAll('.tab')) t.removeAttribute('aria-current');
+    btn.setAttribute('aria-current', 'page');
     activeTab = btn.dataset.tab;
     render();
   });

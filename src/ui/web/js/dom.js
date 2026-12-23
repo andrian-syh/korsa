@@ -43,19 +43,30 @@ export const empty = (title, text, ...actions) =>
 export const pageHead = (title, text, ...actions) =>
   h('div', { class: 'page-head' }, h('div', {}, h('h1', { tabindex: '-1' }, title), h('p', {}, text)), ...actions);
 
-/** A button that stays disabled, with a progress label, until its action settles. */
+/** A button that ignores clicks, with a progress label, until its action settles. It is never `disabled`, which would drop the focus. */
 export function actionButton(label, busyLabel, action, attrs = {}) {
   const button = h('button', { type: 'button', class: 'btn', ...attrs, onclick: async () => {
-    button.disabled = true;
+    if (button.hasAttribute('aria-disabled')) return;
+    const idleLabel = button.textContent;
+    button.setAttribute('aria-disabled', 'true');
     button.textContent = busyLabel;
     try {
       await action();
     } finally {
-      button.disabled = false;
-      button.textContent = label;
+      button.removeAttribute('aria-disabled');
+      button.textContent = idleLabel;
     }
   } }, label);
   return button;
+}
+
+/** Runs a change to the look of the whole page as one fade, where the browser can. */
+export async function crossfade(update) {
+  if (!document.startViewTransition) return update();
+  const transition = document.startViewTransition(update);
+  // A skipped fade, such as in a hidden tab, still runs the update.
+  transition.ready.catch(() => {});
+  await transition.updateCallbackDone;
 }
 
 export function confirmAction({ title, body, confirmLabel, cancelLabel }) {
