@@ -103,10 +103,10 @@ Two paths have less protection. The handoff summary in `AGENTS.md` is plain text
 ## Install and supply-chain verification
 
 - korsa has two runtime dependencies, `yaml` and `smol-toml`, no native addons, and no install scripts.
-- Official releases come from [andrian-syh/korsa](https://github.com/andrian-syh/korsa) on GitHub and [@andrian-syh/korsa](https://www.npmjs.com/package/@andrian-syh/korsa) on npm. A package named `korsa` without that scope is not from this project.
+- Official releases come from [andrian-syh/korsa](https://github.com/andrian-syh/korsa) on GitHub and [@andrian-syh/korsa](https://www.npmjs.com/package/@andrian-syh/korsa) on npm. A package named `korsa` without that scope is not from this project. From `1.0.0-beta.3` on, GitHub Actions publishes each release from its tag, and npm shows the commit it was built from.
 - The dashboard loads nothing from other servers. Its font ships in the package with its license, and its icons are part of korsa.
 
-Verify the registry signatures of installed packages:
+Verify the registry signatures and the origin of installed packages:
 
 ```bash
 npm audit signatures
