@@ -70,7 +70,7 @@ These parts have not been tried in real use yet:
 
 | Area | Tested so far | Not tried yet |
 | :--- | :--- | :--- |
-| Operating systems | Used on Windows | Daily use on macOS and Linux |
+| Operating systems | Automated tests on Windows, macOS, and Linux; used by hand on Windows | Daily use on macOS and Linux |
 | Google Drive sync | Against a simulated Drive server | Two devices on a real account |
 | Git sync | Against local repositories | A hosted server such as GitHub |
 | Agent plugins | Manifests checked with the Claude Code and Antigravity CLIs, and loading with the OpenCode CLI | The Codex plugin in Codex, and in live sessions, whether each agent asks before it changes a rule |

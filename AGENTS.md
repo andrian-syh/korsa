@@ -35,7 +35,7 @@ korsa is in beta, published under the npm tag `beta`. Install commands in docume
 
 ## Boundaries
 
-- Always: validate external input at module boundaries, add a test for each bug fix and each new branch, and add a line to the newest unreleased section of `CHANGELOG.md` for a change users can notice.
+- Always: validate external input at module boundaries, add a test for each bug fix and each new branch, and add a line to `CHANGELOG.md` under `Unreleased` for a change users can notice, and add that heading when it is missing.
 - Ask first: breaking changes to `korsa.yaml`, the vault layout, or an MCP tool.
 - Never: add a runtime dependency or an install script, commit personal paths or credentials, add AI attribution, or run a `git` write that was not requested.
 

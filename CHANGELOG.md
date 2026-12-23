@@ -4,7 +4,7 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
-## [1.0.0-beta.1] - Unreleased
+## [1.0.0-beta.1] - 2026-12-23
 
 The first public release. [Beta status](README.md#beta-status) lists what has not been tested yet.
 

@@ -75,7 +75,7 @@ In the description, cover:
 4. The commands you ran and their results, with skipped checks named as skipped.
 5. The authorship category below.
 
-Update the document that owns each fact you change: [INSTALL.md](INSTALL.md) for setup, the [reference](docs/reference.md) for commands and settings, [SECURITY.md](SECURITY.md) for data flow. Add a line to the newest unreleased section of [CHANGELOG.md](CHANGELOG.md) for each change that users can notice.
+Update the document that owns each fact you change: [INSTALL.md](INSTALL.md) for setup, the [reference](docs/reference.md) for commands and settings, [SECURITY.md](SECURITY.md) for data flow. Add a line under `## [Unreleased]` at the top of [CHANGELOG.md](CHANGELOG.md) for each change that users can notice, and add that heading when it is missing.
 
 Write commit subjects as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), at most 50 characters, with the body wrapped at 72. Leave out AI co-author trailers; the pull request states authorship instead.
 
@@ -96,7 +96,7 @@ Versions follow Semantic Versioning. Until 1.0.0, a beta can break the vault for
 For maintainers. Betas are numbered `1.0.0-beta.1`, `1.0.0-beta.2`, and so on.
 
 1. Set the version in `package.json`, `package-lock.json`, and `src/core/version.ts`. A test fails when they differ.
-2. In [CHANGELOG.md](CHANGELOG.md), replace `Unreleased` in the heading with the date.
+2. In [CHANGELOG.md](CHANGELOG.md), replace the `[Unreleased]` heading with the version and the date, and add its link at the end of the file.
 3. Commit, push, and wait until CI passes on every system.
 4. From a clean checkout of that commit, tag it `v<version>`, push the tag, and run `npm ci` and `npm publish --tag beta`. It rebuilds `dist/` and repeats the checks. Stop if npm prints that it corrected `package.json`: it can drop the `korsa` command that way.
 5. Run `npm dist-tag ls korsa`. The `beta` tag must point to the new version.
