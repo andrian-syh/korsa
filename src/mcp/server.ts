@@ -1,6 +1,6 @@
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { runCompilePipeline } from '../cli/pipeline.js';
+import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
 import { loadVaultConfig } from '../core/config.js';
 import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
 import {
@@ -551,6 +551,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         const status = rawStatus === 'paused' || rawStatus === 'completed' ? rawStatus : 'active';
         const res = writeWorkingHandoff({
           vaultDir: ctx.vaultDir,
+          homeDir: ctx.homeDir,
           project,
           device: ctx.device,
           harness: ctx.harness,
@@ -593,17 +594,11 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         }
         const saved = await saveVaultDoc({
           vaultDir: ctx.vaultDir,
+          homeDir: ctx.homeDir,
           relPath: args.path,
           content: args.content,
           baseSha256: typeof args.baseSha256 === 'string' ? args.baseSha256 : undefined,
-          validate: () =>
-            runCompilePipeline({
-              vaultDir: ctx.vaultDir,
-              workspaceDir: ctx.vaultDir,
-              project,
-              homeDir: ctx.homeDir,
-              refreshCatalog: false,
-            }),
+          validate: vaultValidator({ ...ctx, project }, args.path),
         });
         const data = { ok: true, ...saved };
         return ok({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });

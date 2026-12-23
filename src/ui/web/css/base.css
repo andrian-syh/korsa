@@ -12,7 +12,7 @@
   body, h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
   body { font-size: var(--text-sm); }
   ul { padding: 0; list-style: none; }
-  button, input, textarea { font: inherit; color: inherit; }
+  button, input, textarea, select { font: inherit; color: inherit; }
   a { color: var(--link); text-underline-offset: 3px; }
   a:hover { color: var(--text-heading); }
   [hidden] { display: none !important; }

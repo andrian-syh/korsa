@@ -20,12 +20,12 @@ function resolveMemContext(flags: Record<string, string | boolean>) {
   const device = defaultDeviceSlug(stringFlag(flags, 'device-id'), machine.deviceId);
   const harness = stringFlag(flags, 'harness') ?? 'cli';
   const actor = stringFlag(flags, 'by') ?? stringFlag(flags, 'actor') ?? `${harness}:${device}`;
-  return { vaultDir, project, device, harness, actor };
+  return { vaultDir, homeDir, project, device, harness, actor };
 }
 
 export function cmdMem(args: ParsedArgs): number {
   const sub = args.positional[0];
-  const { vaultDir, project, device, harness, actor } = resolveMemContext(args.flags);
+  const { vaultDir, homeDir, project, device, harness, actor } = resolveMemContext(args.flags);
   const asJson = boolFlag(args.flags, 'json');
 
   if (!sub || sub === 'help') {
@@ -118,6 +118,7 @@ export function cmdMem(args: ParsedArgs): number {
     }
     const res = writeWorkingHandoff({
       vaultDir,
+      homeDir,
       project,
       device,
       harness,
@@ -161,6 +162,7 @@ export function cmdMem(args: ParsedArgs): number {
     if (!topic) throw new Error('korsa mem compact requires --topic <slug>');
     const res = compactTopic({
       vaultDir,
+      homeDir,
       project,
       topic,
       scope: boolFlag(args.flags, 'shared') ? 'shared' : 'project',

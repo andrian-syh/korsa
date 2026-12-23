@@ -131,6 +131,7 @@ test('Zero-setup Antigravity plugin bundle and fast hooks work cleanly without t
     initVault({ vaultDir: vault, project: 'demo' });
     writeWorkingHandoff({
       vaultDir: vault,
+      homeDir: home,
       project: 'demo',
       device: 'devbox',
       harness: 'antigravity',

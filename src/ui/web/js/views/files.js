@@ -4,19 +4,22 @@ import { dropDraft, getDraft, setDraft } from '../drafts.js';
 import { fileList, splitName } from '../file-list.js';
 import { clock, link } from '../format.js';
 import { errorText, t } from '../i18n.js';
+import { fileActions, loadTool, pageActions, renderTool } from './files-tools.js';
 
 const savedAt = new Map();
 
-export async function load({ path }) {
-  const [{ files }, doc] = await Promise.all([
+export async function load(route) {
+  const { path } = route;
+  const [{ files }, doc, tool] = await Promise.all([
     get('/api/library'),
     // A file that cannot open must not take the list away with it.
     path ? get('/api/doc', { path }).catch((err) => {
       if (err.status === 0) throw err;
-      return { path, error: errorText(err), missing: err.status === 404 };
+      return { path, error: errorText(err), missing: err.status === 404, removable: err.status !== 404 && path !== 'korsa.yaml' };
     }) : null,
+    loadTool(route),
   ]);
-  return { files, doc };
+  return { files, doc, tool };
 }
 
 /** Groups follow the vault: settings, then everything global, per project, shared, and skills. */
@@ -108,7 +111,7 @@ function editor(doc, app) {
 
   return [
     h('div', { class: 'detail-head' },
-      h('div', {}, backLink(), h('h2', { tabindex: '-1', 'data-route-focus': true }, doc.path), state),
+      h('div', {}, backLink(), h('h2', { tabindex: '-1', 'data-route-focus': true }, doc.path), state, fileActions(doc, app)),
       !doc.readOnly && h('div', { class: 'actions' }, discard, save)),
     alerts, area,
   ];
@@ -119,7 +122,7 @@ function detail(doc, app) {
   if (!doc.error) return editor(doc, app);
   const draft = getDraft(doc.path);
   return [
-    h('div', { class: 'detail-head' }, h('div', {}, backLink(), h('h2', { tabindex: '-1', 'data-route-focus': true }, doc.path))),
+    h('div', { class: 'detail-head' }, h('div', {}, backLink(), h('h2', { tabindex: '-1', 'data-route-focus': true }, doc.path), !doc.missing && fileActions(doc, app))),
     empty(t(doc.missing ? 'files.gone' : 'files.unreadable'), doc.error,
       doc.missing && draft && actionButton(t('files.recreate'), t('common.saving'), async () => {
         try {
@@ -133,12 +136,13 @@ function detail(doc, app) {
   ];
 }
 
-export function render({ files, doc }, _route, app) {
+export function render({ files, doc, tool }, _route, app) {
+  const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, app) : detail(doc, app);
   return h('div', {},
-    pageHead(t('nav.files'), t('files.text')),
-    h('div', { class: `split ${doc ? 'has-selection' : ''}` },
+    pageHead(t('nav.files'), t('files.text'), pageActions()),
+    h('div', { class: `split ${doc || tool ? 'has-selection' : ''}` },
       fileList({ id: 'files', label: t('files.list'), groups: groupFiles(files), activePath: doc?.path }),
-      h('section', { class: 'card detail', 'aria-label': t('files.selected') }, detail(doc, app))));
+      h('section', { class: 'card detail', 'aria-label': t('files.selected') }, shown)));
 }
 
 addEventListener('keydown', (event) => {

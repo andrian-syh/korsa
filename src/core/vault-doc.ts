@@ -1,9 +1,11 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { normalizeLf } from './frontmatter.js';
-import { sha256, writeWithRollback } from './fs-atomic.js';
+import { atomicWriteFileSync, sha256, toWriteBuffer } from './fs-atomic.js';
+import { keepVersions, type HistoryContext } from './history.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from './paths.js';
 import { isDerivedCatalogRelPath, isPlaneARelPath } from './plane-a.js';
-import { assertNoSecrets } from './secrets.js';
+import { assertNoSecretsInBytes } from './secrets.js';
 
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
 
@@ -11,6 +13,7 @@ export type VaultDocErrorCode =
   | 'outside-vault'
   | 'read-only'
   | 'not-found'
+  | 'exists'
   | 'not-a-file'
   | 'too-large'
   | 'binary'
@@ -61,14 +64,80 @@ export function readVaultDoc(vaultDir: string, relPath: string): VaultDoc {
   return { path: rel, absPath: abs, content: normalizeLf(buf.toString('utf8')), sha256: sha256(buf) };
 }
 
-/** Saves one vault file, and restores the previous bytes when `validate` rejects the result. */
-export async function saveVaultDoc(options: {
-  vaultDir: string;
+/** Bytes of a vault file of any type, or null when it does not exist. */
+export function readVaultBytes(vaultDir: string, relPath: string): Buffer | null {
+  const { rel, abs } = locate(vaultDir, relPath);
+  if (!fs.existsSync(abs)) return null;
+  if (!fs.statSync(abs).isFile()) throw new VaultDocError('not-a-file', `Path is not a regular file: ${rel}`);
+  return fs.readFileSync(abs);
+}
+
+export interface VaultWriteContext extends HistoryContext {
+  /** Compiles the vault as it is on disk and rejects when it cannot. */
+  validate: () => Promise<unknown>;
+}
+
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Deletes a file, and the folder of a skill once it is empty, because a skill folder needs SKILL.md. */
+function removeFile(vaultDir: string, abs: string): void {
+  fs.rmSync(abs, { force: true });
+  const skillsDir = path.join(path.resolve(vaultDir), 'skills');
+  for (let dir = path.dirname(abs); dir.startsWith(skillsDir + path.sep) && fs.existsSync(dir) && fs.readdirSync(dir).length === 0; dir = path.dirname(dir)) {
+    fs.rmdirSync(dir);
+  }
+}
+
+/**
+ * The one way a person's change reaches the vault. Applies all files or none, keeps the replaced bytes
+ * as versions, and undoes the change when the vault stops compiling. `null` removes a file.
+ */
+export async function changeVaultFiles(
+  ctx: VaultWriteContext,
+  changes: ReadonlyMap<string, string | Buffer | null>,
+  base?: { relPath: string; sha256: string },
+): Promise<void> {
+  const files = [...changes].map(([relPath, content]) => {
+    const { rel, abs } = locate(ctx.vaultDir, relPath);
+    if (content !== null) assertNoSecretsInBytes(toWriteBuffer(content), rel);
+    return { rel, abs, next: content, previous: readVaultBytes(ctx.vaultDir, rel) };
+  });
+  const seen = files.find((f) => f.rel === base?.relPath);
+  if (base && seen && (!seen.previous || sha256(seen.previous) !== base.sha256)) {
+    throw new VaultDocError('stale', seen.previous ? `"${seen.rel}" changed on disk after it was opened` : `"${seen.rel}" was deleted after it was opened`);
+  }
+
+  keepVersions(ctx, files.flatMap((f) => (f.previous ? [{ relPath: f.rel, content: f.previous }] : [])));
+  // Removing first lets a rename change only the case of a name.
+  const put = (side: 'next' | 'previous') => {
+    for (const f of files) if (f[side] === null) removeFile(ctx.vaultDir, f.abs);
+    for (const f of files) if (f[side] !== null) atomicWriteFileSync(f.abs, f[side]);
+  };
+  try {
+    put('next');
+  } catch (err) {
+    put('previous');
+    throw err;
+  }
+  const failure = () => ctx.validate().then(() => null, messageOf);
+  const after = await failure();
+  if (after === null) return;
+  put('previous');
+  // With two broken files, fixing either one still leaves an error, so an error elsewhere must not block the fix.
+  const before = await failure();
+  if (before !== null && (after === before || !files.some((f) => after.includes(f.rel)))) {
+    put('next');
+    return;
+  }
+  throw new VaultDocError('invalid', `Save rolled back: ${after}`);
+}
+
+/** Saves one text file. */
+export async function saveVaultDoc(options: VaultWriteContext & {
   relPath: string;
   content: string;
   /** Hash the edit started from. The save is refused when the file on disk no longer matches it. */
   baseSha256?: string;
-  validate: () => Promise<unknown>;
 }): Promise<{ path: string; status: 'written' | 'skipped'; sha256: string }> {
   const { rel, abs } = locate(options.vaultDir, options.relPath);
   if (isDerivedCatalogRelPath(rel)) {
@@ -78,19 +147,9 @@ export async function saveVaultDoc(options: {
   if (Buffer.byteLength(content) > MAX_DOC_BYTES) {
     throw new VaultDocError('too-large', `Document exceeds 2 MB limit: ${rel}`);
   }
-  assertNoSecrets(content, rel);
-
   const current = readTextBytes(rel, abs);
-  if (options.baseSha256 !== undefined && (!current || sha256(current) !== options.baseSha256)) {
-    throw new VaultDocError(
-      'stale',
-      current ? `"${rel}" changed on disk after it was opened` : `"${rel}" was deleted after it was opened`,
-    );
-  }
-  try {
-    const status = await writeWithRollback(abs, content, options.validate);
-    return { path: rel, status, sha256: sha256(content) };
-  } catch (err) {
-    throw new VaultDocError('invalid', `Save rolled back: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  const hash = sha256(content);
+  if (current && sha256(current) === hash) return { path: rel, status: 'skipped', sha256: hash };
+  await changeVaultFiles(options, new Map([[rel, content]]), options.baseSha256 === undefined ? undefined : { relPath: rel, sha256: options.baseSha256 });
+  return { path: rel, status: 'written', sha256: hash };
 }

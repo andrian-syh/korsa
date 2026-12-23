@@ -2,9 +2,11 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { loadMachineConfig } from '../core/config.js';
 import { defaultDeviceSlug } from '../core/paths.js';
 import { MAX_DOC_BYTES } from '../core/vault-doc.js';
 import { readUiPreferences } from '../core/settings-store.js';
+import { createBrowserAccess } from './access.js';
 import { API_ROUTES, describeError, type ApiContext } from './api.js';
 import { loadStaticAssets } from './static.js';
 
@@ -23,6 +25,8 @@ export interface UiServerOptions {
 export interface RunningUiServer {
   url: string;
   port: number;
+  /** Gives one browser access, once. */
+  loginUrl: string;
   csrfToken: string;
   close: () => Promise<void>;
 }
@@ -68,8 +72,14 @@ function sendJson(res: http.ServerResponse, status: number, payload: unknown, et
   res.end(`${JSON.stringify(payload)}\n`);
 }
 
+function sendHtml(res: http.ServerResponse, status: number, html: string | Buffer, cookie?: string): void {
+  setSecurityHeaders(res);
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...(cookie ? { 'set-cookie': cookie } : {}) });
+  res.end(html);
+}
+
 /** Puts the saved look on <html>, so the first paint already has the right theme and size. */
-function renderIndex(page: Buffer, homeDir: string): string {
+function renderPage(page: Buffer, homeDir: string): string {
   const look = readUiPreferences(homeDir);
   const attributes = `data-theme="${look['ui.theme']}" data-accent="${look['ui.accent']}" data-text="${look['ui.textSize']}" data-density="${look['ui.density']}"`;
   return page.toString('utf8').replace('<html lang="en">', `<html lang="en" ${attributes}>`);
@@ -109,7 +119,7 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
   const vaultDir = path.resolve(options.vaultDir);
   const workspaceDir = path.resolve(options.workspaceDir ?? vaultDir);
   const homeDir = path.resolve(options.homeDir ?? os.homedir());
-  const device = options.device ?? defaultDeviceSlug();
+  const access = createBrowserAccess(homeDir);
   const assets = loadStaticAssets();
   const csrfToken = crypto.randomBytes(24).toString('hex');
   const sseClients = new Set<http.ServerResponse>();
@@ -150,7 +160,10 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
     vaultDir,
     workspaceDir,
     homeDir,
-    device,
+    // Read each time, because the Settings page can rename the device.
+    get device() {
+      return defaultDeviceSlug(options.device, loadMachineConfig(homeDir).deviceId);
+    },
     csrfToken,
     project: options.project,
     enqueue: enqueueMutation,
@@ -164,6 +177,21 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
 
       if (!isAllowedHost(req.headers.host, boundPort)) {
         sendJson(res, 403, { error: 'Forbidden Host header (DNS rebinding guard)' });
+        return;
+      }
+
+      const allowed = access.isAllowed(req.headers.cookie);
+      if (method === 'GET' && url.pathname === '/login') {
+        if (!access.claim(url.searchParams.get('code')) && !allowed) {
+          sendHtml(res, 401, renderPage(assets.get('/locked.html')!.body, homeDir));
+          return;
+        }
+        // Not a redirect: browsers hold back a SameSite=Strict cookie when another app or page started the visit.
+        sendHtml(res, 200, '<!DOCTYPE html><html lang="en"><title>korsa</title><meta http-equiv="refresh" content="0;url=/"><a href="/">Open the dashboard</a></html>', access.cookie);
+        return;
+      }
+      if (!allowed && url.pathname.startsWith('/api/')) {
+        sendJson(res, 401, { code: 'locked', error: 'This browser has no access. Open the link that "korsa ui" prints.' });
         return;
       }
 
@@ -181,10 +209,15 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
       }
 
       const asset = method === 'GET' ? assets.get(url.pathname) : undefined;
+      if (asset && url.pathname === '/') {
+        if (allowed) sendHtml(res, 200, renderPage(asset.body, homeDir), access.cookie);
+        else sendHtml(res, 401, renderPage(assets.get('/locked.html')!.body, homeDir));
+        return;
+      }
       if (asset) {
         setSecurityHeaders(res);
         res.writeHead(200, { 'content-type': asset.contentType });
-        res.end(url.pathname === '/' ? renderIndex(asset.body, homeDir) : asset.body);
+        res.end(asset.body);
         return;
       }
 
@@ -231,6 +264,7 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
   return {
     url: `http://127.0.0.1:${port}`,
     port,
+    loginUrl: `http://127.0.0.1:${port}${access.loginPath}`,
     csrfToken,
     close: async () => {
       clearInterval(sseHeartbeat);

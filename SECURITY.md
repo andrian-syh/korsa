@@ -26,7 +26,7 @@ Do not open a public issue. Use [GitHub private vulnerability reporting](https:/
 - Reading or writing outside the vault or workspace, including through symbolic links.
 - A secret that passes the scanner in a format it claims to cover.
 - Leaked Google credentials, or access to Drive files that korsa did not create.
-- Requests from another website or device that reach `korsa ui`.
+- Requests from another website, device, or user of the same computer that reach `korsa ui`.
 - Recalled memory that escapes its reference-data markers.
 - A guard hook that lets a blocked write through.
 
@@ -55,13 +55,14 @@ An agent sends what it reads, including recalled memory, to its model provider. 
 
 korsa keeps device state outside the vault, so it is never synced. The `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` variables override these folders on every system:
 
-| System | Settings and sign-in | Caches | Conflicts and deleted files |
+| System | Settings, sign-in, and dashboard key | Caches | Conflicts, history, and deleted files |
 | :--- | :--- | :--- | :--- |
 | Linux | `~/.config/korsa` | `~/.cache/korsa` | `~/.local/state/korsa` |
 | macOS | `~/Library/Application Support/korsa` | `~/Library/Caches/korsa` | `~/Library/Logs/korsa` |
 | Windows | `%APPDATA%\korsa` | `%LOCALAPPDATA%\korsa\cache` | `%LOCALAPPDATA%\korsa\state` |
 
 - The Google sign-in is stored in `gdrive-auth.json`. On Linux and macOS only your user can read it.
+- Earlier versions of vault files, and files you delete with korsa, stay in the `history` folder, at most 20 versions of each. Delete that folder to erase them. If a file held something private, its earlier versions hold it too.
 - A file that Drive sync deletes locally is copied to the `trash` folder first. A remote file goes to the Google Drive trash.
 - `korsa cloud logout` revokes the token at Google and deletes the file.
 - Uninstalling korsa leaves these folders and your vaults in place. `korsa doctor` prints their exact location.
@@ -72,7 +73,8 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 - **Private text in memory:** `korsa mem` and the MCP tools replace `<private>...</private>` with `[REDACTED]` before they write. Files you edit yourself are not changed.
 - **Google access:** korsa asks for the `drive.file` scope, which covers only files it created, or for `drive.appdata` when `storage.providers.gdrive.space` is `appDataFolder`.
 - **Configuration files:** korsa refuses to merge into a file it cannot parse. `korsa connect` saves the previous version as `.bak`.
-- **Dashboard:** `korsa ui` checks the `Host` and `Origin` headers, requires a token for every change, and serves its pages under a Content Security Policy that blocks inline and third-party code.
+- **Dashboard access:** a browser needs a link from `korsa ui` that works once. It then holds a cookie that scripts cannot read and other websites cannot use. The key behind it is in the `ui-key` file of the settings folder; delete that file and restart `korsa ui` to sign out every browser. Browsers send a cookie to every port of `127.0.0.1`, so do not open a local server you do not trust in the same browser.
+- **Dashboard requests:** `korsa ui` checks the `Host` and `Origin` headers, requires a token for every change, and serves its pages under a Content Security Policy that blocks inline and third-party code.
 - **Recalled memory:** each response is wrapped in `<korsa_memory_data trust="historical-data">`, and matching tags in the content are escaped. This lowers the risk of prompt injection and cannot remove it.
 
 Two paths have less protection. The handoff summary in `AGENTS.md` is plain text without those markers. `korsa git sync` commits what is already staged without scanning it; the optional `pre-commit` hook scans the vault through `korsa check`.

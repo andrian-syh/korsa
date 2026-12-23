@@ -23,10 +23,10 @@ npm test
 - Never create or follow symbolic links.
 - Keep output, hashes, and sort order identical across Windows, macOS, and Linux: `compareAscii`, LF, and no timestamps in generated files.
 - Load a user-owned configuration file through `readMergeBase` in `src/adapters/shared.ts` before you merge into it. List each value an adapter adds in `owned`, or later syncs cannot remove it.
-- Read and save vault files for a UI through `src/core/vault-doc.ts`. Scan every other load, write, and upload with `src/core/secrets.ts`.
+- Change vault files for a person only through `changeVaultFiles` or `saveVaultDoc` in `src/core/vault-doc.ts`, which keep the earlier version. Scan every other load, write, and upload with `src/core/secrets.ts`.
 - Wrap memory returned to an agent in `spotlightWrap` from `src/core/recall.ts`.
 - A guard hook that fails must deny or ask.
-- Keep `korsa ui` on `127.0.0.1` with its Content Security Policy, `Host`, `Origin`, and token checks, queued writes, and rollback of invalid saves.
+- Keep `korsa ui` on `127.0.0.1` with its Content Security Policy, browser key, `Host`, `Origin`, and token checks, queued writes, and rollback of invalid saves.
 
 ## Boundaries
 
@@ -41,4 +41,6 @@ npm test
 - A command without `--vault` uses the default vault from `korsa setup`, even when the current folder is a vault. Pass `--vault` in scripts.
 - `npm test` starts `node --test` inside `dist-test` without a glob, because `cmd.exe` does not expand one.
 - Inline `style` and `on*` attributes in `src/ui/web/` do nothing: the Content Security Policy blocks them.
+- A request to `korsa ui` in a test needs a browser key: use `signIn` from `tests/helpers/sign-in.ts`.
+- Pass `homeDir` to every operation that keeps history. Without it, a test writes to the real home folder.
 - Test Drive sync against `tests/helpers/fake-drive.ts`, never a real account. Keep fixtures free of personal data.

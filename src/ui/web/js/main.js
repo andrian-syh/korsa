@@ -24,9 +24,10 @@ const counts = {};
 let showId = 0;
 let shownJson = '';
 let overviewRequest = null;
-let lastPath = '';
+let lastHash = '';
 let navigating = false;
 let refreshAgain = false;
+let arrived = null;
 
 function parseRoute() {
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
@@ -65,6 +66,13 @@ const app = {
   },
   syncButton: (label = t('compile.action'), attrs = { class: 'btn btn-primary' }) =>
     actionButton(label, t('compile.busy'), app.sync, attrs),
+  /** Moves to another page and resolves once it is shown, so a notice sent next stays on it. */
+  async go(href) {
+    if (location.hash === href) return app.redraw();
+    const shown = new Promise((resolve) => { arrived = resolve; });
+    location.hash = href;
+    await shown;
+  },
   /** Draws the page again even when the data is the same, for changes that live in the browser. */
   redraw() {
     shownJson = 'redraw';
@@ -100,7 +108,7 @@ async function updateShell(route) {
 /** Swaps the page and puts focus, selection, and list scroll back where they were. */
 function mount(node) {
   const active = document.activeElement;
-  const keep = active?.id && mainEl.contains(active) ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, top: active.scrollTop } : null;
+  const keep = active?.id && mainEl.contains(active) ? { id: active.id, typed: active.dataset.keep === undefined ? null : active.value, start: active.selectionStart, end: active.selectionEnd, top: active.scrollTop } : null;
   const scrolls = [...mainEl.querySelectorAll('[data-scroll-key]')].map((el) => [el.dataset.scrollKey, el.scrollTop]);
   mainEl.replaceChildren(node);
   for (const [key, top] of scrolls) {
@@ -110,6 +118,7 @@ function mount(node) {
   const target = keep && document.getElementById(keep.id);
   if (!target) return;
   target.focus({ preventScroll: true });
+  if (keep.typed !== null) target.value = keep.typed;
   if (keep.start !== null && keep.start !== undefined) target.setSelectionRange(keep.start, keep.end);
   target.scrollTop = keep.top;
 }
@@ -168,9 +177,12 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
 addEventListener('hashchange', async () => {
   noticeEl.replaceChildren();
   await show();
-  const { view, path } = parseRoute();
-  if (`${view}/${path}` === lastPath) return;
-  lastPath = `${view}/${path}`;
+  arrived?.();
+  arrived = null;
+  if (location.hash === lastHash) return;
+  lastHash = location.hash;
+  // A link that is still on the new page, such as one of several versions, keeps the focus.
+  if (document.activeElement !== mainEl && mainEl.contains(document.activeElement)) return;
   scrollTo(0, 0);
   (mainEl.querySelector('[data-route-focus]') ?? mainEl.querySelector('h1') ?? mainEl).focus({ preventScroll: true });
 });
@@ -179,6 +191,5 @@ subscribe(() => app.refresh());
 // Files also change from the command line and from editors, which send no event.
 addEventListener('focus', () => app.refresh());
 
-const first = parseRoute();
-lastPath = `${first.view}/${first.path}`;
+lastHash = location.hash;
 await show();

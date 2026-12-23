@@ -62,6 +62,20 @@ These options apply to all five unless noted:
 | `korsa recall --refs a,b` | Prints exact entries, such as `auth#a1b2c3` |
 | `korsa mcp` | Runs the MCP server on stdio. Agents start it themselves |
 
+## Files
+
+Each command works on one device and takes a path inside the vault, such as `shared/rules/style.md`.
+
+| Command | What it does |
+| :--- | :--- |
+| `korsa file new <rule\|skill\|agent> <name> --description "..."` | Creates the file in the current project. `--shared` for every project |
+| `korsa file rename <path> <new-name>` | Renames a rule, skill, agent, or topic, and lists the files that still link to the old name |
+| `korsa file delete <path>` | Deletes a file. A `SKILL.md` takes its whole folder with it |
+| `korsa file history [path]` | Lists the earlier versions of a file, or without a path the deleted files |
+| `korsa file restore <path> [version]` | Brings back a deleted file or an earlier version. Default: the newest |
+
+korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config` or a sync.
+
 ## Sync between devices
 
 | Command | What it does |
@@ -80,6 +94,8 @@ These options apply to all five unless noted:
 ## Dashboard
 
 `korsa ui [--port 4377] [--workspace <dir>]` serves the dashboard on `127.0.0.1` until you press Ctrl+C.
+
+It prints a link that gives one browser access and works once. On Windows it also opens the link. The browser stays signed in for 400 days after the last visit, so you can bookmark `http://127.0.0.1:4377`. To let in another browser, stop the command and start it again for a new link.
 
 ## Vault files
 

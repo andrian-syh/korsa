@@ -17,6 +17,7 @@ import {
   validateCommitMessage,
 } from '../src/sync/git-layer.js';
 import { STRICT_CSP, redactErrorPaths, startUiServer } from '../src/ui/server.js';
+import { signIn } from './helpers/sign-in.js';
 
 test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blocking, and live sync', async () => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-ui-'));
@@ -31,6 +32,7 @@ test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blo
   });
 
   const ui = await startUiServer({ vaultDir: vault, homeDir: home, port: 0, device: 'test-box' });
+  const fetch = await signIn(ui);
   try {
     // 1. Static SPA assets carry strict CSP & security headers.
     const indexRes = await fetch(`${ui.url}/`);

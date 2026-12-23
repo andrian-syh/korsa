@@ -1,10 +1,15 @@
 import fs from 'node:fs';
-import { runCompilePipeline } from '../cli/pipeline.js';
+import { connectHarnessMcp, CONNECTABLE_AGENTS } from '../cli/connect.js';
+import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
 import { measureWrite } from '../core/budget.js';
 import { loadVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
 import { applyPlannedWrites, checkDrift, sha256 } from '../core/fs-atomic.js';
-import { loadProjectMemory } from '../core/memory.js';
+import { listDeleted, listVersions, readVersion } from '../core/history.js';
+import {
+  addTopicEntry, appendRecallLog, compactTopic, createDecision, loadProjectMemory, parseHandoffBody,
+  refreshProjectCatalog, supersededIds, writeWorkingHandoff,
+} from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { isDerivedCatalogRelPath, listPlaneAFiles } from '../core/plane-a.js';
 import { buildRecallUnits, recall } from '../core/recall.js';
@@ -12,7 +17,10 @@ import { changeSetting, getSetting, listSettings } from '../core/settings-store.
 import type { SettingValue } from '../core/settings.js';
 import { planSync } from '../core/sync-plan.js';
 import type { DriftReport } from '../core/types.js';
-import { readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode } from '../core/vault-doc.js';
+import { readVaultBytes, readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode, type VaultWriteContext } from '../core/vault-doc.js';
+import {
+  createVaultItem, deleteVaultItem, findLinks, isRemovable, itemOf, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem,
+} from '../core/vault-files.js';
 import { loadConflicts, loadDriveSyncState, resolveDriveConflict } from '../sync/gdrive-engine.js';
 
 export interface ApiContext {
@@ -57,6 +65,7 @@ const DOC_ERROR_STATUS: Record<VaultDocErrorCode, number> = {
   'outside-vault': 403,
   'read-only': 400,
   'not-found': 404,
+  exists: 409,
   'not-a-file': 415,
   'too-large': 413,
   binary: 415,
@@ -110,6 +119,58 @@ function localConflictPath(ctx: ApiContext, relPath: string): string {
 }
 
 const quoteEtag = (hash: string) => `"${hash}"`;
+const unquoteEtag = (value: string | undefined) => value?.replace(/^"|"$/g, '');
+
+const projectOf = (ctx: ApiContext) => ctx.project ?? loadVaultConfig(ctx.vaultDir).defaultProject;
+
+function text(body: Record<string, unknown>, name: string): string {
+  const value = body[name];
+  if (typeof value !== 'string' || !value.trim()) throw new ApiError(400, 'bad-request', `Expected text in "${name}"`);
+  return value;
+}
+
+function list(body: Record<string, unknown>, name: string): string[] {
+  const value = body[name] ?? [];
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) throw new ApiError(400, 'bad-request', `Expected a list of text in "${name}"`);
+  return value as string[];
+}
+
+function oneOf<const T extends string>(body: Record<string, unknown>, name: string, options: readonly T[]): T {
+  const value = body[name];
+  if (!options.includes(value as T)) throw new ApiError(400, 'bad-request', `Expected "${name}" to be one of: ${options.join(', ')}`);
+  return value as T;
+}
+
+const SCOPES = ['project', 'shared'] as const;
+
+const writeContext = (ctx: ApiContext, relPath: string): VaultWriteContext => ({
+  vaultDir: ctx.vaultDir,
+  homeDir: ctx.homeDir,
+  validate: vaultValidator(ctx, relPath),
+});
+
+/** Runs one change to vault files in the queue and tells every open page. */
+async function changeFiles<T>(ctx: ApiContext, relPath: string, run: (write: VaultWriteContext) => Promise<T>): Promise<ApiResponse> {
+  const body = await ctx.enqueue(() => run(writeContext(ctx, relPath)));
+  ctx.broadcast('files-changed');
+  return { body };
+}
+
+/** Runs one memory operation in the queue, as `korsa mem` does. */
+async function changeMemory<T>(ctx: ApiContext, run: (base: { vaultDir: string; homeDir: string; project: string }) => T): Promise<ApiResponse> {
+  const project = projectOf(ctx);
+  const body = await ctx.enqueue(async () => {
+    const result = run({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, project });
+    refreshProjectCatalog(ctx.vaultDir, project);
+    return result;
+  });
+  ctx.broadcast('memory-changed');
+  return { body };
+}
+
+/** Marks memory written by a person in the dashboard, the way agents and the command line mark theirs. */
+const UI_HARNESS = 'dashboard';
+const RECENT_LOGS = 10;
 
 /** Route table of the dashboard API. Add an endpoint by adding one entry. */
 export const API_ROUTES: Record<string, ApiHandler> = {
@@ -134,7 +195,14 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     };
   },
 
-  'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type: { kind, ...type }, ...s }) => ({ ...s, kind, options: 'options' in type ? type.options : null })) } }),
+  'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type, ...s }) => ({ ...s, kind: type.kind, options: 'options' in type ? type.options : null, min: 'min' in type ? type.min : null })), connectable: CONNECTABLE_AGENTS } }),
+
+  'POST /api/connect': async (ctx, { body }) => {
+    const harness = oneOf(body, 'harness', CONNECTABLE_AGENTS);
+    const { configPath, status, nextSteps = [] } = await ctx.enqueue(async () =>
+      connectHarnessMcp({ harness, vaultDir: ctx.vaultDir, project: projectOf(ctx), homeDir: ctx.homeDir, plugin: true }));
+    return { body: { harness, configPath, status, nextSteps } };
+  },
 
   'PUT /api/settings': async (ctx, { body }) => {
     if (typeof body.key !== 'string' || body.value === undefined) {
@@ -159,6 +227,9 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         content: doc.content,
         sha256: doc.sha256,
         readOnly: isDerivedCatalogRelPath(doc.path),
+        removable: isRemovable(doc.path),
+        item: itemOf(doc.path),
+        linkedFrom: findLinks(ctx.vaultDir, doc.path),
       },
     };
   },
@@ -170,20 +241,106 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     }
     const saved = await ctx.enqueue(() =>
       saveVaultDoc({
-        vaultDir: ctx.vaultDir,
+        ...writeContext(ctx, relPath),
         relPath,
         content,
-        baseSha256: ifMatch?.replace(/^"|"$/g, ''),
-        validate: () => compile(ctx),
+        baseSha256: unquoteEtag(ifMatch),
       }),
     );
     ctx.broadcast('doc-updated');
     return { etag: quoteEtag(saved.sha256), body: { ok: true, ...saved } };
   },
 
+  'POST /api/files': (ctx, { body }) => {
+    const kind = oneOf(body, 'kind', NEW_ITEM_KINDS);
+    const project = kind === 'skill' || oneOf(body, 'scope', SCOPES) === 'shared' ? undefined : projectOf(ctx);
+    return changeFiles(ctx, '', (write) => createVaultItem(write, { kind, slug: text(body, 'slug'), description: text(body, 'description'), project }));
+  },
+
+  'POST /api/files/rename': (ctx, { body }) =>
+    changeFiles(ctx, text(body, 'path'), (write) => renameVaultItem(write, text(body, 'path'), text(body, 'slug'))),
+
+  'POST /api/files/delete': (ctx, { body, ifMatch }) =>
+    changeFiles(ctx, text(body, 'path'), (write) => deleteVaultItem(write, text(body, 'path'), unquoteEtag(ifMatch))),
+
+  'POST /api/files/restore': (ctx, { body, ifMatch }) =>
+    changeFiles(ctx, text(body, 'path'), (write) =>
+      restoreVaultItem(write, text(body, 'path'), body.version === undefined ? undefined : text(body, 'version'), unquoteEtag(ifMatch))),
+
+  'GET /api/files/deleted': (ctx) => ({ body: { files: listDeleted(ctx) } }),
+
+  'GET /api/history': (ctx, { query }) => ({ body: { versions: listVersions(ctx, query.get('path') ?? '') } }),
+
+  'GET /api/history/version': (ctx, { query }) => {
+    const content = readVersion(ctx, query.get('path') ?? '', query.get('version') ?? '');
+    if (!content) throw new ApiError(404, 'not-found', 'This version is no longer kept');
+    return { body: { text: content.includes(0) ? null : normalizeLf(content.toString('utf8')) } };
+  },
+
+  'GET /api/memory': (ctx) => {
+    const { project, topics, decisions, working, recall: logs } = loadProjectMemory(ctx.vaultDir, projectOf(ctx));
+    const { device } = ctx;
+    const mine = working.find((w) => w.device === device);
+    return {
+      body: {
+        project,
+        device,
+        topics: topics.map((t) => {
+          const replaced = supersededIds(t.entries);
+          const facts = t.entries.filter((e) => !replaced.has(e.id)).reverse();
+          return {
+            slug: t.slug, scope: t.scope, title: t.title, path: t.relPath, replaced: t.entries.length - facts.length,
+            facts: facts.map((e) => ({ id: e.id, text: e.text, by: e.by, time: e.timestamp })),
+          };
+        }),
+        decisions: decisions.map((d) => ({ id: d.id, title: d.title, status: d.status, date: d.date, scope: d.scope, path: d.relPath })).reverse(),
+        handoffs: working.map((w) => ({ device: w.device, status: w.status, time: w.updatedAt, summary: w.summary, path: w.relPath })),
+        handoff: mine ? { ...parseHandoffBody(mine.body), branch: mine.branch, status: mine.status, sha256: readVaultDoc(ctx.vaultDir, mine.relPath).sha256 } : null,
+        logs: logs.slice(0, RECENT_LOGS).map((l) => ({ id: l.id, kind: l.kind, text: l.text, time: l.timestamp, device: l.device })),
+      },
+    };
+  },
+
+  'POST /api/memory/fact': (ctx, { body }) =>
+    changeMemory(ctx, (base) => addTopicEntry({
+      ...base, topic: text(body, 'topic'), text: text(body, 'text'), scope: oneOf(body, 'scope', SCOPES),
+      title: body.title === undefined ? undefined : text(body, 'title'),
+      supersedes: list(body, 'supersedes'), actor: `${UI_HARNESS}:${ctx.device}`,
+    })),
+
+  'POST /api/memory/compact': (ctx, { body }) =>
+    changeMemory(ctx, (base) => compactTopic({ ...base, topic: text(body, 'topic'), scope: oneOf(body, 'scope', SCOPES) })),
+
+  'POST /api/memory/decision': (ctx, { body }) =>
+    changeMemory(ctx, (base) => createDecision({
+      ...base, slug: text(body, 'slug'), title: text(body, 'title'), summary: text(body, 'title'), context: text(body, 'context'),
+      decision: text(body, 'decision'), optionsConsidered: list(body, 'options'), consequences: list(body, 'consequences'),
+      supersedes: list(body, 'supersedes'), scope: oneOf(body, 'scope', SCOPES),
+    })),
+
+  'POST /api/memory/handoff': (ctx, { body, ifMatch }) =>
+    changeMemory(ctx, (base) => {
+      const { device } = ctx;
+      // An agent on this device may have replaced the handoff while the form was open.
+      const current = readVaultBytes(ctx.vaultDir, `projects/${base.project}/working/${device}.md`);
+      if ((current ? sha256(current) : 'none') !== unquoteEtag(ifMatch)) {
+        throw new ApiError(412, 'handoff-changed', 'The handoff of this device changed after the form was opened');
+      }
+      return writeWorkingHandoff({
+        ...base, device, harness: UI_HARNESS, objective: text(body, 'objective'), branch: text(body, 'branch'),
+        status: oneOf(body, 'status', ['active', 'paused', 'completed']),
+        nextSteps: list(body, 'nextSteps'), activeFiles: list(body, 'activeFiles'), blockers: list(body, 'blockers'),
+      });
+    }),
+
+  'POST /api/memory/log': (ctx, { body }) =>
+    changeMemory(ctx, (base) => appendRecallLog({
+      ...base, device: ctx.device, harness: UI_HARNESS, text: text(body, 'text'), kind: oneOf(body, 'kind', ['fact', 'gotcha', 'decision', 'todo']),
+    })),
+
   'GET /api/recall': (ctx, { query }) => {
     const q = (query.get('q') ?? '').trim();
-    const project = ctx.project ?? loadVaultConfig(ctx.vaultDir).defaultProject;
+    const project = projectOf(ctx);
     const limit = Math.min(20, Math.max(1, Number(query.get('limit') ?? '5') || 5));
     const hits = q ? recall(buildRecallUnits(loadProjectMemory(ctx.vaultDir, project)), q, { limit }) : [];
     return { body: { project, query: q, hits } };

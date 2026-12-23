@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
 import { atomicWriteFileSync } from './fs-atomic.js';
+import { keepVersions } from './history.js';
 import { assertNoSymlinkEscape, toPosixRelPath, validateKebabSlug, validatePortableSegment } from './paths.js';
 import { assertNoSecrets, redactPrivate } from './secrets.js';
 import { compareAscii } from './sort.js';
@@ -555,6 +556,7 @@ export function createDecision(options: {
 /** Single-writer working handoff under projects/<project>/working/<device>.md (zero Drive write conflicts). */
 export function writeWorkingHandoff(options: {
   vaultDir: string;
+  homeDir: string | undefined;
   project: string;
   device: string;
   harness: string;
@@ -597,8 +599,30 @@ export function writeWorkingHandoff(options: {
   const relPath = toPosixRelPath(path.relative(path.resolve(options.vaultDir), fileAbs));
   const rendered = formatMarkdownWithFrontmatter(fm, bodyLines.join('\n'));
   assertNoSecrets(rendered, relPath);
+  assertNoSymlinkEscape(options.vaultDir, fileAbs, relPath);
+  if (fs.existsSync(fileAbs)) keepVersions(options, [{ relPath, content: fs.readFileSync(fileAbs) }]);
   atomicWriteFileSync(fileAbs, rendered);
   return { relPath };
+}
+
+/** Reads back the parts that writeWorkingHandoff wrote, for editing. */
+export function parseHandoffBody(body: string): { objective: string; nextSteps: string[]; activeFiles: string[]; blockers: string[] } {
+  const section = (title: string) => {
+    const lines = body.split('\n');
+    const start = lines.findIndex((l) => l.trim() === `## ${title}`);
+    if (start === -1) return [];
+    const length = lines.slice(start + 1).findIndex((l) => l.startsWith('## '));
+    return lines.slice(start + 1, length === -1 ? undefined : start + 1 + length);
+  };
+  const list = (title: string) =>
+    section(title).map((l) => l.replace(/^\s*[-*]\s+/, '').trim()).filter((l) => l && l !== 'None.' && l !== 'None recorded.');
+  const objective = section('Current Objective').join('\n').trim();
+  return {
+    objective: objective === 'No active objective recorded.' ? '' : objective,
+    nextSteps: list('Next Steps'),
+    activeFiles: list('Active Files'),
+    blockers: list('Blockers'),
+  };
 }
 
 /** Append one immutable episodic entry into projects/<project>/recall/YYYY-MM-DD-<device>.jsonl. */
@@ -704,6 +728,7 @@ export function refreshProjectCatalog(vaultDir: string, project: string): string
  */
 export function compactTopic(options: {
   vaultDir: string;
+  homeDir: string | undefined;
   project: string;
   topic: string;
   scope?: 'project' | 'shared';
@@ -743,6 +768,7 @@ export function compactTopic(options: {
       pending.delete(id);
       return rendered ? [rendered] : [];
     });
+    keepVersions(options, [{ relPath, content: fs.readFileSync(fileAbs) }]);
     atomicWriteFileSync(fileAbs, formatMarkdownWithFrontmatter(nextFm, nextLines.join('\n')));
   }
   return { relPath, removed, kept: surviving.length };

@@ -86,24 +86,6 @@ export function atomicWriteFileSync(absPath: string, content: string | Buffer, m
   return 'written';
 }
 
-/** Writes `content`, then restores the previous bytes and rethrows when `validate` rejects. */
-export async function writeWithRollback(
-  absPath: string,
-  content: string,
-  validate: () => Promise<unknown>,
-): Promise<'written' | 'skipped'> {
-  const previous = fs.existsSync(absPath) ? fs.readFileSync(absPath) : null;
-  const status = atomicWriteFileSync(absPath, content);
-  try {
-    await validate();
-    return status;
-  } catch (err) {
-    if (previous) atomicWriteFileSync(absPath, previous);
-    else fs.unlinkSync(absPath);
-    throw err;
-  }
-}
-
 export function getLockFilePath(workspaceDir: string, scope: CompileScope, homeDir = os.homedir()): string {
   if (scope === 'project') {
     return path.join(path.resolve(workspaceDir), 'korsa.lock.json');

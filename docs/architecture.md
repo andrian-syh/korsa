@@ -55,6 +55,12 @@ An error in steps 1 to 5 stops the run before step 6.
 
 `src/core/sync-plan.ts` derives the sync mode and the owner of each folder from the providers that are on. Local storage is not a provider, so nothing can turn memory off.
 
+## Changes to vault files
+
+`changeVaultFiles` in `src/core/vault-doc.ts` is the one way a person's change reaches the vault. It applies every file of a change or none, scans for secrets, and undoes the change when the vault stops compiling. When the vault was already broken elsewhere, the change stays, so two broken files can be repaired one at a time.
+
+Before it writes, `src/core/history.ts` keeps the bytes that are about to be replaced. A deleted file is one with history that the vault no longer has, so there is no separate trash. `src/core/vault-files.ts` builds create, rename, delete, and restore on these two.
+
 ## Memory
 
 A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.

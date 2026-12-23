@@ -44,6 +44,7 @@ const VALUE_FLAGS = new Set([
   'status',
   'context',
   'decision',
+  'description',
   'options',
   'consequences',
   'next',

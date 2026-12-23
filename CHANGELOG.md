@@ -26,6 +26,10 @@ The first public release.
 - Added sign-in to Google Drive from a browser or from a machine without one.
 - Added an optional Git layer that commits the vault and checks commits with hooks.
 - Added a local dashboard to review problems, edit files, search memory, and resolve conflicts.
+- Added writing to the dashboard: facts, corrections, decisions, handoffs, and log entries.
+- Added creating, renaming, deleting, and restoring files, in the dashboard and with `korsa file`.
+- Added a history of the last 20 versions of each file, with a comparison and a way back.
+- Added a settings page for the project, device, agents, plugins, and size limits.
 - Added light, dark, and system themes, five accent colors, three text sizes, and compact spacing to the dashboard.
 - Added an inspector panel for Antigravity.
 - Added `--claude-native-memory`, which keeps a pointer to the vault in Claude Code auto memory.
@@ -36,6 +40,7 @@ The first public release.
 - Blocked symbolic links and paths that leave the vault or workspace.
 - Refused to overwrite or delete files that korsa did not write.
 - Marked recalled memory as reference data to lower the risk of prompt injection.
+- Limited the dashboard to browsers that opened a link from `korsa ui`, which works once.
 - Limited the dashboard to this device, with a token for every change and a strict Content Security Policy.
 - Stored the Google sign-in outside the vault, readable only by your user on Linux and macOS.
 

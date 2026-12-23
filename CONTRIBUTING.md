@@ -37,7 +37,7 @@ These boundaries hold for every change:
 - A file, hook, or configuration value that korsa did not write is merged around or refused by name. It is never overwritten or deleted.
 - A guard hook that fails must deny or ask. It must not let the tool call through.
 - Memory returned to an agent goes through `spotlightWrap` in `src/core/recall.ts`.
-- `korsa ui` listens on `127.0.0.1` only and keeps its Content Security Policy, its `Host`, `Origin`, and token checks, and the rollback of invalid saves.
+- `korsa ui` listens on `127.0.0.1` only and keeps its Content Security Policy, its browser key, its `Host`, `Origin`, and token checks, and the rollback of invalid saves.
 - Source files, fixtures, and documents contain no personal paths, device names, or live credentials.
 
 ## Code standards

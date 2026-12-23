@@ -1,0 +1,132 @@
+// The forms behind "New" on the Memory page. Each entry of FORMS is one route: #/memory/new/<name>.
+
+import { mutate } from '../api.js';
+import { empty, h, icon, notice, pageHead } from '../dom.js';
+import { form, linesOf, slugify } from '../form.js';
+import { link } from '../format.js';
+import { rich, t } from '../i18n.js';
+
+export const topicLink = (topic) => link('memory', `topic/${topic.scope}/${topic.slug}`);
+
+const NEW_TOPIC = 'new';
+
+const scopeField = () => ({
+  name: 'scope', label: t('scope.label'), options: ['project', 'shared'].map((value) => ({ value, label: t(`scope.${value}`) })),
+});
+
+/** An existing topic, or the name and scope of a new one. */
+function topicFields(topics) {
+  const isNew = ({ topic }) => topic === undefined || topic === NEW_TOPIC;
+  const choices = topics.map((x) => ({ value: x.path, label: x.scope === 'shared' ? t('memory.sharedTopic', { title: x.title }) : x.title }));
+  return [
+    ...(topics.length ? [{ name: 'topic', label: t('memory.topic'), options: [{ value: '', label: t('memory.chooseTopic') }, ...choices, { value: NEW_TOPIC, label: t('memory.newTopic') }] }] : []),
+    { name: 'title', label: t('memory.topicName'), help: t('memory.topicHelp'), when: isNew },
+    { ...scopeField(), when: isNew },
+  ];
+}
+
+function fact({ topics }, params, app) {
+  const known = topics.find((x) => x.slug === params.get('topic') && x.scope === params.get('scope'));
+  const old = known?.facts.find((f) => f.id === params.get('replaces'));
+  if (params.has('replaces') && !old) return empty(t('memory.factGone'), t('memory.factGoneText'), h('a', { class: 'btn', href: link('memory') }, t('memory.back')));
+  return [
+    old ? pageHead(t('memory.correct'), t('memory.correctText')) : pageHead(t('memory.addFact'), t('memory.addFactText')),
+    old && notice('info', rich('memory.correcting', { text: old.text })),
+    form({
+      id: `fact-${old?.id ?? known?.path ?? 'new'}`,
+      label: t(old ? 'memory.correctSave' : 'memory.addFact'),
+      cancel: known ? topicLink(known) : link('memory'),
+      fields: [
+        ...(known ? [] : topicFields(topics)),
+        { name: 'text', label: t('memory.fact'), help: t('memory.factHelp'), multiline: true, value: old?.text },
+      ],
+      submit: async (values, done) => {
+        const target = known ?? topics.find((x) => x.path === values.topic) ?? { slug: slugify(values.title), scope: values.scope, title: values.title };
+        const saved = await mutate('POST', '/api/memory/fact', { topic: target.slug, scope: target.scope, title: target.title, text: values.text, supersedes: old ? [old.id] : [] });
+        done();
+        const similar = topics.find((x) => x.slug === target.slug && x.scope === target.scope)?.facts.find((f) => f.id === saved.similarTo?.id);
+        await app.go(topicLink(target));
+        if (saved.action === 'unchanged') app.notify('info', t('memory.factKnown'));
+        else if (similar) app.notify('warn', rich('memory.similar', { text: similar.text }));
+        else app.notify('ok', t('memory.saved'));
+      },
+    }),
+  ];
+}
+
+function decision({ decisions }, _params, app) {
+  return [
+    pageHead(t('memory.addDecision'), t('memory.addDecisionText')),
+    form({
+      id: 'decision', label: t('memory.addDecision'), cancel: link('memory'),
+      fields: [
+        { name: 'title', label: t('memory.title') },
+        { name: 'context', label: t('memory.context'), help: t('memory.contextHelp'), multiline: true },
+        { name: 'decision', label: t('memory.decision'), multiline: true },
+        { name: 'options', label: t('memory.options'), help: t('form.lines'), multiline: true, optional: true },
+        { name: 'consequences', label: t('memory.consequences'), help: t('form.lines'), multiline: true, optional: true },
+        ...(decisions.length ? [{ name: 'replaces', label: t('memory.replaces'), optional: true, options: [{ value: '', label: t('memory.replacesNone') }, ...decisions.map((d) => ({ value: d.id, label: d.id }))] }] : []),
+        scopeField(),
+      ],
+      submit: async ({ options, consequences, replaces, ...values }, done) => {
+        const saved = await mutate('POST', '/api/memory/decision', {
+          ...values, slug: slugify(values.title), options: linesOf(options), consequences: linesOf(consequences), supersedes: replaces ? [replaces] : [],
+        });
+        done();
+        await app.go(link('files', saved.relPath));
+        app.notify('ok', t('memory.saved'));
+      },
+    }),
+  ];
+}
+
+function handoff({ handoff: now, device }, _params, app) {
+  return [
+    pageHead(t('memory.editHandoff'), t('memory.editHandoffText', { device })),
+    form({
+      // A newer handoff starts a new form instead of being hidden behind older text.
+      id: `handoff-${now?.sha256 ?? 'none'}`, label: t('memory.saveHandoff'), cancel: link('memory'),
+      fields: [
+        { name: 'objective', label: t('memory.objective'), multiline: true, value: now?.objective },
+        { name: 'nextSteps', label: t('memory.nextSteps'), help: t('form.lines'), multiline: true, optional: true, value: now?.nextSteps.join('\n') },
+        { name: 'activeFiles', label: t('memory.activeFiles'), help: t('form.lines'), multiline: true, optional: true, value: now?.activeFiles.join('\n') },
+        { name: 'blockers', label: t('memory.blockers'), help: t('form.lines'), multiline: true, optional: true, value: now?.blockers.join('\n') },
+        { name: 'status', label: t('memory.status'), value: now?.status, options: ['active', 'paused', 'completed'].map((value) => ({ value, label: t(`memory.status.${value}`) })) },
+        { name: 'branch', label: t('memory.branch'), value: now?.branch ?? 'main' },
+      ],
+      submit: async (values, done) => {
+        const lists = Object.fromEntries(['nextSteps', 'activeFiles', 'blockers'].map((name) => [name, linesOf(values[name])]));
+        await mutate('POST', '/api/memory/handoff', { ...values, ...lists }, { ifMatch: now?.sha256 ?? 'none' });
+        done();
+        await app.go(link('memory'));
+        app.notify('ok', t('memory.saved'));
+      },
+    }),
+  ];
+}
+
+function log(_data, _params, app) {
+  return [
+    pageHead(t('memory.addLog'), t('memory.addLogText')),
+    form({
+      id: 'log', label: t('memory.addLog'), cancel: link('memory'),
+      fields: [
+        { name: 'kind', label: t('memory.logKind'), options: ['fact', 'gotcha', 'decision', 'todo'].map((value) => ({ value, label: t(`memory.log.${value}`) })) },
+        { name: 'text', label: t('memory.logEntry'), multiline: true },
+      ],
+      submit: async (values, done) => {
+        await mutate('POST', '/api/memory/log', values);
+        done();
+        await app.go(link('memory'));
+        app.notify('ok', t('memory.saved'));
+      },
+    }),
+  ];
+}
+
+const FORMS = { fact, decision, handoff, log };
+
+export function renderForm(name, data, params, app) {
+  if (!Object.hasOwn(FORMS, name)) return null;
+  return h('div', {}, h('a', { class: 'up-link', href: link('memory') }, icon('back'), t('memory.back')), FORMS[name](data, params, app));
+}

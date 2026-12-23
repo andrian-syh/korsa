@@ -12,10 +12,12 @@ export interface PlaneBPaths {
   stateDir: string;
   configFile: string;
   authFile: string;
+  uiKeyFile: string;
   indexCacheDir: string;
   baseSnapshotsDir: string;
   conflictsDir: string;
   trashDir: string;
+  historyDir: string;
   logsDir: string;
 }
 
@@ -200,10 +202,12 @@ export function resolvePlaneBPaths(options?: {
     stateDir,
     configFile: path.join(configDir, 'config.yaml'),
     authFile: path.join(configDir, 'gdrive-auth.json'),
+    uiKeyFile: path.join(configDir, 'ui-key'),
     indexCacheDir: path.join(cacheDir, 'indexes'),
     baseSnapshotsDir: path.join(cacheDir, 'base'),
     conflictsDir: path.join(stateDir, 'conflicts'),
     trashDir: path.join(stateDir, 'trash'),
+    historyDir: path.join(stateDir, 'history'),
     logsDir: path.join(stateDir, 'logs'),
   };
 }

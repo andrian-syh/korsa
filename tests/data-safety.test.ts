@@ -282,7 +282,7 @@ test('Codex keeps a larger user cap, and undelivered always_on rules warn', asyn
 
 test('Topic compaction keeps prose and merge never revives superseded facts', (t) => {
   const vault = makeVault(t);
-  const base = { vaultDir: vault, project: 'demo', topic: 't', actor: 'a' };
+  const base = { vaultDir: vault, homeDir: tempDir(t), project: 'demo', topic: 't', actor: 'a' };
   const a = addTopicEntry({ ...base, text: 'alpha', timestamp: '2026-01-01T00:00:00Z' });
   const b = addTopicEntry({ ...base, text: 'beta', supersedes: [a.id], timestamp: '2026-01-02T00:00:00Z' });
   const otherDevice = read(vault, TOPIC);

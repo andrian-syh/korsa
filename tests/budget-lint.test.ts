@@ -95,6 +95,7 @@ test('lintVault catches device paths, deep skill references, and stale working h
     // Stale working handoff (> 14 days old).
     writeWorkingHandoff({
       vaultDir: vault,
+      homeDir: vault,
       project: 'demo',
       device: 'old-laptop',
       harness: 'codex',

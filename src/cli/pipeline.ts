@@ -123,3 +123,12 @@ export async function runCompilePipeline(options: CompilePipelineOptions): Promi
     ok: !hasError && (!strict || !hasWarn),
   };
 }
+
+/** Compiles the vault to check a change to `relPath`, with the project that owns the file. */
+export function vaultValidator(
+  ctx: { vaultDir: string; homeDir?: string; project?: string },
+  relPath: string,
+): () => Promise<CompilePipelineResult> {
+  const owner = /^projects\/([^/]+)\//.exec(relPath)?.[1];
+  return () => runCompilePipeline({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, project: owner ?? ctx.project });
+}

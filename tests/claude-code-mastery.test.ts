@@ -270,6 +270,7 @@ test('Zero-bin native Claude plugin bundle, fast hooks, and non-destructive MEMO
     initVault({ vaultDir: vault, project: 'demo' });
     writeWorkingHandoff({
       vaultDir: vault,
+      homeDir: home,
       project: 'demo',
       device: 'devbox',
       harness: 'claude-code',

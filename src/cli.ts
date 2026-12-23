@@ -7,6 +7,7 @@ import { cmdCloud } from './cli/cloud.js';
 import { cmdBudget, cmdBuild, cmdCheck, cmdDoctor, cmdInit, cmdSync } from './cli/commands.js';
 import { cmdConfig } from './cli/config.js';
 import { cmdConnect } from './cli/connect.js';
+import { cmdFile } from './cli/file.js';
 import { cmdGit } from './cli/git.js';
 import { cmdMem } from './cli/mem.js';
 import { cmdMcp, cmdRecall } from './cli/recall.js';
@@ -26,6 +27,7 @@ Usage:
   korsa doctor [--json]
   korsa config <list|get|set|unset> ...
   korsa mem <add|patch|compact|decide|handoff|log> ...
+  korsa file <new|rename|delete|history|restore> ...
   korsa recall <query> [--limit n] [--max-tokens n] [--compact] [--refs a,b] [--json]
   korsa mcp [--vault <dir>] [--project <slug>]
   korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--out <dir>] [--vault <dir>] [--project <slug>]
@@ -67,6 +69,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return cmdConfig(subArgs);
     case 'mem':
       return cmdMem(subArgs);
+    case 'file':
+      return await cmdFile(subArgs);
     case 'recall':
       return cmdRecall(subArgs);
     case 'mcp':

@@ -127,6 +127,7 @@ test('ACE itemized memory: add, idempotency, similar warning, supersede, CRDT un
 
     writeWorkingHandoff({
       vaultDir: vault,
+      homeDir: vault,
       project: 'demo',
       device: 'devbox',
       harness: 'claude-code',
@@ -194,7 +195,7 @@ test('ACE itemized memory: add, idempotency, similar warning, supersede, CRDT un
     }
 
     // Topic compaction deletes superseded entries while keeping supersedes tags intact.
-    const comp = compactTopic({ vaultDir: vault, project: 'demo', topic: 'auth' });
+    const comp = compactTopic({ vaultDir: vault, homeDir: vault, project: 'demo', topic: 'auth' });
     assert.equal(comp.removed, 2);
     assert.equal(comp.kept, 1);
     const compactedRaw = fs.readFileSync(path.join(vault, 'projects', 'demo', 'topics', 'auth.md'), 'utf8');

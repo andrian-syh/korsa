@@ -1,40 +1,126 @@
 import { get, mutate } from '../api.js';
-import { h, pageHead } from '../dom.js';
-import { errorText, t } from '../i18n.js';
+import { actionButton, h, notice, pageHead } from '../dom.js';
+import { clock, harnessName } from '../format.js';
+import { errorText, has, t } from '../i18n.js';
 
 /** Settings the page itself shows at once, and the attribute on <html> that carries each. */
 const LOOK = { 'ui.theme': 'theme', 'ui.accent': 'accent', 'ui.textSize': 'text', 'ui.density': 'density' };
+const LIMITS = /^(?:budgets|lint)\.|^globalReserveTokens$/;
+const GENERAL = ['vault.name', 'defaultProject', 'deviceId', 'author'];
 
-export async function load() {
-  const { settings } = await get('/api/settings');
-  return settings.filter((s) => Object.hasOwn(LOOK, s.key));
+/** Outcome of the last change to each setting, kept here because a save redraws the page. */
+const outcome = new Map();
+/** What the last plugin installation asks the user to do. */
+const installed = new Map();
+let limitsOpen = false;
+
+export const load = () => get('/api/settings');
+
+async function save(key, value, app) {
+  try {
+    await mutate('PUT', '/api/settings', { key, value });
+    outcome.set(key, { text: t('files.savedAt', { time: clock() }) });
+    return true;
+  } catch (err) {
+    outcome.set(key, { failed: true, text: t('settings.failed', { reason: errorText(err) }) });
+    return false;
+  } finally {
+    await app.redraw();
+  }
 }
 
-function choice({ key, options, value }, app) {
+function result(key) {
+  const last = outcome.get(key);
+  return h('p', { class: `control-result ${last?.failed ? 'is-error' : 'muted'}`, role: last?.failed ? 'alert' : 'status', id: `${key}-result` }, last?.text ?? '');
+}
+
+const helpText = (key) => (has(`settings.${key}.help`) ? t(`settings.${key}.help`) : '');
+
+function look({ key, options, value }, app) {
   const { dataset } = document.documentElement;
   const change = async (next) => {
     const previous = dataset[LOOK[key]];
     dataset[LOOK[key]] = next;
-    try {
-      await mutate('PUT', '/api/settings', { key, value: next });
-    } catch (err) {
-      dataset[LOOK[key]] = previous;
-      app.notify('error', t('settings.failed', { reason: errorText(err) }));
-      await app.redraw();
-    }
+    if (!(await save(key, next, app))) dataset[LOOK[key]] = previous;
   };
-  return h('fieldset', { class: 'choice', 'aria-describedby': `${key}-help` },
+  return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
     h('legend', {}, t(`settings.${key}`)),
-    h('p', { class: 'muted', id: `${key}-help` }, t(`settings.${key}.help`)),
-    h('div', { class: 'options' }, options.map((option) => h('label', { class: 'option', 'data-accent': key === 'ui.accent' ? option : null },
+    h('p', { class: 'muted', id: `${key}-help` }, helpText(key)),
+    h('div', { class: 'control options' }, options.map((option) => h('label', { class: 'option', 'data-accent': key === 'ui.accent' ? option : null },
       h('input', { type: 'radio', name: key, id: `${key}-${option}`, value: option, checked: option === value, onchange: () => change(option) }),
       key === 'ui.accent' && h('span', { class: 'accent-dot' }),
-      t(`settings.${key}.${option}`)))));
+      t(`settings.${key}.${option}`)))),
+    outcome.get(key)?.failed && result(key));
 }
 
-export function render(settings, _route, app) {
+function field(setting, app) {
+  const { key, kind, value, default: initial, isSet, min } = setting;
+  const change = () => {
+    const raw = input.value.trim();
+    // An empty field goes back to the default.
+    // A number field reports text it cannot read as empty, which must not reset the setting.
+    const next = input.validity.badInput ? 'invalid' : raw === '' ? null : kind === 'integer' ? Number(raw) : raw;
+    save(key, next, app);
+  };
+  const input = h('input', {
+    class: 'input', id: key, name: key, 'data-keep': true, autocomplete: 'off', spellcheck: 'false', onchange: change,
+    type: kind === 'integer' ? 'number' : 'text', min, placeholder: initial, 'aria-describedby': `${key}-help ${key}-result`,
+  });
+  input.value = isSet ? value : '';
+  const about = [helpText(key), initial !== undefined && t('settings.default', { value: initial })].filter(Boolean).join(' ');
+  return h('div', { class: 'control-row' },
+    h('label', { for: key }, t(`settings.${key}`)),
+    h('p', { class: 'muted', id: `${key}-help` }, about),
+    h('div', { class: 'control' }, input), result(key));
+}
+
+function targets({ key, options, value }, app) {
+  const change = () => save(key, options.filter((id) => document.getElementById(`${key}-${id}`).checked), app);
+  return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
+    h('legend', {}, t(`settings.${key}`)),
+    h('p', { class: 'muted', id: `${key}-help` }, helpText(key)),
+    h('div', { class: 'control options' }, options.map((id) => h('label', { class: 'option' },
+      h('input', { type: 'checkbox', id: `${key}-${id}`, name: key, value: id, checked: value.includes(id), onchange: change }), harnessName(id)))),
+    result(key));
+}
+
+function plugins(connectable, app) {
+  const install = async (harness) => {
+    try {
+      installed.set(harness, await mutate('POST', '/api/connect', { harness }));
+    } catch (err) {
+      installed.set(harness, { error: errorText(err) });
+    }
+    await app.redraw();
+  };
+  const report = (harness) => {
+    const last = installed.get(harness);
+    if (!last) return null;
+    if (last.error) return notice('error', last.error);
+    return h('div', { class: 'next-steps', role: 'status' },
+      h('p', {}, t(last.status === 'written' ? 'settings.pluginDone' : 'settings.pluginCurrent', { path: last.configPath })),
+      h('ol', {}, last.nextSteps.map((step) => h('li', {}, h('code', {}, step)))));
+  };
+  return h('section', { class: 'control-row' },
+    h('h3', {}, t('settings.plugins')),
+    h('p', { class: 'muted' }, t('settings.pluginsText')),
+    h('ul', { class: 'control rows' }, connectable.map((id) => h('li', {},
+      h('div', { class: 'row-action' }, h('b', {}, harnessName(id)),
+        actionButton(t('settings.install'), t('settings.installing'), () => install(id), { id: `install-${id}`, 'aria-label': t('settings.installNamed', { agent: harnessName(id) }) })),
+      report(id)))));
+}
+
+export function render({ settings, connectable }, _route, app) {
+  const byKey = new Map(settings.map((s) => [s.key, s]));
+  const limits = settings.filter((s) => LIMITS.test(s.key));
   return h('div', {},
     pageHead(t('nav.settings'), t('settings.text')),
     h('div', { class: 'settings' },
-      h('section', { class: 'card' }, h('h2', {}, t('settings.appearance')), settings.map((s) => choice(s, app)))));
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.appearance')), Object.keys(LOOK).map((key) => look(byKey.get(key), app))),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.general')), GENERAL.map((key) => field(byKey.get(key), app))),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), plugins(connectable, app)),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.limits')), h('p', { class: 'muted card-note' }, t('settings.limitsText')),
+        h('details', { class: 'disclosure', id: 'limits', open: limitsOpen, ontoggle: (event) => { limitsOpen = event.target.open; } },
+          h('summary', {}, t('settings.limitsShow', { count: limits.length })),
+          limits.map((s) => field(s, app))))));
 }

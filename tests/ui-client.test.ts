@@ -96,7 +96,7 @@ function checkContrast(vars: Map<string, string>, side: number, theme: string): 
 test('Every message key in the client exists, and every message is used', async () => {
   const messages = ((await import(pathToFileURL(path.join(WEB_DIR, 'js', 'locales', 'en.js')).href)) as { default: Record<string, unknown> }).default;
   const code = urls('.js').filter((u) => !u.includes('/locales/')).map(text).join('\n');
-  const literal = new Set([...code.matchAll(/'([a-z]+(?:\.[A-Za-z-]+)+)'/g)].map((m) => m[1]).filter((k) => /^(nav|common|shell|error|compile|overview|severity|meter|badge|list|memory|files|output|sync|mode|agent|settings)\./.test(k)));
+  const literal = new Set([...code.matchAll(/'([a-z]+(?:\.[A-Za-z-]+)+)'/g)].map((m) => m[1]).filter((k) => /^(nav|common|shell|error|compile|overview|severity|meter|badge|list|memory|files|output|sync|mode|agent|settings|form|scope)\./.test(k)));
   for (const key of literal) assert.ok(key in messages, `missing message ${key}`);
   // `prefix.${name}` keys are built from data, so a message counts as used when a template can produce it.
   const templates = [...code.matchAll(/`([a-z]+\.[^`]*\$\{[^`]*)`/g)].map((m) => new RegExp(`^${m[1].split(/\$\{[^}]*\}/).map((s) => s.replaceAll('.', '\\.')).join('.+')}$`));
@@ -109,6 +109,8 @@ test('Every message key in the client exists, and every message is used', async 
     }
   }
 
+  // Sync settings have their own page, and the default vault cannot change from inside a vault.
+  for (const { key } of SETTINGS) assert.ok(`settings.${key}` in messages || /^(storage\.|defaultVaultDir$)/.test(key), `no label for ${key}`);
   for (const s of SETTINGS.filter((x) => x.key.startsWith('ui.') && x.type.kind === 'choice')) {
     for (const part of ['', '.help', ...(s.type as { options: readonly string[] }).options.map((o) => `.${o}`)]) assert.ok(`settings.${s.key}${part}` in messages, `${s.key}${part}`);
   }

@@ -101,6 +101,8 @@ const CONNECTORS: Record<string, Connector> = {
   },
 };
 
+export const CONNECTABLE_AGENTS = Object.keys(CONNECTORS);
+
 /** Replaces a user config, keeping the previous version as `.bak`. */
 function writeWithBackup(targetPath: string, content: string): { status: 'written' | 'skipped'; backupPath?: string } {
   if (!fs.lstatSync(targetPath, { throwIfNoEntry: false })) return { status: atomicWriteFileSync(targetPath, content) };

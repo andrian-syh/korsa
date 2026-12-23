@@ -36,6 +36,7 @@ import {
 } from '../src/sync/gdrive-oauth.js';
 import { installGitHooks, syncOptionalGit } from '../src/sync/git-layer.js';
 import { startUiServer } from '../src/ui/server.js';
+import { signIn } from './helpers/sign-in.js';
 
 test('Audit: CLI entrypoint resolves symlinks, config validates vault.id & estimator, paths reject control chars & directories', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-audit-s1-'));
@@ -484,6 +485,7 @@ test('Audit: MCP app tools, Web UI host/type/binary/catalog guards, and optional
 
   // Web UI guards
   const ui = await startUiServer({ vaultDir: vault, homeDir: home, port: 0, device: 'testbox' });
+  const fetch = await signIn(ui);
   try {
     // Missing Host header on raw HTTP/1.0 must return 403 from isAllowedHost.
     const rawStatus = await new Promise<number>((resolve, reject) => {

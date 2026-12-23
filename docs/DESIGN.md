@@ -14,6 +14,7 @@ The look is plain and modern: one sans-serif typeface, calm surfaces, and one ac
 | `src/ui/web/css/views.css` | Layout that belongs to one screen |
 | `src/ui/web/js/main.js` | Router, refresh, and the `VIEWS` table |
 | `src/ui/web/js/views/` | One module for each screen |
+| `src/ui/web/js/form.js` | Every form: labels, drafts, errors, and submit |
 | `src/ui/web/js/i18n.js`, `js/locales/` | Translations. No other module holds text for the user |
 | `src/ui/api.ts` | The `API_ROUTES` table behind the screens |
 | `src/ui/mcp-app.ts` | The Antigravity inspector. It follows the host theme and falls back to the same colors |
@@ -46,6 +47,13 @@ The user's choices are device settings (`ui.*`). The server writes them on `<htm
 - Weight and brightness mark the key phrase of a headline. Italics are not used.
 
 The font ships with the package under the SIL Open Font License, and its license file sits beside it. 
+## Layout
+
+- **One page edge.** Every screen fills the page column, up to `--page-max`. A card never sets its own maximum width. Only running text does, through `--reading-width`.
+- **One row for controls.** `.control-row` puts the label and its help in a 16rem column and the control beside them. Forms and Settings both use it inside `.control-rows`, and it stacks when its container is narrow.
+- **One control height.** Buttons, fields, and lists take `--control-height`. A field for several lines grows with its text.
+- **One list style.** A choice between known values is a `<select>` in a `.select` wrapper, which draws the arrow. Do not use `<datalist>`: browsers do not let a page style its arrow or its list. Firefox and touch devices show their own open list.
+
 ## Logo and icons
 
 The logo is a K built from the idea of korsa: one upright stem, the vault, branches out to nodes, the agents that read it. `assets/logo.svg` is its only source. The build copies it for the dashboard and the Antigravity plugin.
@@ -71,9 +79,11 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 
 - **One verdict first.** Overview opens with the most serious condition and its action: errors, then conflicts, then agent files to update, then all clear.
 - **Plain names.** The interface says Memory, Files, and Agent files. Internal terms such as Plane A stay out of it.
-- **Text is never lost.** An unsaved edit stays in memory for each file while the user moves around, and closing the tab asks first. A failed save keeps the text and shows the reason beside it.
+- **Text is never lost.** An unsaved edit stays in memory for each file or form while the user moves around, and closing the tab asks first. A failed save keeps the text and shows the reason beside it.
 - **No silent overwrite.** A save sends the version it started from in `If-Match`. When the file changed on disk, the server answers 412 and the user picks a version.
-- **Confirm only what cannot be undone.** Discarding text and resolving a conflict ask first, name the file, and focus Cancel.
+- **Confirm only a loss.** Discarding text, resolving a conflict, and deleting a file ask first, name the file, and focus Cancel.
+- **A way back.** Saving, restoring, and deleting keep the earlier version on this device, and the message says where to find it.
+- **Settings save at once.** The outcome appears beside the field, and an empty field returns to its default.
 - **Messages stay.** Results and errors appear in the page until dismissed. Nothing disappears on a timer.
 - **Every screen has a URL.** A file, a search, and a view can be bookmarked and survive a reload.
 - **A broken vault still opens.** Files keeps working when `korsa.yaml` cannot be read, so the mistake can be fixed there.
@@ -88,4 +98,4 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 
 ## Not included
 
-There is no command palette and no free color picker.
+There is no command palette, no free color picker, and no rendered preview of Markdown. The sync settings have their own page, and the default vault is changed with `korsa config`.

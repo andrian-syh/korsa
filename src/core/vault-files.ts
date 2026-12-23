@@ -1,0 +1,141 @@
+// Create, rename, delete, and restore vault items. The command line and the dashboard both call these.
+
+import path from 'node:path';
+import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
+import { listDeleted, listVersions, moveHistory, readVersion } from './history.js';
+import { validateKebabSlug, validatePortableRelPath } from './paths.js';
+import { isDerivedCatalogRelPath, isTextFile, listPlaneAFiles } from './plane-a.js';
+import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, saveVaultDoc, VaultDocError, type VaultWriteContext } from './vault-doc.js';
+
+export const NEW_ITEM_KINDS = ['rule', 'skill', 'agent'] as const;
+export type NewItemKind = (typeof NEW_ITEM_KINDS)[number];
+
+export interface VaultItem {
+  kind: NewItemKind | 'topic';
+  slug: string;
+}
+
+const KIND_OF_FOLDER = { rules: 'rule', agents: 'agent', topics: 'topic' } as const;
+
+/** The rule, skill, agent, or topic a path holds. Other files have a fixed name. */
+export function itemOf(relPath: string): VaultItem | null {
+  const skill = /^skills\/([^/]+)\/SKILL\.md$/.exec(relPath);
+  if (skill) return { kind: 'skill', slug: skill[1] };
+  const other = /^(?:shared|projects\/[^/]+)\/(rules|agents|topics)\/([^/]+)\.md$/.exec(relPath);
+  return other ? { kind: KIND_OF_FOLDER[other[1] as keyof typeof KIND_OF_FOLDER], slug: other[2] } : null;
+}
+
+/** Whether korsa lets a person delete the file. */
+export const isRemovable = (relPath: string) => relPath !== 'korsa.yaml' && !isDerivedCatalogRelPath(relPath);
+
+/** A skill is its whole folder. Every other item is one file. */
+function filesOf(vaultDir: string, relPath: string): string[] {
+  if (itemOf(relPath)?.kind !== 'skill') return [relPath];
+  const folder = relPath.slice(0, -'SKILL.md'.length);
+  return listPlaneAFiles(vaultDir).map((f) => f.relPath).filter((p) => p.startsWith(folder));
+}
+
+function requireBytes(vaultDir: string, relPath: string): Buffer {
+  const bytes = readVaultBytes(vaultDir, relPath);
+  if (!bytes) throw new VaultDocError('not-found', `Document not found: ${relPath}`);
+  return bytes;
+}
+
+/** Files that link to an item, so a rename or delete can name what it breaks. */
+export function findLinks(vaultDir: string, relPath: string): string[] {
+  const item = itemOf(relPath);
+  if (!item) return [];
+  const own = new Set(filesOf(vaultDir, relPath));
+  const link = `${item.kind} \`${item.slug}\``;
+  return listPlaneAFiles(vaultDir).filter((f) => {
+    if (own.has(f.relPath) || f.bytes > MAX_DOC_BYTES || isDerivedCatalogRelPath(f.relPath) || !isTextFile(f.relPath)) return false;
+    const text = readVaultBytes(vaultDir, f.relPath)?.toString('utf8') ?? '';
+    if (text.includes(link) || (item.kind === 'topic' && text.includes(`\`${item.slug}#`))) return true;
+    if (item.kind !== 'skill' || itemOf(f.relPath)?.kind !== 'agent') return false;
+    const { skills } = parseFrontmatter(text).data;
+    return (Array.isArray(skills) ? skills : String(skills ?? '').split(',')).some((s) => String(s).trim() === item.slug);
+  }).map((f) => f.relPath);
+}
+
+export async function createVaultItem(ctx: VaultWriteContext, options: {
+  kind: NewItemKind;
+  slug: string;
+  description: string;
+  /** Project that owns a rule or agent. Without one it is shared by every project. */
+  project?: string;
+}): Promise<{ path: string }> {
+  const { kind } = options;
+  const slug = validateKebabSlug(options.slug, `${kind} name`);
+  const description = options.description.replace(/\s+/g, ' ').trim();
+  if (!description) throw new Error(`A new ${kind} needs a description, because agents read it to decide when to use the ${kind}`);
+  const base = options.project ? `projects/${validateKebabSlug(options.project, 'project')}` : 'shared';
+  const relPath = kind === 'skill' ? `skills/${slug}/SKILL.md` : `${base}/${kind}s/${slug}.md`;
+  if (readVaultBytes(ctx.vaultDir, relPath)) throw new VaultDocError('exists', `"${relPath}" already exists`);
+
+  const fields = kind === 'rule' ? { id: slug, description, trigger: 'model_decision', priority: 2 } : { name: slug, description };
+  const title = slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
+  await changeVaultFiles(ctx, new Map([[relPath, formatMarkdownWithFrontmatter(fields, `# ${title}`)]]));
+  return { path: relPath };
+}
+
+/** Changes the name in the frontmatter without touching the rest of the file. */
+function withName(raw: string, item: VaultItem, slug: string): string {
+  const field = item.kind === 'skill' || item.kind === 'agent' ? 'name' : 'id';
+  if (parseFrontmatter(raw).data[field] !== item.slug) return raw;
+  return normalizeLf(raw).replace(new RegExp(`^${field}:.*$`, 'm'), `${field}: ${slug}`);
+}
+
+export async function renameVaultItem(ctx: VaultWriteContext, relPath: string, newSlug: string): Promise<{ path: string; linkedFrom: string[] }> {
+  const from = validatePortableRelPath(relPath);
+  const item = itemOf(from);
+  if (!item) throw new VaultDocError('read-only', `"${from}" has a fixed name. Only rules, skills, agents, and topics can be renamed`);
+  const slug = validateKebabSlug(newSlug, `${item.kind} name`);
+  const rename = (p: string) => (item.kind === 'skill' ? `skills/${slug}/${p.slice(`skills/${item.slug}/`.length)}` : path.posix.join(path.posix.dirname(p), `${slug}.md`));
+  const to = rename(from);
+  if (to === from) return { path: from, linkedFrom: [] };
+  // A file system that ignores case finds the old file under a name that differs only in case.
+  if (to.toLowerCase() !== from.toLowerCase() && readVaultBytes(ctx.vaultDir, to)) throw new VaultDocError('exists', `"${to}" already exists`);
+
+  const bytes = requireBytes(ctx.vaultDir, from);
+  const linkedFrom = findLinks(ctx.vaultDir, from);
+  const files = filesOf(ctx.vaultDir, from);
+  const removed = files.map((p) => [p, null] as const);
+  const added = files.map((p) => [rename(p), p === from ? withName(bytes.toString('utf8'), item, slug) : requireBytes(ctx.vaultDir, p)] as const);
+  await changeVaultFiles(ctx, new Map<string, string | Buffer | null>([...removed, ...added]));
+  for (const p of files) moveHistory(ctx, p, rename(p));
+  return { path: to, linkedFrom };
+}
+
+export async function deleteVaultItem(ctx: VaultWriteContext, relPath: string, baseSha256?: string): Promise<{ deleted: string[]; linkedFrom: string[] }> {
+  const rel = validatePortableRelPath(relPath);
+  if (!isRemovable(rel)) throw new VaultDocError('read-only', `"${rel}" cannot be deleted, because korsa needs it`);
+  requireBytes(ctx.vaultDir, rel);
+  const linkedFrom = findLinks(ctx.vaultDir, rel);
+  const deleted = filesOf(ctx.vaultDir, rel);
+  await changeVaultFiles(ctx, new Map(deleted.map((p) => [p, null])), baseSha256 === undefined ? undefined : { relPath: rel, sha256: baseSha256 });
+  return { deleted, linkedFrom };
+}
+
+/** Brings back one version, by default the newest. A deleted skill returns with every file deleted with it. */
+export async function restoreVaultItem(ctx: VaultWriteContext, relPath: string, versionId?: string, baseSha256?: string): Promise<{ restored: string[] }> {
+  const rel = validatePortableRelPath(relPath);
+  const id = versionId ?? listVersions(ctx, rel)[0]?.id;
+  const content = id === undefined ? null : readVersion(ctx, rel, id);
+  if (!id || !content) throw new VaultDocError('not-found', `No earlier version of "${rel}" was found on this device`);
+  if (readVaultBytes(ctx.vaultDir, rel)) {
+    await saveVaultDoc({ ...ctx, relPath: rel, content: content.toString('utf8'), baseSha256 });
+    return { restored: [rel] };
+  }
+  const changes = new Map<string, Buffer>([[rel, content]]);
+  if (itemOf(rel)?.kind === 'skill') {
+    const folder = rel.slice(0, -'SKILL.md'.length);
+    const batch = id.slice(0, 13);
+    for (const { path: p, version } of listDeleted(ctx)) {
+      if (p === rel || !p.startsWith(folder) || !version.id.startsWith(batch)) continue;
+      const bytes = readVersion(ctx, p, version.id);
+      if (bytes) changes.set(p, bytes);
+    }
+  }
+  await changeVaultFiles(ctx, changes);
+  return { restored: [...changes.keys()] };
+}
