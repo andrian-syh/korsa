@@ -7,7 +7,7 @@ What korsa reads, stores, and sends, how it limits agents, and how to report a v
 | Version | Security fixes |
 | :--- | :--- |
 | The newest `1.0.0` beta | Yes |
-| Earlier betas | No. Install `korsa@beta`. |
+| Earlier betas | No. Install `@andrian-syh/korsa@beta`. |
 
 No one outside the project has audited korsa. The approval prompts of the agent plugins have not been confirmed in live sessions yet; [Beta status](README.md#beta-status) lists every untested area.
 
@@ -101,7 +101,7 @@ Two paths have less protection. The handoff summary in `AGENTS.md` is plain text
 ## Install and supply-chain verification
 
 - korsa has two runtime dependencies, `yaml` and `smol-toml`, no native addons, and no install scripts.
-- Official releases come from [andrian-syh/korsa](https://github.com/andrian-syh/korsa) on GitHub and [korsa](https://www.npmjs.com/package/korsa) on npm.
+- Official releases come from [andrian-syh/korsa](https://github.com/andrian-syh/korsa) on GitHub and [@andrian-syh/korsa](https://www.npmjs.com/package/@andrian-syh/korsa) on npm. A package named `korsa` without that scope is not from this project.
 - The dashboard loads nothing from other servers. Its font ships in the package with its license, and its icons are part of korsa.
 
 Verify the registry signatures of installed packages:

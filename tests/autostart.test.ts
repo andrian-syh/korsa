@@ -97,7 +97,7 @@ test('Start at login refuses a temporary npx install and reports a scheduler tha
   const target = { homeDir: home, vaultDir: vault, port: 4400 };
   for (const cli of ['C:\\Users\\a\\AppData\\Local\\npm-cache\\_npx\\1f\\node_modules\\korsa\\dist\\cli.js', '/home/a/.cache/pnpm/dlx-12/node_modules/korsa/dist/cli.js']) {
     assert.ok(isTemporaryInstall(cli), cli);
-    assert.throws(() => enableAutostart(target, () => assert.fail('must not run'), cli), /npm install -g korsa/);
+    assert.throws(() => enableAutostart(target, () => assert.fail('must not run'), cli), /npm install -g @andrian-syh\/korsa@beta/);
   }
   assert.equal(isTemporaryInstall('/usr/lib/node_modules/korsa/dist/cli.js'), false);
   if (process.platform !== 'darwin') {

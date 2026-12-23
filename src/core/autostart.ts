@@ -168,7 +168,7 @@ export function enableAutostart(
   const { homeDir, port, extraArgs = [] } = target;
   const vaultDir = path.resolve(target.vaultDir);
   if (isTemporaryInstall(cliPath)) {
-    throw new Error('korsa runs from a temporary npx folder, which can disappear. Install it with "npm install -g korsa@beta", then turn this on.');
+    throw new Error('korsa runs from a temporary npx folder, which can disappear. Install it with "npm install -g @andrian-syh/korsa@beta", then turn this on.');
   }
   if (!fs.existsSync(resolvePlaneAPaths(vaultDir).vaultConfigFile)) {
     throw new Error(`No korsa.yaml at "${vaultDir}". Pass --vault <dir> or run "korsa init" first.`);

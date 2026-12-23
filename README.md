@@ -6,7 +6,7 @@
 
 One plain-text source for the rules, skills, and memory that your AI coding agents read.
 
-[![npm](https://img.shields.io/npm/v/korsa/beta?color=CB3837&label=npm)](https://www.npmjs.com/package/korsa)
+[![npm](https://img.shields.io/npm/v/@andrian-syh/korsa/beta?color=CB3837&label=npm)](https://www.npmjs.com/package/@andrian-syh/korsa)
 [![CI](https://github.com/andrian-syh/korsa/actions/workflows/ci.yml/badge.svg)](https://github.com/andrian-syh/korsa/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/andrian-syh/korsa?color=blue)](LICENSE)
 
@@ -83,7 +83,7 @@ Before you turn on sync or update, save a copy of the vault with `korsa export b
 Prerequisite: Node.js 20 or later (`node --version`). This creates a vault, makes it the default for this device, and writes the agent files into it:
 
 ```bash
-npm install -g korsa@beta
+npm install -g @andrian-syh/korsa@beta
 korsa init ./my-vault --project app
 korsa setup --vault ./my-vault --yes
 korsa sync

@@ -442,7 +442,7 @@ export default {
   'settings.autostart': 'Start at login',
   'settings.autostart.help': 'Keeps this dashboard ready after you log in to this computer, without a window. It starts at the next login.',
   'settings.autostart.on': 'Start the dashboard',
-  'settings.autostart.temporary': 'korsa runs from a temporary npx folder. Install it with `npm install -g korsa@beta` to use this.',
+  'settings.autostart.temporary': 'korsa runs from a temporary npx folder. Install it with `npm install -g @andrian-syh/korsa@beta` to use this.',
   'settings.autostart.node-missing': 'Node.js is no longer where it was, so the dashboard cannot start. Turn this off and on again.',
   'settings.autostart.korsa-missing': 'korsa is no longer where it was, so the dashboard cannot start. Turn this off and on again.',
   'settings.autostart.other-vault': 'Another vault starts at login. Turn this off and on again to use this one.',

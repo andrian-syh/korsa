@@ -31,7 +31,7 @@ npm test
 
 ## Release state
 
-korsa is in beta, published under the npm tag `beta`. Install commands in documents and messages say `korsa@beta`. `README.md` lists what is not tested yet; take a row out only after that test ran.
+korsa is in beta, published under the npm tag `beta`. Install commands in documents and messages say `@andrian-syh/korsa@beta`. `README.md` lists what is not tested yet; take a row out only after that test ran.
 
 ## Boundaries
 

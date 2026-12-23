@@ -15,7 +15,7 @@ Start with [the CLI](#the-cli), then open the section for each agent you use.
 ### Install
 
 ```bash
-npm install -g korsa@beta
+npm install -g @andrian-syh/korsa@beta
 korsa init ./my-vault --project app
 korsa setup --vault ./my-vault --yes
 ```
@@ -49,18 +49,18 @@ A beta can change the vault format. Save a copy of the vault, then install the n
 
 ```bash
 korsa export backup.zip
-npm install -g korsa@beta
+npm install -g @andrian-syh/korsa@beta
 korsa --version
 ```
 
 Read the entries marked **Breaking** in the [changelog](CHANGELOG.md), then run `korsa sync`. For each installed plugin, run its `korsa connect` command again.
 
-To go back, install the earlier version by number, such as `npm install -g korsa@1.0.0-beta.1`, and import the copy into an empty folder with `korsa import backup.zip --vault <dir>`.
+To go back, install the earlier version by number, such as `npm install -g @andrian-syh/korsa@1.0.0-beta.1`, and import the copy into an empty folder with `korsa import backup.zip --vault <dir>`.
 
 ### Uninstall
 
 ```bash
-npm uninstall -g korsa
+npm uninstall -g @andrian-syh/korsa
 ```
 
 Your vault and the files korsa wrote stay on disk, and so do the settings and caches of this device. `korsa doctor` prints those folders; run it before you uninstall if you want to delete them.
@@ -377,7 +377,7 @@ The same check in GitHub Actions:
 
 ```yaml
 - name: Check the korsa vault
-  run: npx --yes korsa@beta check --vault . --strict
+  run: npx --yes @andrian-syh/korsa@beta check --vault . --strict
 ```
 
 `--strict` treats warnings as errors.

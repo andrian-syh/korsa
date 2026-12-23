@@ -1,5 +1,5 @@
 {
-  "name": "korsa",
+  "name": "@andrian-syh/korsa",
   "version": "1.0.0-beta.1",
   "description": "One plain-text source for the rules, skills, and memory that your AI coding agents read.",
   "license": "MIT",
@@ -52,5 +52,8 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.8.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
