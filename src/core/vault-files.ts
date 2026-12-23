@@ -29,17 +29,25 @@ export function itemOf(relPath: string): VaultItem | null {
 /** Whether korsa lets a person delete the file. */
 export const isRemovable = (relPath: string) => relPath !== 'korsa.yaml' && !isDerivedCatalogRelPath(relPath);
 
+/** The name without case and look-alike letters: macOS opens `hooks.yaml` under a name with a long s (U+017F). */
+const foldedName = (relPath: string) => validatePortableRelPath(relPath).normalize('NFKC').toLowerCase();
+
 /**
  * Throws when an agent must not change the file itself. Memory has its own tools, which keep every
  * line, and an agent that could write settings or commands could give itself more rights.
  */
 export function assertAgentMayChange(relPath: string): void {
-  // A file system that ignores case opens the same file under another spelling.
-  const rel = validatePortableRelPath(relPath).toLowerCase();
+  const rel = foldedName(relPath);
   if (isDerivedCatalogRelPath(rel)) throw new VaultDocError('read-only', `"${relPath}" is generated from the memory of the project`);
   if (isMemoryRelPath(rel)) {
     throw new VaultDocError('read-only', `"${relPath}" is memory. Use korsa_memory_add, korsa_memory_patch, korsa_decision_add, or korsa_handoff_set, which keep what was there`);
   }
+  assertNoSettings(relPath);
+}
+
+/** Throws for a file that holds settings or starts programs, whatever way an agent would change it. */
+export function assertNoSettings(relPath: string): void {
+  const rel = foldedName(relPath);
   if (rel === 'korsa.yaml' || runsCommands(rel)) {
     throw new VaultDocError('read-only', `Only a person changes "${relPath}", because it holds settings or starts programs. Tell them what to change and why`);
   }
@@ -50,7 +58,7 @@ export async function writeVaultFile(ctx: VaultWriteContext, options: { relPath:
   const { relPath, content, baseSha256 } = options;
   if (!content.trim()) throw new VaultDocError('invalid', `"${relPath}" would be empty. Delete the file instead`);
   requireBase(ctx.vaultDir, relPath, baseSha256);
-  return saveVaultDoc({ ...ctx, relPath, content, baseSha256 });
+  return saveVaultDoc({ ...ctx, relPath, content, baseSha256: baseSha256 ?? null });
 }
 
 export function requireBase(vaultDir: string, relPath: string, baseSha256: string | undefined): void {
@@ -105,7 +113,7 @@ export async function createVaultItem(ctx: VaultWriteContext, options: {
 
   const fields = kind === 'rule' ? { id: slug, description, trigger: 'model_decision', priority: 2 } : { name: slug, description };
   const title = slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
-  await changeVaultFiles(ctx, new Map([[relPath, formatMarkdownWithFrontmatter(fields, `# ${title}`)]]));
+  await changeVaultFiles(ctx, new Map([[relPath, formatMarkdownWithFrontmatter(fields, `# ${title}`)]]), { relPath, sha256: null });
   return { path: relPath };
 }
 
@@ -124,12 +132,11 @@ export async function renameVaultItem(ctx: VaultWriteContext, relPath: string, n
   const rename = (p: string) => (item.kind === 'skill' ? `skills/${slug}/${p.slice(`skills/${item.slug}/`.length)}` : path.posix.join(path.posix.dirname(p), `${slug}.md`));
   const to = rename(from);
   if (to === from) return { path: from, linkedFrom: [] };
-  // A file system that ignores case finds the old file under a name that differs only in case.
-  if (to.toLowerCase() !== from.toLowerCase() && readVaultBytes(ctx.vaultDir, to)) throw new VaultDocError('exists', `"${to}" already exists`);
-
   const linkedFrom = findLinks(ctx.vaultDir, from);
   // A fact added to a topic between the read and the write would stay behind under the old name.
   const { files, saved } = withVaultLock(ctx.vaultDir, () => {
+    // A file system that ignores case finds the old file under a name that differs only in case.
+    if (to.toLowerCase() !== from.toLowerCase() && readVaultBytes(ctx.vaultDir, to)) throw new VaultDocError('exists', `"${to}" already exists`);
     const bytes = requireBytes(ctx.vaultDir, from);
     const files = filesOf(ctx.vaultDir, from);
     const removed = files.map((p) => [p, null] as const);

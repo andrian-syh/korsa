@@ -4,7 +4,7 @@ import { normalizeLf } from './frontmatter.js';
 import { atomicWriteFileSync, sha256, toWriteBuffer } from './fs-atomic.js';
 import { keepVersions, type HistoryContext } from './history.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from './paths.js';
-import { isAlias, isDerivedCatalogRelPath, isPlaneARelPath } from './plane-a.js';
+import { isAlias, isDerivedCatalogRelPath, isIgnoredName, isPlaneARelPath } from './plane-a.js';
 import { assertNoSecretsInBytes } from './secrets.js';
 import { withVaultLock } from './vault-lock.js';
 
@@ -86,8 +86,8 @@ const messageOf = (err: unknown) => (err instanceof Error ? err.message : String
 function removeFile(vaultDir: string, abs: string): void {
   fs.rmSync(abs, { force: true });
   const skillsDir = path.join(path.resolve(vaultDir), 'skills');
-  for (let dir = path.dirname(abs); dir.startsWith(skillsDir + path.sep) && fs.existsSync(dir) && fs.readdirSync(dir).length === 0; dir = path.dirname(dir)) {
-    fs.rmdirSync(dir);
+  for (let dir = path.dirname(abs); dir.startsWith(skillsDir + path.sep) && fs.existsSync(dir) && fs.readdirSync(dir).every((name) => name !== '.git' && isIgnoredName(name)); dir = path.dirname(dir)) {
+    fs.rmSync(dir, { recursive: true });
   }
 }
 
@@ -98,7 +98,8 @@ function removeFile(vaultDir: string, abs: string): void {
 export async function changeVaultFiles(
   ctx: VaultWriteContext,
   changes: ReadonlyMap<string, string | Buffer | null>,
-  base?: { relPath: string; sha256: string },
+  /** `sha256` is null for a file that must not exist yet. */
+  base?: { relPath: string; sha256: string | null },
 ): Promise<void> {
   type Change = { rel: string; abs: string; next: Buffer | null; previous: Buffer | null };
   // Removing first lets a rename change only the case of a name.
@@ -114,7 +115,8 @@ export async function changeVaultFiles(
       return { rel, abs, next, previous: readVaultBytes(ctx.vaultDir, rel) };
     });
     const seen = found.find((f) => f.rel === base?.relPath);
-    if (base && seen && (!seen.previous || sha256(seen.previous) !== base.sha256)) {
+    if (base && seen && (seen.previous && sha256(seen.previous)) !== base.sha256) {
+      if (base.sha256 === null) throw new VaultDocError('exists', `"${seen.rel}" already exists. Read it first, and send the sha256 you got`);
       throw new VaultDocError('stale', seen.previous ? `"${seen.rel}" changed on disk after it was opened` : `"${seen.rel}" was deleted after it was opened`);
     }
     keepVersions(ctx, found.flatMap((f) => (f.previous ? [{ relPath: f.rel, content: f.previous }] : [])));
@@ -153,8 +155,8 @@ export async function changeVaultFiles(
 export async function saveVaultDoc(options: VaultWriteContext & {
   relPath: string;
   content: string;
-  /** Hash the edit started from. The save is refused when the file on disk no longer matches it. */
-  baseSha256?: string;
+  /** Hash the edit started from, or null for a new file. The save is refused when the file on disk no longer matches it. */
+  baseSha256?: string | null;
 }): Promise<{ path: string; status: 'written' | 'skipped'; sha256: string }> {
   const { rel, abs } = locate(options.vaultDir, options.relPath);
   if (isDerivedCatalogRelPath(rel)) {

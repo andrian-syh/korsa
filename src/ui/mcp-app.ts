@@ -111,6 +111,7 @@ export function renderMcpAppHtml(): string {
   }
 
   window.addEventListener('message', (ev) => {
+    if (ev.source !== window.parent) return;
     const msg = ev.data;
     if (!msg || msg.jsonrpc !== '2.0') return;
     if (msg.id !== undefined && pending.has(msg.id)) {
@@ -198,7 +199,13 @@ export function renderMcpAppHtml(): string {
       const q = input.value.trim();
       if (!q) return;
       statusEl.textContent = 'Searching...';
-      const data = await callTool('korsa_app_recall', { query: q, limit: 6 });
+      let data;
+      try {
+        data = await callTool('korsa_app_recall', { query: q, limit: 6 });
+      } catch (e) {
+        statusEl.textContent = 'Search failed: ' + e.message;
+        return;
+      }
       statusEl.textContent = (data.count || 0) + ' hit(s)';
       const hits = data.hits || [];
       results.replaceChildren(
@@ -240,16 +247,21 @@ export function renderMcpAppHtml(): string {
       return;
     }
     const ta = document.createElement('textarea');
-    ta.value = activeDoc.content || '';
+    // Another tab or a refresh draws this again, so what was typed stays with the document.
+    ta.value = activeDoc.draft ?? activeDoc.content ?? '';
+    ta.addEventListener('input', () => { activeDoc.draft = ta.value; });
     ta.setAttribute('aria-label', 'Contents of ' + activeDoc.path);
     const saveBtn = el('button', 'btn primary', 'Save');
     saveBtn.addEventListener('click', async () => {
       try {
-        const saved = await callTool('korsa_app_doc_save', { path: activeDoc.path, content: ta.value, baseSha256: activeDoc.sha256 });
-        activeDoc.content = ta.value;
-        activeDoc.sha256 = saved.sha256;
-        statusEl.textContent = 'Saved ' + activeDoc.path;
+        const doc = activeDoc;
+        const sent = ta.value;
+        const saved = await callTool('korsa_app_doc_save', { path: doc.path, content: sent, baseSha256: doc.sha256 });
+        doc.content = sent;
+        doc.sha256 = saved.sha256;
+        if (doc.draft === sent) delete doc.draft;
         await refreshOverview();
+        statusEl.textContent = 'Saved ' + doc.path;
       } catch (e) {
         statusEl.textContent = 'Not saved. ' + e.message;
       }
@@ -312,7 +324,7 @@ export function renderMcpAppHtml(): string {
     render();
   });
 
-  document.getElementById('btn-refresh').addEventListener('click', refreshOverview);
+  document.getElementById('btn-refresh').addEventListener('click', () => refreshOverview().catch((e) => { statusEl.textContent = 'Refresh failed: ' + e.message; }));
   document.getElementById('btn-sync').addEventListener('click', async () => {
     try {
       const res = await callTool('korsa_app_sync', {});

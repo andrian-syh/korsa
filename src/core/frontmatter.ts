@@ -12,6 +12,11 @@ export function normalizeLf(raw: string): string {
   return raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 }
 
+/** Cuts text without leaving half of an emoji, which strict JSON parsers refuse. */
+export function clip(text: string, max: number): string {
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /**
  * Split a Markdown document into its YAML frontmatter object and body.
  * - `strict: true` (compiler & writers): throws on unterminated blocks, invalid YAML, or non-object YAML

@@ -79,6 +79,11 @@ const SHORT_MAP: Record<string, string> = {
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
+  const setValue = (key: string, value: string) => {
+    // Taking only the last one would leave out part of the request without a word.
+    if (flags[key] !== undefined) throw new Error(`Flag --${key} was given twice. Pass it once; a list takes commas, such as a,b`);
+    flags[key] = value;
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -108,7 +113,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
         if (val === undefined || (inlineVal === undefined && val.startsWith('--'))) {
           throw new Error(`Flag --${key} requires a value`);
         }
-        flags[key] = val;
+        setValue(key, val);
         continue;
       }
 
@@ -128,7 +133,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
         if (val === undefined || val.startsWith('--')) {
           throw new Error(`Flag -${short} (--${mapped}) requires a value`);
         }
-        flags[mapped] = val;
+        setValue(mapped, val);
       }
       continue;
     }

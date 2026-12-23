@@ -60,6 +60,7 @@ export function cmdInit(args: ParsedArgs): number {
     sync,
     targets: targets.length > 0 ? targets : undefined,
     force: boolFlag(args.flags, 'force'),
+    homeDir: stringFlag(args.flags, 'home'),
   });
 
   if (boolFlag(args.flags, 'json')) {

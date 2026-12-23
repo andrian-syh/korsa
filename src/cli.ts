@@ -126,6 +126,10 @@ export function isCliEntrypoint(argv1: string | undefined, moduleUrl: string): b
 
 const isMain = isCliEntrypoint(process.argv[1], import.meta.url);
 if (isMain) {
+  // A reader such as `head` closes the pipe early. The command still finishes and keeps its exit code.
+  process.stdout.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EPIPE') throw err;
+  });
   runCli(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

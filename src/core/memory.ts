@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
+import { clip, formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
 import { atomicWriteFileSync } from './fs-atomic.js';
 import { keepVersions } from './history.js';
 import { assertNoSymlinkEscape, toPosixRelPath, validateKebabSlug, validatePortableSegment } from './paths.js';
@@ -120,7 +120,7 @@ export function liveDecisions(decisions: readonly MemoryDecisionDoc[]): MemoryDe
 }
 
 const wordSet = (text: string): Set<string> =>
-  new Set(text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]{2,}/gu) ?? []);
+  new Set(text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{2,}/gu) ?? []);
 
 export function findSimilarEntry(
   entries: readonly TopicEntry[],
@@ -234,10 +234,10 @@ function extractWorkingSummary(body: string): string {
       if (inObjective) break;
       continue;
     }
-    if (inObjective) return line.replace(/^[-*]\s+/, '').slice(0, 160);
+    if (inObjective) return clip(line.replace(/^[-*]\s+/, ''), 160);
   }
   const fallback = lines.find((l) => l && !l.startsWith('#'));
-  return (fallback ?? 'No active summary').replace(/^[-*]\s+/, '').slice(0, 160);
+  return clip((fallback ?? 'No active summary').replace(/^[-*]\s+/, ''), 160);
 }
 
 export function loadProjectMemory(vaultDir: string, project: string): LoadedProjectMemory {
@@ -468,7 +468,7 @@ export const addTopicEntry = locked(function addEntry(options: {
       updated: timestamp.slice(0, 10),
       tags: (options.tags ?? []).map(cleanScalar).filter(Boolean),
       aliases: (options.aliases ?? []).map(cleanScalar).filter(Boolean),
-      summary: (options.summary?.trim() ? cleanScalar(options.summary) : `Reference facts for ${slug}.`).slice(0, 160),
+      summary: clip(options.summary?.trim() ? cleanScalar(options.summary) : `Reference facts for ${slug}.`, 160),
     };
     const rendered = formatMarkdownWithFrontmatter(fm, line);
     assertNoSecrets(rendered, relPath);
@@ -549,6 +549,12 @@ export const createDecision = locked((options: {
   assertNoSymlinkEscape(options.vaultDir, dirAbs, 'decisions');
   fs.mkdirSync(dirAbs, { recursive: true });
 
+  // A mistyped id would leave the old decision in force beside the new one.
+  const supersedes = (options.supersedes ?? []).map((s) => s.trim()).filter(Boolean);
+  const homes = [dirAbs, path.join(path.resolve(options.vaultDir), 'shared', 'decisions')];
+  const unknown = supersedes.filter((s) => !DECISION_FILE_RE.test(s) || !homes.some((dir) => fs.existsSync(path.join(dir, `${s}.md`))));
+  if (unknown.length > 0) throw new Error(`There is no decision ${unknown.join(', ')}. Use the full id, such as "0001-storage"`);
+
   let maxNum = 0;
   for (const name of fs.readdirSync(dirAbs)) {
     const m = /^(\d{4})-/.exec(name);
@@ -585,10 +591,10 @@ export const createDecision = locked((options: {
     status: 'accepted',
     date,
     ...(options.actor ? { by: options.actor } : {}),
-    tags: options.tags ?? [],
+    tags: (options.tags ?? []).map(clean).filter(Boolean),
     aliases: [],
-    summary: clean(options.summary).slice(0, 160),
-    ...(options.supersedes && options.supersedes.length > 0 ? { supersedes: options.supersedes } : {}),
+    summary: clip(clean(options.summary), 160),
+    ...(supersedes.length > 0 ? { supersedes } : {}),
   };
   const rendered = formatMarkdownWithFrontmatter(fm, bodyLines.join('\n'));
   const relPath = toPosixRelPath(path.relative(path.resolve(options.vaultDir), fileAbs));
@@ -617,25 +623,27 @@ export const writeWorkingHandoff = locked((options: {
   const harness = validateKebabSlug(options.harness, 'harness');
   const updatedAt = options.updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const clean = (s: string) => redactPrivate(normalizeLf(s)).trim();
+  // Each item is one line, and a heading inside the objective would end its section.
+  const item = (s: string) => `- ${clean(s).replace(/\s*\n\s*/g, ' ')}`;
 
   const bodyLines = [
     '## Current Objective',
-    clean(options.objective) || 'No active objective recorded.',
+    clean(options.objective).replace(/^## /gm, '### ') || 'No active objective recorded.',
     '',
     '## Next Steps',
-    ...(options.nextSteps?.length ? options.nextSteps.map((s) => `- ${clean(s)}`) : ['- None recorded.']),
+    ...(options.nextSteps?.length ? options.nextSteps.map(item) : ['- None recorded.']),
     '',
     '## Active Files',
     ...(options.activeFiles?.length ? options.activeFiles.map((s) => `- ${toPosixRelPath(clean(s))}`) : ['- None recorded.']),
     '',
     '## Blockers',
-    ...(options.blockers?.length ? options.blockers.map((s) => `- ${clean(s)}`) : ['- None.']),
+    ...(options.blockers?.length ? options.blockers.map(item) : ['- None.']),
   ];
 
   const fm: Record<string, unknown> = {
     device,
     harness,
-    branch: (options.branch ?? 'main').trim() || 'main',
+    branch: clean(options.branch ?? 'main') || 'main',
     status: options.status ?? 'active',
     updated_at: updatedAt,
   };
@@ -731,7 +739,7 @@ export function renderProjectCatalog(memory: LoadedProjectMemory): string {
           path: t.relPath,
           entries: liveEntries(t.entries).length,
           tags: t.tags,
-          summary: t.summary.slice(0, 160),
+          summary: clip(t.summary, 160),
         };
       }),
     decisions: liveDecisions(memory.decisions)
@@ -740,7 +748,7 @@ export function renderProjectCatalog(memory: LoadedProjectMemory): string {
         id: d.id,
         path: d.relPath,
         date: d.date,
-        summary: d.summary.slice(0, 160),
+        summary: clip(d.summary, 160),
       })),
     working: memory.working
       .filter((w) => w.status !== 'completed')
@@ -749,7 +757,7 @@ export function renderProjectCatalog(memory: LoadedProjectMemory): string {
         branch: w.branch,
         status: w.status,
         updated_at: w.updatedAt,
-        summary: w.summary.slice(0, 160),
+        summary: clip(w.summary, 160),
       })),
   };
   return `${YAML.stringify(catalog, { lineWidth: 0 }).trimEnd()}\n`;
@@ -850,6 +858,12 @@ export function mergeTopicMarkdown(
     const collisions = [...localCollisions, ...remoteCollisions];
     if (collisions.length > 0) {
       return { ok: false, reason: `Different facts share id ${collisions.join(', ')}; manual conflict resolution required` };
+    }
+
+    const localTexts = new Map(localEntries.map((e) => [e.id, e.text.replace(/\s+/g, ' ')]));
+    const reworded = remoteEntries.filter((e) => localTexts.has(e.id) && localTexts.get(e.id) !== e.text.replace(/\s+/g, ' '));
+    if (reworded.length > 0) {
+      return { ok: false, reason: `The text of ${reworded.map((e) => e.id).join(', ')} differs between both versions; manual conflict resolution required` };
     }
 
     const localSup = supersededIds(localEntries);

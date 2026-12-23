@@ -22,8 +22,8 @@ import {
 } from '../core/recall.js';
 import { assertNoSecrets } from '../core/secrets.js';
 import { planSync } from '../core/sync-plan.js';
-import { readVaultDoc, saveVaultDoc, VaultDocError } from '../core/vault-doc.js';
-import { assertAgentMayChange, deleteVaultItem, requireBase, writeVaultFile } from '../core/vault-files.js';
+import { readVaultDoc, VaultDocError } from '../core/vault-doc.js';
+import { assertAgentMayChange, assertNoSettings, deleteVaultItem, requireBase, writeVaultFile } from '../core/vault-files.js';
 import { KORSA_VERSION } from '../core/version.js';
 import { resolveConflict } from '../sync/provider.js';
 import { loadConflicts } from '../sync/sync-store.js';
@@ -316,6 +316,28 @@ function agentOf(ctx: McpRuntimeContext, params: Record<string, unknown> | undef
   return (typeof name === 'string' && name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '')) || 'mcp';
 }
 
+interface ArgumentSchema {
+  properties: Record<string, { type: string; enum?: readonly string[]; items?: { type: string; enum?: readonly string[] } }>;
+  required?: readonly string[];
+}
+
+/** Refuses arguments that do not fit the schema. Dropping them would report a write as done with a part missing. */
+function checkArguments(schema: ArgumentSchema, args: Record<string, unknown>): void {
+  const fits = (value: unknown, { type, enum: options }: { type: string; enum?: readonly string[] }) =>
+    (type === 'array' ? Array.isArray(value) : typeof value === type) && (!options || options.includes(value as string));
+  for (const [name, spec] of Object.entries(schema.properties)) {
+    const value = args[name];
+    if (value === undefined || value === null) {
+      if (schema.required?.includes(name)) throw new VaultDocError('invalid', `"${name}" is missing`);
+      continue;
+    }
+    const { items } = spec;
+    if (fits(value, spec) && (!items || (value as unknown[]).every((v) => fits(v, items)))) continue;
+    const { type, enum: options } = items ?? spec;
+    throw new VaultDocError('invalid', `"${name}" must be ${items ? 'a list, with each item ' : ''}${options ? `one of: ${options.join(', ')}` : `a ${type}`}`);
+  }
+}
+
 function asStringArray(val: unknown): string[] {
   return Array.isArray(val) ? val.map((v) => String(v).trim()).filter(Boolean) : [];
 }
@@ -504,7 +526,9 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         : {}) as Record<string, unknown>;
       const agent = agentOf(ctx, req.params);
       const actor = `${agent}:${ctx.device}`;
-      if (!getVisibleMcpTools(ctx).some((t) => t.name === toolName)) return err(-32601, `Unknown MCP tool "${toolName}"`);
+      const tool = getVisibleMcpTools(ctx).find((t) => t.name === toolName);
+      if (!tool) return err(-32601, `Unknown MCP tool "${toolName}"`);
+      checkArguments(tool.inputSchema, args);
 
       if (toolName === 'korsa_recall' || toolName === 'korsa_app_recall') {
         const query = typeof args.query === 'string' ? args.query : '';
@@ -671,6 +695,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       if (toolName === 'korsa_app_doc_read') {
         if (typeof args.path !== 'string') return err(-32602, 'Expected string "path"');
         const doc = readVaultDoc(ctx.vaultDir, args.path);
+        assertNoSecrets(doc.content, doc.path);
         const data = { path: doc.path, content: doc.content, sha256: doc.sha256, fileUri: pathToFileURL(doc.absPath).href };
         return ok({ content: [{ type: 'text', text: doc.path }], structuredContent: data });
       }
@@ -681,14 +706,10 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         }
         // An application can offer this tool to the model, so it gets no more rights than korsa_file_change.
         assertAgentMayChange(args.path);
-        const saved = await saveVaultDoc({
-          vaultDir: ctx.vaultDir,
-          homeDir: ctx.homeDir,
-          relPath: args.path,
-          content: args.content,
-          baseSha256: typeof args.baseSha256 === 'string' ? args.baseSha256 : undefined,
-          validate: vaultValidator({ ...ctx, project }, args.path),
-        });
+        const saved = await writeVaultFile(
+          { vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, validate: vaultValidator({ ...ctx, project }, args.path) },
+          { relPath: args.path, content: args.content, baseSha256: typeof args.baseSha256 === 'string' ? args.baseSha256 : undefined },
+        );
         const data = { ok: true, ...saved };
         return ok({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
       }
@@ -713,6 +734,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         const relPath = String(args.relPath ?? '');
         const keep = args.keep === 'remote' ? 'remote' : args.keep === 'local' ? 'local' : null;
         if (!relPath || !keep) return err(-32602, 'Expected relPath and keep ("local" | "remote")');
+        // A remote version of hooks or settings would run on this device, so an agent cannot accept one.
+        assertNoSettings(relPath);
         const resolved = await resolveConflict({ vaultDir: ctx.vaultDir, device: ctx.device, homeDir: ctx.homeDir }, relPath, keep);
         return ok({ content: [{ type: 'text', text: JSON.stringify(resolved) }], structuredContent: resolved });
       }

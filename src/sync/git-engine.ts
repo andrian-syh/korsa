@@ -11,12 +11,12 @@ import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
 import { keepVersions } from '../core/history.js';
 import { mergeMemoryFile, refreshProjectCatalog } from '../core/memory.js';
 import { assertNoSymlinkEscape, detectCaseCollisions, resolveInside, validatePortableRelPath } from '../core/paths.js';
-import { isDerivedCatalogRelPath, isPlaneARelPath, isTextFile } from '../core/plane-a.js';
+import { isDerivedCatalogRelPath, isIgnoredName, isPlaneARelPath, isTextFile } from '../core/plane-a.js';
 import { assertNoSecrets, assertNoSecretsInBytes, findSecrets } from '../core/secrets.js';
 import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
 import type { KorsaVaultConfig } from '../core/types.js';
 import { withVaultLock } from '../core/vault-lock.js';
-import { validateCommitMessage } from './git-layer.js';
+import { gitEnv, validateCommitMessage } from './git-layer.js';
 import { acquireSyncLock, loadConflicts, loadSyncStatus, recordConflict, saveConflicts, SyncError, updateSyncStatus, type ConflictRecord } from './sync-store.js';
 
 const LOCAL_TIMEOUT_MS = 60_000;
@@ -48,7 +48,7 @@ function git(cwd: string, args: readonly string[], { input, env, network = false
       windowsHide: true,
       timeout: network ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS,
       // Background work must fail with a reason instead of waiting for a password nobody sees.
-      env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...env },
+      env: { ...gitEnv(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...env },
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -197,7 +197,9 @@ interface Run {
   branch: string;
 }
 
-const isOwn = (plan: SyncPlan, relPath: string) => isPlaneARelPath(relPath) && ownsVaultPath(plan, 'git', relPath) && !isDerivedCatalogRelPath(relPath);
+/** People add .gitkeep on purpose, to keep an empty folder in Git. */
+const isLeftover = (relPath: string) => !relPath.endsWith('/.gitkeep') && isIgnoredName(path.posix.basename(relPath));
+const isOwn = (plan: SyncPlan, relPath: string) => isPlaneARelPath(relPath) && ownsVaultPath(plan, 'git', relPath) && !isDerivedCatalogRelPath(relPath) && !isLeftover(relPath);
 
 function commitMessage(config: KorsaVaultConfig, custom?: string): string {
   const named = `chore(korsa): sync vault ${config.vault.name}`;
@@ -362,13 +364,22 @@ async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string)
   const blobs = await readBlobs(dir, changes.flatMap((c) => [c.oldOid, c.newOid].filter((oid) => oid !== undefined)));
   const blob = (oid: string | undefined) => (oid === undefined ? null : blobs.get(oid)!);
 
+  // Where case does not matter, the new name of a file opens the file that still has the old one.
+  const removed = new Map(changes.filter((c) => !c.newOid).map((c) => [c.relPath.toLowerCase(), c]));
+  const oldNameOf = (c: { relPath: string; abs: string; oldOid?: string }) => {
+    const old = c.oldOid ? undefined : removed.get(c.relPath.toLowerCase());
+    return old && isSameFile(old.abs, c.abs) ? old : undefined;
+  };
+
   const writes: Array<{ relPath: string; abs: string; content: Buffer | null; current: Buffer | null }> = [];
-  for (const { relPath, abs, oldOid, newOid } of changes) {
+  for (const change of changes) {
+    const { relPath, abs, newOid } = change;
+    const old = oldNameOf(change);
     const current = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
     const content = blob(newOid);
     if (content && isPlaneARelPath(relPath)) assertNoSecretsInBytes(content, `remote:${relPath}`);
-    if (sameText(relPath, current, content)) continue;
-    if (!sameText(relPath, current, blob(oldOid))) {
+    if (!old && sameText(relPath, current, content)) continue;
+    if (!sameText(relPath, current, blob(old?.oldOid ?? change.oldOid))) {
       throw new SyncError('changed', `"${relPath}" changed on this device during the sync, or is not committed. Sync again, or commit it first`);
     }
     writes.push({ relPath, abs, content, current });
@@ -389,10 +400,8 @@ async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string)
       w.content = Buffer.from(union, 'utf8');
     }
     keepVersions({ vaultDir: dir, homeDir }, writes.flatMap((w) => (w.current && isPlaneARelPath(w.relPath) ? [{ relPath: w.relPath, content: w.current }] : [])));
-    for (const { abs, content } of writes) {
-      if (content) atomicWriteFileSync(abs, content);
-      else removeWithEmptyFolders(dir, abs);
-    }
+    for (const { abs, content } of writes) if (!content) removeWithEmptyFolders(dir, abs);
+    for (const { abs, content } of writes) if (content) atomicWriteFileSync(abs, content);
     return null;
   });
   if (changedSince !== null) {
@@ -401,6 +410,11 @@ async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string)
   }
   await git(dir, ['update-index', '-q', '--refresh'], { allow: [1] });
   return writes.map((w) => w.relPath);
+}
+
+function isSameFile(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((file) => fs.statSync(file, { bigint: true, throwIfNoEntry: false }));
+  return x !== undefined && y !== undefined && x.ino === y.ino && x.dev === y.dev;
 }
 
 /** Git may check out text with CRLF, which is not a change. */
@@ -418,7 +432,7 @@ function removeWithEmptyFolders(root: string, abs: string): void {
 async function assertNoSecretsInCommits(dir: string, range: string[]): Promise<void> {
   const log = await text(dir, ['log', '-p', '--diff-merges=remerge', '--text', '--no-textconv', '--no-color', '--no-ext-diff', '--format=commit %h', ...range]);
   for (const part of log.split(/^(?=commit [a-f0-9]+$)/m)) {
-    const added = part.split('\n').filter((l) => l.startsWith('+')).join('\n').replaceAll('\0', '');
+    const added = part.split('\n').filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n').replaceAll('\0', '');
     const hits = findSecrets(added);
     if (hits.length > 0) {
       throw new SyncError('secret', `The unpublished ${part.slice(0, part.indexOf('\n'))} holds a secret (${hits.join(', ')}). Remove it from that commit before you sync`);

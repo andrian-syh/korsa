@@ -13,12 +13,14 @@ import {
   toPosixRelPath,
   validatePortableRelPath,
 } from '../core/paths.js';
-import { isDerivedCatalogRelPath, isTextFile } from '../core/plane-a.js';
+import { isDerivedCatalogRelPath, isIgnoredName, isTextFile } from '../core/plane-a.js';
 import { assertNoSecrets, assertNoSecretsInBytes } from '../core/secrets.js';
 import { compareAscii } from '../core/sort.js';
 import {
+  DriveApiError,
   ExpiredPageTokenError,
   GoogleDriveClient,
+  MAX_MULTIPART_UPLOAD_BYTES,
   runWithConcurrency,
   type DriveFileMeta,
 } from './gdrive-api.js';
@@ -162,9 +164,7 @@ function scanLocalPlaneAFiles(
       if (entry.isSymbolicLink()) {
         throw new Error(`Symlink rejected in Plane A vault: "${full}" (zero-symlink policy)`);
       }
-      if (entry.name === '.git' || entry.name === '.DS_Store' || entry.name === 'Thumbs.db' || entry.name === '.gitkeep') {
-        continue;
-      }
+      if (isIgnoredName(entry.name)) continue;
       if (entry.isDirectory()) {
         walk(full);
       } else if (entry.isFile()) {
@@ -235,6 +235,24 @@ function driveAppProperties(vaultId: string, relPath: string, sha: string, devic
 
 /** Hash of what is on Drive. The property alone would hide an edit made in Drive itself. */
 const remoteShaOf = (file: DriveFileMeta): string | undefined => file.sha256Checksum ?? file.appProperties?.korsaSha256;
+
+/** Whether the last sync used another Google account or another folder. The hidden app folder has the same name in every account, so there its files tell. */
+async function isAnotherPlace(client: GoogleDriveClient, vaultId: string, prev: DriveSyncState, rootFolderId: string | undefined): Promise<boolean> {
+  if (rootFolderId !== undefined && prev.rootFolderId !== undefined && prev.rootFolderId !== rootFolderId) return true;
+  const sample = Object.values(prev.files).slice(0, 3);
+  for (const { fileId } of sample) {
+    try {
+      await client.getFile(fileId);
+      return false;
+    } catch (err) {
+      if (!(err instanceof DriveApiError && err.status === 404)) throw err;
+    }
+  }
+  if (sample.length === 0) return false;
+  // These can be gone for good while others are still here, so only the full list settles it.
+  const here = new Set((await client.listVaultFiles(vaultId)).map((f) => f.id));
+  return !Object.values(prev.files).some(({ fileId }) => here.has(fileId));
+}
 
 const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
   !isDerivedCatalogRelPath(relPath) && ownsVaultPath(plan, 'gdrive', relPath);
@@ -307,6 +325,12 @@ export async function syncVaultWithGoogleDrive(options: {
       ? ''
       : await options.client.ensureRootFolder(vaultId, `Korsa - ${config.vault.name}`, nextState.rootFolderId);
     if (!dryRun) nextState.rootFolderId = rootFolderId;
+    if (await isAnotherPlace(options.client, vaultId, prevState, dryRun ? undefined : rootFolderId)) {
+      // What this device knows describes another account or folder, so this one starts like a first sync.
+      prevState.startPageToken = nextState.startPageToken = undefined;
+      prevState.files = {};
+      nextState.files = {};
+    }
     const conflictsByPath = new Map(loadConflicts(vaultId, options.homeDir).filter((c) => c.provider === 'gdrive').map((c) => [c.relPath, c]));
 
     // Step 1: Build remote view (delta Changes API when token exists; flat files.list on first sync or expired token).
@@ -407,7 +431,7 @@ export async function syncVaultWithGoogleDrive(options: {
       | { kind: 'upload'; relPath: string; remote?: DriveFileMeta }
       | { kind: 'download'; relPath: string; remote: DriveFileMeta }
       | { kind: 'both-changed'; relPath: string; remote: DriveFileMeta }
-      | { kind: 'trash-remote'; relPath: string; fileId: string }
+      | { kind: 'trash-remote'; relPath: string; remote: DriveFileMeta }
       | { kind: 'trash-local'; relPath: string };
 
     const actions: PlannedAction[] = [];
@@ -461,7 +485,7 @@ export async function syncVaultWithGoogleDrive(options: {
         const remoteSha = remoteShaOf(remote);
         const remoteUnchanged = prev && (remoteSha ? remoteSha === prev.sha256 : remote.headRevisionId === prev.headRevisionId);
         if (prev && remoteUnchanged) {
-          actions.push({ kind: 'trash-remote', relPath, fileId: remote.id });
+          actions.push({ kind: 'trash-remote', relPath, remote });
         } else {
           actions.push({ kind: 'download', relPath, remote });
         }
@@ -483,10 +507,17 @@ export async function syncVaultWithGoogleDrive(options: {
     // Drive cannot refuse an outdated update, so look again right before one.
     const assertRemoteUnchanged = async (relPath: string, seen: DriveFileMeta) => {
       const now = await options.client.getFile(seen.id);
-      if (now.trashed || remoteShaOf(now) !== remoteShaOf(seen)) {
-        throw new SyncError('changed', `"${relPath}" changed on Drive during the sync. Sync again`);
-      }
+      if (!now.trashed && remoteShaOf(now) === remoteShaOf(seen)) return;
+      // Drive hashes the CRLF of a file edited there, and this device remembers the hash with LF.
+      if (!now.trashed && sha256(normalizeContent(await options.client.downloadFile(seen.id), relPath)) === remoteShaOf(seen)) return;
+      throw new SyncError('changed', `"${relPath}" changed on Drive during the sync. Sync again`);
     };
+
+    let listing: Promise<DriveFileMeta[]> | undefined;
+    const listOnce = () => (listing ??= options.client.listVaultFiles(vaultId));
+    const tooLarge: string[] = [];
+    // Where case does not matter, a renamed file has to leave its old name before the new one arrives.
+    actions.sort((a, b) => Number(b.kind === 'trash-local') - Number(a.kind === 'trash-local'));
 
     // Step 5: Execute actions with bounded concurrency (default 4).
     await runWithConcurrency(actions, concurrency, async (action) => {
@@ -494,6 +525,10 @@ export async function syncVaultWithGoogleDrive(options: {
 
       if (action.kind === 'upload') {
         const { buf, hash, stat } = readForUpload(absPath, action.relPath);
+        if (buf.byteLength > MAX_MULTIPART_UPLOAD_BYTES) {
+          tooLarge.push(action.relPath);
+          return;
+        }
         if (dryRun) {
           summary.uploaded.push(action.relPath);
           return;
@@ -617,7 +652,11 @@ export async function syncVaultWithGoogleDrive(options: {
 
       if (action.kind === 'trash-remote') {
         if (!dryRun) {
-          await options.client.trashFile(action.fileId);
+          await assertRemoteUnchanged(action.relPath, action.remote);
+          // Two devices that created the file at the same time left a second copy, which would bring it back. A newer one is a new file.
+          const copies = (await listOnce()).filter((f) => !f.trashed && f.appProperties?.korsaPath === action.relPath &&
+            compareAscii(f.modifiedTime ?? '', action.remote.modifiedTime ?? '') <= 0);
+          for (const id of new Set([action.remote.id, ...copies.map((f) => f.id)])) await options.client.trashFile(id);
           delete nextState.files[action.relPath];
           stateDirty = true;
         }
@@ -653,6 +692,9 @@ export async function syncVaultWithGoogleDrive(options: {
       saveConflicts(vaultId, 'gdrive', [...conflictsByPath.values()], options.homeDir);
       saveDriveSyncState(nextState, options.homeDir);
       completedCleanly = true;
+    }
+    if (tooLarge.length > 0) {
+      throw new SyncError('failed', `Everything else is synced, but these files are larger than the 5 MB that Drive sync can send: ${tooLarge.sort(compareAscii).join(', ')}`);
     }
 
     summary.uploaded.sort(compareAscii);
@@ -698,8 +740,10 @@ export async function resolveDriveConflict(options: {
       }
       const chosenBuf = fs.readFileSync(target.remoteCopyPath);
       assertNoSecretsInBytes(chosenBuf, cleanRel);
-      if (fs.existsSync(absPath)) keepVersions({ vaultDir: resolvedVault, homeDir: options.homeDir }, [{ relPath: cleanRel, content: fs.readFileSync(absPath) }]);
-      atomicWriteFileSync(absPath, chosenBuf);
+      withVaultLock(resolvedVault, () => {
+        if (fs.existsSync(absPath)) keepVersions({ vaultDir: resolvedVault, homeDir: options.homeDir }, [{ relPath: cleanRel, content: fs.readFileSync(absPath) }]);
+        atomicWriteFileSync(absPath, chosenBuf);
+      });
       // Drive already holds this version or a newer one, so never upload the quarantined copy.
       state.files[cleanRel] = toStateEntry(sha256(chosenBuf), fs.statSync(absPath), { id: target.remoteId });
     } else {

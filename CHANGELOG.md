@@ -4,6 +4,52 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Changed
+
+- A tool call from an agent with a missing or wrong argument is refused with the reason. Before, korsa left that part out and reported success.
+- `korsa mem decide` and the matching tool refuse to replace a decision that does not exist.
+- A flag that takes a value can be given only once. Before, the last one won without a word.
+- `korsa setup --vault` refuses a folder without a vault, `korsa connect` and `korsa mcp` refuse an invalid project name, and `korsa connect --plugin` refuses to run from the temporary folder of `npx`.
+
+### Fixed
+
+#### Sync
+
+- Git sync no longer deletes a file on every device after it was renamed only in upper or lower case.
+- Git sync started from a Git hook or alias of another repository no longer commits the vault into that repository.
+- After a change of Google account or of the Drive space, the whole vault is uploaded to the new place.
+- A file that two devices created at the same time no longer returns after it was deleted.
+- Deleting a file no longer discards a version that another device uploaded to Drive at the same moment.
+- A fact that was edited by hand on one device becomes a conflict instead of two facts with one ID.
+- One file over 5 MB no longer stops Drive sync for the rest of the vault. korsa names it after the others are synced.
+- Files such as `desktop.ini` and leftovers of an interrupted write are no longer synced.
+
+#### Vault, memory, and agents
+
+- Imported rules of Cursor, Claude Code, and Copilot keep globs that are written without quotes. A rule that cannot be read is refused instead of imported without its settings.
+- Two agents that create the same file at the same time no longer overwrite each other.
+- A skill with a `.DS_Store` or `Thumbs.db` in its folder can be deleted and renamed, and such files no longer reach the agents.
+- Search finds words in scripts with combining marks, such as Hindi and Thai, and accented letters typed in another form.
+- Search results no longer cut an emoji in half, which could make an agent refuse the whole answer.
+- A handoff with a heading in its objective or a step of several lines is complete when you edit it.
+- `korsa init --force` keeps the replaced files in the history.
+- `korsa sync --global` removes the files of an agent that you removed from `targets`.
+- MCP servers for Copilot get environment variables in the form VS Code reads, `${env:NAME}`.
+- A device name that is cut to 48 characters no longer ends in a hyphen that every command refuses.
+- The inspector in Antigravity keeps unsaved text when you sync or change tabs, and shows why a search failed.
+- `korsa file read` ends quietly when the reader closes the pipe, as in `| head`.
+
+### Security
+
+- An agent can no longer accept the remote version of settings, hooks, or MCP servers through the inspector.
+- On macOS, an agent can no longer reach hooks or MCP servers through a file name with look-alike letters.
+- The guard of the Codex and OpenCode plugins sees patch headers that start with spaces.
+- A Google refresh token at the start of a line in an unpublished commit stops the push.
+- A `<private>` block inside another one no longer ends the outer one early.
+- Markers of recalled memory are escaped in every spelling.
+
 ## [1.0.0-beta.2] - 2026-12-23
 
 ### Changed

@@ -11,7 +11,7 @@ import { installedVersion } from '../core/version.js';
 import type { OAuthFetchLike } from '../sync/gdrive-oauth.js';
 import type { RunCommand } from '../core/autostart.js';
 import { createBrowserAccess, createCode, proveRunning } from './access.js';
-import { API_ROUTES, BODY_LIMITS, describeError, type ApiContext } from './api.js';
+import { API_ROUTES, ApiError, BODY_LIMITS, describeError, type ApiContext } from './api.js';
 import { createGoogleLogin } from './google-login.js';
 import { loadStaticAssets } from './static.js';
 
@@ -107,8 +107,9 @@ function readJsonBody(req: http.IncomingMessage, limit = MAX_BODY_BYTES): Promis
     req.on('data', (chunk: Buffer) => {
       total += chunk.byteLength;
       if (total > limit) {
-        reject(new Error(`Request body exceeds the limit of ${limit} bytes`));
-        req.destroy();
+        // The rest is read and dropped, so that the browser gets the answer instead of a broken connection.
+        chunks.length = 0;
+        reject(new ApiError(413, 'failed', `Request body exceeds the limit of ${limit} bytes`));
         return;
       }
       chunks.push(chunk);

@@ -8,6 +8,12 @@ import { planSync, type SyncPlan } from '../core/sync-plan.js';
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * The environment without the variables that point Git at a repository. A Git hook or alias sets them, and
+ * korsa would then commit the vault into that repository.
+ */
+export const gitEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+  !/^GIT_(?:DIR|WORK_TREE|IMPLICIT_WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX|SHALLOW_FILE|GRAFT_FILE)$/i.test(name)));
 
 /**
  * Generates a portable POSIX pre-commit hook script that runs `korsa check`
@@ -121,6 +127,7 @@ export function installGitHooks(vaultDir: string): { preCommit: string; commitMs
 export async function runGit(vaultDir: string, args: readonly string[]): Promise<{ stdout: string; stderr: string }> {
   const { stdout, stderr } = await execFileAsync('git', [...args], {
     cwd: path.resolve(vaultDir),
+    env: gitEnv(),
     windowsHide: true,
   });
   return { stdout: stdout.trim(), stderr: stderr.trim() };

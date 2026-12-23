@@ -4,8 +4,10 @@ import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { resolveOpenCodeConfigDir } from '../adapters/opencode.js';
 import { readMergeBase } from '../adapters/shared.js';
+import { isTemporaryInstall } from '../core/autostart.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
+import { validateKebabSlug } from '../core/paths.js';
 import { losesTomlLayout, renderToml } from '../core/toml.js';
 import { buildAntigravityPlugin } from '../plugins/antigravity.js';
 import { buildClaudeCodePlugin } from '../plugins/claude-code.js';
@@ -133,8 +135,12 @@ export function connectHarnessMcp(options: {
     throw new Error(`Unsupported connect target "${harness}". Supported: ${Object.keys(CONNECTORS).join(' | ')}`);
   }
   const connector = CONNECTORS[harness];
+  validateKebabSlug(options.project, 'project');
 
   if (options.plugin) {
+    if (isTemporaryInstall()) {
+      throw new Error('korsa runs from a temporary npx folder, which can disappear, and the plugin would stop working with it. Install it with "npm install -g @andrian-syh/korsa@beta", then connect again.');
+    }
     const built = connector.buildPlugin({ vaultDir, project: options.project, homeDir, outDir: options.outDir });
     return {
       harness: `${harness}-plugin`,

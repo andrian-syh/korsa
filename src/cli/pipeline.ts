@@ -99,9 +99,7 @@ export async function runCompilePipeline(options: CompilePipelineOptions): Promi
   const activeHarnesses = options.targets?.length
     // Files that several agents share stay, because the agents left out may still need them.
     ? ['universal', ...options.targets]
-    : scope === 'global'
-      ? ['shared', ...targets]
-      : undefined;
+    : undefined;
   const lock = readLockFile(getLockFilePath(workspaceDir, scope, homeDir));
   const merged = reconcileMergedWrites(planned.writes, lock, { workspaceDir, scope, activeHarnesses });
   const adapterDiagnostics = [...planned.diagnostics, ...merged.diagnostics];

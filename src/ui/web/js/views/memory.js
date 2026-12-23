@@ -16,7 +16,7 @@ export async function load({ params }) {
 
 /** Wraps each query word found in the text in <mark>. */
 function highlight(text, query) {
-  const words = (query.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 1);
+  const words = (query.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter((w) => w.length > 1);
   if (words.length === 0) return [text];
   return text.split(new RegExp(`(${words.join('|')})`, 'giu')).map((part, i) => (i % 2 ? h('mark', {}, part) : part));
 }

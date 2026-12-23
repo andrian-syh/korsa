@@ -83,6 +83,8 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
   }
 
   deviceId = validateKebabSlug(defaultDeviceSlug(deviceId), 'deviceId');
+  // Reads the vault first, so a mistyped folder never becomes the default of every later command.
+  if (defaultVaultDir && defaultVaultDir !== existing.defaultVaultDir) loadVaultConfig(defaultVaultDir);
   const ctx = { vaultDir: defaultVaultDir ?? '', homeDir };
   changeSetting(ctx, 'deviceId', deviceId);
   changeSetting(ctx, 'author', author);

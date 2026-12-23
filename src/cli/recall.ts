@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { loadProjectMemory } from '../core/memory.js';
-import { defaultDeviceSlug } from '../core/paths.js';
+import { defaultDeviceSlug, validateKebabSlug } from '../core/paths.js';
 import { buildRecallUnits, formatRecallHits, recall, spotlightWrap, unitsByRef } from '../core/recall.js';
 import { startMcpStdioServer } from '../mcp/server.js';
 import { boolFlag, csvFlag, numberFlag, stringFlag, type ParsedArgs } from './args.js';
@@ -45,7 +45,7 @@ export async function cmdMcp(args: ParsedArgs): Promise<number> {
   const machine = loadMachineConfig(homeDir);
   const vaultDir = path.resolve(stringFlag(args.flags, 'vault') ?? machine.defaultVaultDir ?? process.cwd());
   const config = loadVaultConfig(vaultDir);
-  const project = stringFlag(args.flags, 'project') ?? config.defaultProject;
+  const project = validateKebabSlug(stringFlag(args.flags, 'project') ?? config.defaultProject, 'project');
   const device = defaultDeviceSlug(stringFlag(args.flags, 'device-id'), machine.deviceId);
   const harness = stringFlag(args.flags, 'harness') ?? 'mcp';
 

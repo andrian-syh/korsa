@@ -7,6 +7,9 @@ import { VAULT_TIERS } from './sync-plan.js';
 /** Files that the file managers of macOS and Windows leave behind. */
 const IGNORED = new Set(['.git', '.gitkeep', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
 
+/** Whether a file or folder is no content of the vault, such as a temporary file that a crash of korsa left behind. */
+export const isIgnoredName = (name: string) => IGNORED.has(name) || /^\..+\.\d+\.\d+\.tmp$/.test(name);
+
 const PLANE_A_TIERS: readonly string[] = VAULT_TIERS;
 
 const TEXT_EXTENSIONS = new Set([
@@ -79,7 +82,7 @@ export function listPlaneAFiles(vaultDir: string): Array<{ relPath: string; byte
   const walk = (dir: string) => {
     if (!fs.existsSync(dir)) return;
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.isSymbolicLink() || IGNORED.has(e.name)) continue;
+      if (e.isSymbolicLink() || isIgnoredName(e.name)) continue;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) walk(full);
       else if (e.isFile()) push(full);

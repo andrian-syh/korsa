@@ -60,7 +60,13 @@ export function atomicWriteFileSync(absPath: string, content: string | Buffer, m
   fs.mkdirSync(dir, { recursive: true });
 
   const tmpPath = path.join(dir, `.${path.basename(absPath)}.${process.pid}.${++tempCounter}.tmp`);
-  fs.writeFileSync(tmpPath, buf, { mode: mode ?? (existingStat ? existingStat.mode & 0o777 : 0o666) });
+  try {
+    fs.writeFileSync(tmpPath, buf, { mode: mode ?? (existingStat ? existingStat.mode & 0o777 : 0o666) });
+  } catch (err) {
+    // A full disk leaves a part of the file behind.
+    fs.rmSync(tmpPath, { force: true });
+    throw err;
+  }
 
   let delayMs = 20;
   for (let attempt = 0; attempt < 5; attempt++) {

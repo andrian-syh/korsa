@@ -39,7 +39,8 @@ export function buildSessionContext(ctx: PluginContext, afterCompaction: boolean
   return lines.join('\n');
 }
 
-const PATCH_TARGET_RE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+/** Codex ignores spaces before a header. */
+const PATCH_TARGET_RE = /^\s*\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
 
 /** File paths an `apply_patch` style patch writes or deletes. */
 export function patchTargets(patch: string): string[] {

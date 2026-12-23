@@ -11,7 +11,7 @@ import {
   validateKebabSlug,
   validatePortableRelPath,
 } from './paths.js';
-import { isTextFile } from './plane-a.js';
+import { isIgnoredName, isTextFile } from './plane-a.js';
 import { assertNoSecrets, assertNoSecretsInBytes } from './secrets.js';
 import { assertUnique, compareAscii } from './sort.js';
 import type {
@@ -105,6 +105,7 @@ function walkFiles(dir: string, vaultDir: string): string[] {
     if (entry.isSymbolicLink()) {
       throw new Error(`Symlink rejected in vault: "${full}" (zero-symlink policy)`);
     }
+    if (isIgnoredName(entry.name)) continue;
     if (entry.isDirectory()) {
       out.push(...walkFiles(full, vaultDir));
     } else if (entry.isFile()) {

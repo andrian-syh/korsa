@@ -2,6 +2,7 @@
 // look first. docs/format.md lists every source it understands.
 
 import path from 'node:path';
+import YAML from 'yaml';
 import { EXPORT_FORMAT, MANIFEST_FILE, type ExportManifest } from './export.js';
 import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
 import { sha256, toWriteBuffer } from './fs-atomic.js';
@@ -149,9 +150,27 @@ const asRule = (project: string, slug: string, fields: Record<string, unknown>, 
 
 const listOf = (value: unknown) => (Array.isArray(value) ? value.map(String) : String(value ?? '').split(',')).map((s) => s.trim()).filter(Boolean);
 
+/** Reads the frontmatter of another tool. Cursor and Claude Code write globs such as `*.ts` without the quotes YAML needs. */
+function parseForeignRule(text: string, name: string): ReturnType<typeof parseFrontmatter> {
+  try {
+    return parseFrontmatter(text, { strict: true, label: name });
+  } catch {
+    const quoted = (line: string) => line.replace(/^([\w-]+:[ \t]+|[ \t]*-[ \t]+)(\S.*)$/, (whole, key: string, value: string) => {
+      try {
+        YAML.parse(whole.trim());
+        return whole;
+      } catch {
+        return key + JSON.stringify(value.trim());
+      }
+    });
+    const [head, ...rest] = text.split(/^(?=---[ \t]*$)/m);
+    return parseFrontmatter([head.split('\n').map(quoted).join('\n'), ...rest].join(''), { strict: true, label: name });
+  }
+}
+
 /** Turns the rule of another tool into a korsa rule with the same reach. */
 function convertRule(project: string, name: string, text: string, everywhere: (data: Record<string, unknown>) => boolean, globField: string): Place {
-  const { data, body } = parseFrontmatter(text);
+  const { data, body } = parseForeignRule(text, name);
   const description = typeof data.description === 'string' ? data.description.trim() : '';
   const globs = listOf(data[globField]);
   const trigger = everywhere(data) ? 'always_on' : globs.length > 0 ? 'glob' : description ? 'model_decision' : 'manual';

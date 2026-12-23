@@ -4,6 +4,7 @@ import YAML from 'yaml';
 import { defaultVaultConfig, loadVaultConfig, saveVaultConfig } from '../core/config.js';
 import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
+import { keepVersions } from '../core/history.js';
 import { MEMORY_GUIDE } from '../core/memory-guide.js';
 import { renderProjectCatalog, loadProjectMemory } from '../core/memory.js';
 import { resolvePlaneAPaths, validateKebabSlug } from '../core/paths.js';
@@ -19,6 +20,7 @@ export interface InitOptions {
   sync?: readonly SyncProviderId[];
   targets?: HarnessId[];
   force?: boolean;
+  homeDir?: string;
 }
 
 export interface InitResult {
@@ -36,10 +38,13 @@ export function parseProviders(names: readonly string[]): SyncProviderId[] {
   return SYNC_PROVIDER_IDS.filter((id) => names.includes(id));
 }
 
-function writeIfAllowed(absPath: string, relLabel: string, content: string, force: boolean, result: InitResult): void {
-  if (!force && fs.existsSync(absPath)) {
-    result.skipped.push(relLabel);
-    return;
+function writeIfAllowed(absPath: string, relLabel: string, content: string, { force, homeDir }: Pick<InitOptions, 'force' | 'homeDir'>, result: InitResult): void {
+  if (fs.existsSync(absPath)) {
+    if (!force) {
+      result.skipped.push(relLabel);
+      return;
+    }
+    keepVersions({ vaultDir: result.vaultDir, homeDir }, [{ relPath: relLabel, content: fs.readFileSync(absPath) }]);
   }
   atomicWriteFileSync(absPath, content);
   result.created.push(relLabel);
@@ -47,7 +52,6 @@ function writeIfAllowed(absPath: string, relLabel: string, content: string, forc
 
 export function initVault(options: InitOptions): InitResult {
   const vaultDir = path.resolve(options.vaultDir);
-  const force = options.force ?? false;
   const planeA = resolvePlaneAPaths(vaultDir);
   // korsa.yaml holds the identity of the vault, so nothing here ever replaces it.
   const existing = fs.existsSync(planeA.vaultConfigFile) ? loadVaultConfig(vaultDir) : undefined;
@@ -107,7 +111,7 @@ export function initVault(options: InitOptions): InitResult {
         '- Never commit credentials, tokens, or personal machine paths into Plane A.',
       ].join('\n'),
     ),
-    force,
+    options,
     result,
   );
 
@@ -122,7 +126,7 @@ export function initVault(options: InitOptions): InitResult {
         '- Use portable ASCII kebab-case paths and never create symlinks inside the vault or workspace.',
       ].join('\n'),
     ),
-    force,
+    options,
     result,
   );
 
@@ -137,7 +141,7 @@ export function initVault(options: InitOptions): InitResult {
         '- Change vault files only with the korsa tools or `korsa file`, as skill `memory-hygiene` describes.',
       ].join('\n'),
     ),
-    force,
+    options,
     result,
   );
 
@@ -159,7 +163,7 @@ export function initVault(options: InitOptions): InitResult {
         '- Add or update a regression test for every non-trivial behavior change.',
       ].join('\n'),
     ),
-    force,
+    options,
     result,
   );
 
@@ -174,7 +178,7 @@ export function initVault(options: InitOptions): InitResult {
       },
       `# Memory Hygiene\n\n${MEMORY_GUIDE}`,
     ),
-    force,
+    options,
     result,
   );
 
@@ -192,13 +196,13 @@ export function initVault(options: InitOptions): InitResult {
     path.join(planeA.sharedDir, 'mcp.yaml'),
     'shared/mcp.yaml',
     `${YAML.stringify(starterMcp, { lineWidth: 0 }).trimEnd()}\n`,
-    force,
+    options,
     result,
   );
 
   const memory = loadProjectMemory(vaultDir, project);
   const catalogPath = path.join(planeA.projectsDir, project, 'catalog.yaml');
-  writeIfAllowed(catalogPath, `projects/${project}/catalog.yaml`, renderProjectCatalog(memory), force, result);
+  writeIfAllowed(catalogPath, `projects/${project}/catalog.yaml`, renderProjectCatalog(memory), options, result);
 
   return result;
 }

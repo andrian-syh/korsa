@@ -3,6 +3,7 @@ import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { ownedKeys } from '../core/merge-ownership.js';
 import { toPosixRelPath } from '../core/paths.js';
 import type { AdapterContext, AdapterOutput, CanonicalIR, Diagnostic, HarnessAdapter, PlannedWrite } from '../core/types.js';
+import { rewriteEnvRecord } from './env-placeholders.js';
 import { appliesTo, mcpEntries, readMergeBase } from './shared.js';
 
 /**
@@ -73,10 +74,12 @@ export const copilotAdapter: HarnessAdapter = {
 
     // 3. VS Code MCP -> .vscode/mcp.json (uses `"servers"`, NOT `"mcpServers"`)
     const servers: Record<string, Record<string, unknown>> = {};
+    const env = (name: string) => `\${env:${name}}`;
     for (const [id, spec, base] of mcpEntries(ir, 'copilot')) {
       const entry: Record<string, unknown> = { type: spec.transport, ...base };
       if (spec.url) entry.url = spec.url;
-      if (spec.headers && Object.keys(spec.headers).length > 0) entry.headers = spec.headers;
+      if (spec.env && Object.keys(spec.env).length > 0) entry.env = rewriteEnvRecord(spec.env, env);
+      if (spec.headers && Object.keys(spec.headers).length > 0) entry.headers = rewriteEnvRecord(spec.headers, env);
       servers[id] = entry;
     }
     if (Object.keys(servers).length > 0) {

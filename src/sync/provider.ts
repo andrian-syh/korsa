@@ -10,6 +10,7 @@ import { assertNoSecretsInBytes } from '../core/secrets.js';
 import { changeSetting } from '../core/settings-store.js';
 import { planSync } from '../core/sync-plan.js';
 import type { KorsaVaultConfig, SyncProviderId } from '../core/types.js';
+import { withVaultLock } from '../core/vault-lock.js';
 import { GoogleDriveClient } from './gdrive-api.js';
 import { resolveDriveConflict, syncVaultWithGoogleDrive } from './gdrive-engine.js';
 import { getValidAccessToken, loadStoredDriveAuth, scopeForDriveSpace, type OAuthFetchLike } from './gdrive-oauth.js';
@@ -91,9 +92,11 @@ function takeRemote(ctx: SyncContext, { relPath, remoteCopyPath, remoteSha256 }:
   const remote = remoteSha256 ? fs.readFileSync(remoteCopyPath) : null;
   if (remote) assertNoSecretsInBytes(remote, relPath);
   if (remote && sha256(remote) !== remoteSha256) throw new SyncError('failed', `The kept copy of "${relPath}" is damaged. Sync again to get a new one`);
-  if (fs.existsSync(abs)) keepVersions({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir }, [{ relPath, content: fs.readFileSync(abs) }]);
-  if (remote) atomicWriteFileSync(abs, remote);
-  else fs.rmSync(abs, { force: true });
+  withVaultLock(ctx.vaultDir, () => {
+    if (fs.existsSync(abs)) keepVersions({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir }, [{ relPath, content: fs.readFileSync(abs) }]);
+    if (remote) atomicWriteFileSync(abs, remote);
+    else fs.rmSync(abs, { force: true });
+  });
 }
 
 const describe = (err: unknown) => ({

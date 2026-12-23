@@ -28,14 +28,19 @@ const SECRET_PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = [
   },
 ];
 
-const PRIVATE_BLOCK_RE = /<private>[\s\S]*?<\/private>/gi;
+/** Matches the innermost blocks, so a block inside another one does not end the outer one early. */
+const PRIVATE_BLOCK_RE = /<private>(?:(?!<\/?private>)[\s\S])*<\/private>/gi;
 
 /**
  * Replaces each <private>...</private> block with [REDACTED].
  * An unclosed <private> tag hides all trailing content fail-closed so typos never leak secrets.
  */
 export function redactPrivate(text: string): string {
-  const closed = text.replace(PRIVATE_BLOCK_RE, '[REDACTED]');
+  let closed = text;
+  for (let before = ''; before !== closed; ) {
+    before = closed;
+    closed = before.replace(PRIVATE_BLOCK_RE, '[REDACTED]');
+  }
   const openIdx = closed.search(/<private>/i);
   return openIdx === -1 ? closed : `${closed.slice(0, openIdx)}[REDACTED]`;
 }

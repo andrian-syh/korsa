@@ -226,8 +226,9 @@ export function defaultDeviceSlug(explicit?: string, machineDeviceId?: string): 
   const raw = explicit?.trim() || process.env.KORSA_DEVICE?.trim() || machineDeviceId?.trim() || os.hostname();
   const clean = raw
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-/, '')
+    .slice(0, 48)
+    .replace(/-$/, '');
   return clean || 'local';
 }
