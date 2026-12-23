@@ -84,8 +84,7 @@ function handoff({ handoff: now, device }, _params, app) {
   return [
     pageHead(t('memory.editHandoff'), t('memory.editHandoffText', { device })),
     form({
-      // A newer handoff starts a new form instead of being hidden behind older text.
-      id: `handoff-${now?.sha256 ?? 'none'}`, label: t('memory.saveHandoff'), cancel: link('memory'),
+      id: 'handoff', base: now?.sha256 ?? 'none', label: t('memory.saveHandoff'), cancel: link('memory'),
       fields: [
         { name: 'objective', label: t('memory.objective'), multiline: true, value: now?.objective },
         { name: 'nextSteps', label: t('memory.nextSteps'), help: t('form.lines'), multiline: true, optional: true, value: now?.nextSteps.join('\n') },
@@ -94,10 +93,10 @@ function handoff({ handoff: now, device }, _params, app) {
         { name: 'status', label: t('memory.status'), value: now?.status, options: ['active', 'paused', 'completed'].map((value) => ({ value, label: t(`memory.status.${value}`) })) },
         { name: 'branch', label: t('memory.branch'), value: now?.branch ?? 'main' },
       ],
-      submit: async (values, done) => {
+      submit: async (values, done, base) => {
         const lists = Object.fromEntries(['nextSteps', 'activeFiles', 'blockers'].map((name) => [name, linesOf(values[name])]));
-        await mutate('POST', '/api/memory/handoff', { ...values, ...lists }, { ifMatch: now?.sha256 ?? 'none' });
-        done();
+        const saved = await mutate('POST', '/api/memory/handoff', { ...values, ...lists }, { ifMatch: base });
+        done(saved.sha256);
         await app.go(link('memory'));
         app.notify('ok', t('memory.saved'));
       },

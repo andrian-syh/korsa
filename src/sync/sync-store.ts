@@ -1,6 +1,7 @@
 // State that every sync provider shares: one lock for each vault, one queue of conflicts, and the outcome
 // of the last run. All of it belongs to this device.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
@@ -109,21 +110,43 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+const HEARTBEAT_MS = 60_000;
+/** A crash can leave a lock whose process number now belongs to another program, so an old lock counts as free. */
+const LOCK_EXPIRES_MS = 10 * HEARTBEAT_MS;
+
 /** One sync at a time for each vault, across processes and providers. */
 export function acquireSyncLock(vaultId: string, homeDir?: string): () => void {
   const lockPath = path.join(planeB(homeDir).stateDir, `sync-${vaultId}.lock`);
+  const busy = () => new SyncError('busy', `Another Korsa sync process is already running for vault "${vaultId}" (${lockPath})`);
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-  const create = () => fs.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), { flag: 'wx' });
-  try {
-    create();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-    const holder = readJson(lockPath) as { pid?: number } | null;
-    if (holder?.pid && isProcessAlive(holder.pid)) {
-      throw new SyncError('busy', `Another Korsa sync process is already running for vault "${vaultId}" (${lockPath})`);
+  const own = JSON.stringify({ pid: process.pid, id: crypto.randomUUID() });
+  const create = () => {
+    try {
+      fs.writeFileSync(lockPath, own, { flag: 'wx' });
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      return false;
     }
-    fs.unlinkSync(lockPath);
-    create();
+  };
+  if (!create()) {
+    const holder = readJson(lockPath) as { pid?: number } | null;
+    const touchedAt = fs.statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (holder?.pid && isProcessAlive(holder.pid) && Math.abs(Date.now() - touchedAt) < LOCK_EXPIRES_MS) throw busy();
+    fs.rmSync(lockPath, { force: true });
+    if (!create()) throw busy();
   }
-  return () => fs.rmSync(lockPath, { force: true });
+  const heartbeat = setInterval(() => {
+    try {
+      fs.utimesSync(lockPath, new Date(), new Date());
+    } catch {
+      // The lock is gone. The sync still checks each file before it writes.
+    }
+  }, HEARTBEAT_MS);
+  heartbeat.unref();
+  return () => {
+    clearInterval(heartbeat);
+    // Another process may have taken over a lock that expired.
+    if (fs.existsSync(lockPath) && fs.readFileSync(lockPath, 'utf8') === own) fs.rmSync(lockPath, { force: true });
+  };
 }

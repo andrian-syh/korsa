@@ -56,11 +56,6 @@ export function parseFrontmatter(
   return { data: parsed as Record<string, unknown>, body };
 }
 
-/** Render free text as a single-line safe YAML scalar. */
-export function yamlScalar(value: string): string {
-  return YAML.stringify(value.replace(/\s+/g, ' ').trim(), { lineWidth: 0 }).trimEnd();
-}
-
 /** Serialize an object as clean YAML frontmatter + Markdown body with trailing LF. */
 export function formatMarkdownWithFrontmatter(data: Record<string, unknown>, body: string): string {
   const cleanBody = normalizeLf(body).trim();

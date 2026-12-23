@@ -391,11 +391,11 @@ function removeWithEmptyFolders(root: string, abs: string): void {
   for (let dir = path.dirname(abs); dir !== root && fs.existsSync(dir) && fs.readdirSync(dir).length === 0; dir = path.dirname(dir)) fs.rmdirSync(dir);
 }
 
-/** A push publishes every commit that is not on the remote yet, also those the user made. */
+/** A push publishes every commit that is not on the remote yet, also those the user made. Of a merge it reads only what the merge itself changed. */
 async function assertNoSecretsInCommits(dir: string, range: string[]): Promise<void> {
-  const log = await text(dir, ['log', '-p', '--no-color', '--no-ext-diff', '--format=commit %h', ...range]);
+  const log = await text(dir, ['log', '-p', '--diff-merges=remerge', '--text', '--no-textconv', '--no-color', '--no-ext-diff', '--format=commit %h', ...range]);
   for (const part of log.split(/^(?=commit [a-f0-9]+$)/m)) {
-    const added = part.split('\n').filter((l) => l.startsWith('+')).join('\n');
+    const added = part.split('\n').filter((l) => l.startsWith('+')).join('\n').replaceAll('\0', '');
     const hits = findSecrets(added);
     if (hits.length > 0) {
       throw new SyncError('secret', `The unpublished ${part.slice(0, part.indexOf('\n'))} holds a secret (${hits.join(', ')}). Remove it from that commit before you sync`);
@@ -420,11 +420,13 @@ export async function syncWithGit(options: GitSyncOptions): Promise<GitSyncRepor
     if (options.dryRun) return { sent, received: [], merged: [], conflicts: [], message };
 
     if (sent.length > 0) {
-      const paths = { input: sent.map((p) => `${p}\0`).join('') };
+      const listed = (files: string[]) => ({ input: files.map((p) => `${p}\0`).join('') });
+      // Git no longer finds a deleted file that is already staged. The commit below takes deletions by itself.
+      const present = sent.filter((p) => fs.existsSync(path.join(dir, p)));
       const fromInput = ['--pathspec-from-file=-', '--pathspec-file-nul'];
-      await git(dir, ['add', '-A', ...fromInput], paths);
+      if (present.length > 0) await git(dir, ['add', '-A', ...fromInput], listed(present));
       // --only leaves whatever the user staged outside these files out of the commit, and staged.
-      await git(dir, ['commit', '-q', '--only', '-m', message, ...fromInput], paths);
+      await git(dir, ['commit', '-q', '--only', '-m', message, ...fromInput], listed(sent));
     }
     let head = await revision(dir, 'HEAD');
     const report: GitSyncReport = { sent, received: [], merged: [], conflicts: [], message };

@@ -10,6 +10,7 @@ Commands, vault files, and settings. For setup steps, see [How to install](../IN
 | `--project <slug>`, `-p` | The project inside the vault. Default: `defaultProject` in `korsa.yaml` |
 | `--home <dir>` | Another home folder for device settings |
 | `--json` | Print the result as JSON. Not available for `mcp` and `ui` |
+| `--help`, `-h` and `--version`, `-v` | Print the commands, or the version |
 
 Commands exit `0` on success and `1` on an error or a failed check.
 
@@ -17,7 +18,7 @@ Commands exit `0` on success and `1` on an error or a failed check.
 
 | Command | What it does |
 | :--- | :--- |
-| `korsa init [dir]` | Creates a vault. `--sync gdrive,git` to turn on sync, `--project`, `--name`, `--targets a,b`, `--force` to rewrite the starter files |
+| `korsa init [dir]` | Creates a vault. `--sync gdrive,git` to turn on sync, `--project`, `--name`, `--targets a,b`, `--force` to rewrite the starter files, never `korsa.yaml` |
 | `korsa setup` | Saves the device name, author, and default vault. `--device-id`, `--by`, `--sync gdrive,git\|none`, `--connect a,b`, `--yes` to skip the questions |
 | `korsa connect <agent>` | Adds the MCP server to an agent: `claude-code`, `antigravity`, `codex`, or `opencode`. `--plugin` installs the plugin, `--out <dir>` changes its folder |
 | `korsa config list` | Shows every setting, its value, and what it does |
@@ -41,7 +42,7 @@ These options apply to all five unless noted:
 | :--- | :--- |
 | `--workspace <dir>` | The repository to write into or compare with. Default: the vault |
 | `--target <agent>`, `-t`, `--targets a,b` | Limit the run to some agents |
-| `--global` | Use the home folder instead of a repository. Not for `build` |
+| `--global`, `--scope global` | Use the home folder instead of a repository. Not for `build` |
 | `--strict` | Treat warnings as errors |
 | `--dry-run` | `sync` only: list the count and problems, write nothing |
 | `--force`, `-f` | `sync` and `build`: replace files korsa did not write |
@@ -52,7 +53,7 @@ These options apply to all five unless noted:
 
 | Command | What it does |
 | :--- | :--- |
-| `korsa mem add --topic <slug> "<fact>"` | Adds one fact. `--tags a,b`, `--shared` for all projects |
+| `korsa mem add --topic <slug> "<fact>"` | Adds one fact. `--tags a,b`, `--shared` for all projects, `--supersedes <id>`. For a new topic: `--title`, `--summary`, `--aliases a,b` |
 | `korsa mem patch --topic <slug> --supersedes <id> "<fact>"` | Adds a correction and marks the old entry as superseded |
 | `korsa mem compact --topic <slug>` | Removes superseded entries |
 | `korsa mem decide <slug> --context "..." --decision "..."` | Records a numbered decision. `--title`, `--summary`, `--options`, `--consequences`, `--supersedes`, `--tags`, `--shared` |
@@ -61,6 +62,8 @@ These options apply to all five unless noted:
 | `korsa recall "<query>"` | Searches memory. `--limit` (5), `--max-tokens` (2000), `--branch`, `--compact` |
 | `korsa recall --refs a,b` | Prints exact entries, such as `auth#a1b2c3` |
 | `korsa mcp` | Runs the MCP server on stdio. Agents start it themselves |
+
+The `mem` commands and `mcp` sign what they write with `--harness`, `--device-id`, and, for `mem`, `--by`.
 
 ## Files
 
@@ -74,7 +77,7 @@ Each command works on one device and takes a path inside the vault, such as `sha
 | `korsa file history [path]` | Lists the earlier versions of a file, or without a path the deleted files |
 | `korsa file restore <path> [version]` | Brings back a deleted file or an earlier version. Default: the newest |
 
-korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
+korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an import, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
 
 ## Import and export
 

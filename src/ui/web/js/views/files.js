@@ -64,8 +64,9 @@ function editor(doc, app) {
     try {
       const saved = await mutate('PUT', '/api/doc', { path: doc.path, content: sent }, { ifMatch: baseSha256 });
       // Text typed while the request was running stays a draft on top of the saved version.
-      if (area.value === sent) dropDraft(doc.path);
-      else setDraft(doc.path, area.value, saved.sha256);
+      const now = getDraft(doc.path)?.text ?? sent;
+      if (now === sent) dropDraft(doc.path);
+      else setDraft(doc.path, now, saved.sha256);
       savedAt.set(doc.path, clock());
       app.notify('ok', t('files.saved', { path: doc.path }), app.syncButton(t('files.updateNow'), { class: 'btn' }));
       await app.refresh();

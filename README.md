@@ -163,7 +163,7 @@ Every option, the vault layout, and the `korsa.yaml` settings are in the [refere
 
 ## Privacy and security
 
-- **Local by default:** korsa has no server and sends no telemetry. Only `korsa cloud` contacts the network, and only Google.
+- **Local by default:** korsa has no server and sends no telemetry. korsa contacts the network only to sign in to Google and to sync with the providers you turned on.
 - **Secret scanning:** korsa stops when a vault file, a dashboard save, or a Drive upload contains a known credential format, such as an API key or a private key.
 - **Your files stay yours:** korsa refuses to overwrite files it did not write, unless you pass `--force`, and refuses to merge into a config file it cannot parse.
 - **Small supply chain:** two runtime dependencies, `yaml` and `smol-toml`, and no install scripts.

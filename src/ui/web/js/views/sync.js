@@ -57,7 +57,7 @@ function switchRow(id, { enabled, folders, lastSyncedAt, lastError }, ready, app
     h('p', { class: 'muted' }, text),
     h('div', { class: 'control' },
       h('div', { class: 'actions' },
-        h('label', { class: 'option' }, h('input', { type: 'checkbox', id: `provider-${id}`, checked: enabled, onchange: toggle }), t('sync.on')),
+        h('label', { class: 'option' }, h('input', { type: 'checkbox', id: `provider-${id}`, checked: enabled, 'aria-label': `${t('sync.on')}: ${t('sync.use', { name })}`, onchange: toggle }), t('sync.on')),
         status(enabled ? (lastError || !ready ? 'warn' : 'ok') : 'info', t(enabled ? (lastError || !ready ? 'sync.paused' : 'sync.working') : 'sync.off'), enabled ? undefined : 'off')),
       problem && notice('error', problem)));
 }

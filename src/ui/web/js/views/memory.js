@@ -105,7 +105,7 @@ function home({ memory, found: first }) {
       if (id === runId) list.replaceChildren(notice('error', errorText(err)));
     }
   };
-  const input = h('input', { class: 'input', type: 'search', id: 'query', name: 'q', placeholder: t('memory.placeholder'), autocomplete: 'off', spellcheck: 'false', oninput: () => {
+  const input = h('input', { class: 'input', type: 'search', id: 'query', 'data-keep': true, name: 'q', placeholder: t('memory.placeholder'), autocomplete: 'off', spellcheck: 'false', oninput: () => {
     clearTimeout(timer);
     timer = setTimeout(run, DEBOUNCE_MS);
   } });

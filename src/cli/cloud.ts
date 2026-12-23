@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
@@ -16,27 +15,7 @@ import {
 import { resolveConflict, syncProviders, type ProviderRun } from '../sync/provider.js';
 import { loadConflicts } from '../sync/sync-store.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
-
-function openBrowserBestEffort(url: string): void {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
-    const safeUrl = parsed.toString();
-    if (process.platform === 'win32') {
-      spawn('rundll32.exe', ['url.dll,FileProtocolHandler', safeUrl], {
-        stdio: 'ignore',
-        detached: true,
-        windowsHide: true,
-      }).unref();
-    } else if (process.platform === 'darwin') {
-      spawn('open', [safeUrl], { stdio: 'ignore', detached: true }).unref();
-    } else {
-      spawn('xdg-open', [safeUrl], { stdio: 'ignore', detached: true }).unref();
-    }
-  } catch {
-    // User can always copy the printed URL.
-  }
-}
+import { openInBrowser } from './browser.js';
 
 const PROVIDER_NAMES = { gdrive: 'Google Drive', git: 'Git' } as const;
 
@@ -109,8 +88,8 @@ export async function cmdCloud(args: ParsedArgs): Promise<number> {
           scope,
           homeDir,
           onAuthorizeUrl: (url) => {
-            console.log(`Opening browser for Google Drive sign-in...\nIf it does not open, visit:\n${url}`);
-            openBrowserBestEffort(url);
+            console.log(`Open this link to sign in to Google Drive:\n  ${url}`);
+            openInBrowser(url);
           },
         });
 

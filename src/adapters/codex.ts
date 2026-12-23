@@ -16,7 +16,7 @@ import type {
 } from '../core/types.js';
 import { hasEnvPlaceholder, soleEnvName } from './env-placeholders.js';
 import { planNestedAgentsMd, planRuleSkills } from './rule-delivery.js';
-import { appliesTo, mcpEntries, readMergeBase } from './shared.js';
+import { appliesTo, mcpEntries, mergeHooks, ownedHooks, readMergeBase } from './shared.js';
 
 function getCodexHome(homeDir: string): string {
   const envHome = process.env.CODEX_HOME?.trim();
@@ -215,7 +215,7 @@ export const codexAdapter: HarnessAdapter = {
           project_doc_max_bytes: Math.max(Number(existing.project_doc_max_bytes) || 0, maxChainBytes),
         };
         if (Object.keys(prevMcp).length > 0) merged.mcp_servers = prevMcp;
-        if (codexHooks && Object.keys(codexHooks).length > 0) merged.hooks = codexHooks;
+        if (codexHooks && Object.keys(codexHooks).length > 0) merged.hooks = mergeHooks(existing.hooks, codexHooks);
 
         writes.push({
           path: targetRelOrAbs,
@@ -223,7 +223,7 @@ export const codexAdapter: HarnessAdapter = {
           harness: 'codex',
           kind: 'config',
           mergeStrategy: 'toml-merge',
-          owned: [...ownedKeys(['mcp_servers'], mcpServers), ...ownedKeys(['hooks'], codexHooks ?? {})],
+          owned: [...ownedKeys(['mcp_servers'], mcpServers), ...ownedHooks(codexHooks ?? {})],
           content: renderToml(merged),
         });
       }

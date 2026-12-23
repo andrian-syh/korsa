@@ -25,7 +25,6 @@ function resolveMemContext(flags: Record<string, string | boolean>) {
 
 export function cmdMem(args: ParsedArgs): number {
   const sub = args.positional[0];
-  const { vaultDir, homeDir, project, device, harness, actor } = resolveMemContext(args.flags);
   const asJson = boolFlag(args.flags, 'json');
 
   if (!sub || sub === 'help') {
@@ -42,6 +41,8 @@ export function cmdMem(args: ParsedArgs): number {
     );
     return 0;
   }
+
+  const { vaultDir, homeDir, project, device, harness, actor } = resolveMemContext(args.flags);
 
   if (sub === 'add' || sub === 'patch') {
     const topic = stringFlag(args.flags, 'topic');

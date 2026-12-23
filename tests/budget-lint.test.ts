@@ -42,7 +42,7 @@ test('Budget engine enforces R2 AGENTS.md caps, Codex 32 KiB chain, and Antigrav
   assert.equal(r2.report.ok, false);
   assert.ok(r2.report.diagnostics.some((d) => d.code === 'CODEX_CHAIN_BYTES_EXCEEDED'));
 
-  // 3. Antigravity rule > 24 KB with priority 2 gets deterministically demoted to model_decision stub.
+  // 3. An Antigravity rule over 24 KB is an error at every priority: moving it on demand would lose its text.
   const hugeAgyRule: PlannedWrite = {
     path: '.agents/rules/heavy.md',
     scope: 'project',
@@ -55,12 +55,8 @@ test('Budget engine enforces R2 AGENTS.md caps, Codex 32 KiB chain, and Antigrav
     metadata: { demotable: true },
   };
   const r3 = enforceBudgets([hugeAgyRule], cfg);
-  assert.equal(r3.report.ok, true);
-  assert.deepEqual(r3.report.demoted, ['.agents/rules/heavy.md']);
-  assert.match(String(r3.writes[0].content), /trigger: model_decision/);
-  assert.ok(r3.report.diagnostics.some((d) => d.code === 'AGY_FILE_DEMOTED'));
-
-  // 4. Antigravity P0 rule > 24 KB cannot be silently demoted -> hard error.
+  assert.equal(r3.report.ok, false);
+  assert.equal(r3.writes[0].content, hugeAgyRule.content);
   const p0Huge: PlannedWrite = {
     ...hugeAgyRule,
     path: '.agents/rules/p0-critical.md',

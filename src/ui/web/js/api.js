@@ -24,7 +24,7 @@ async function request(path, { method = 'GET', body, ifMatch } = {}) {
   }
   if (res.ok) return res;
   const data = await res.json().catch(() => ({}));
-  throw new ApiError(res.status, data.code ?? 'failed', data.error ?? `Request failed (${res.status})`, data);
+  throw new ApiError(res.status, data.code ?? 'http', data.error ?? String(res.status), data);
 }
 
 const send = async (path, options) => (await request(path, options)).json();

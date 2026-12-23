@@ -6,7 +6,8 @@ const SECRET_PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = [
   { name: 'AWS access key (AKIA)', re: /\bAKIA[0-9A-Z]{8,}/ },
   { name: 'Google API key (AIza)', re: /\bAIza[0-9A-Za-z_-]{8,}/ },
   { name: 'PEM private key block', re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
-  { name: 'Literal Bearer token', re: /\bBearer\s+(?!\$\{)[A-Za-z0-9._~+/=-]{8,}/ },
+  // A shorter word without a digit is prose, such as "Bearer authentication".
+  { name: 'Literal Bearer token', re: /\bBearer\s+(?!\$\{)(?:(?=[A-Za-z._~+/=-]*\d)[A-Za-z0-9._~+/=-]{8,}|[A-Za-z._~+/=-]{24,})/ },
   { name: 'GitLab PAT (glpat-)', re: /\bglpat-[A-Za-z0-9_-]{20,}/ },
   { name: 'npm access token (npm_)', re: /\bnpm_[A-Za-z0-9]{36}\b/ },
   { name: 'Slack token (xox?-)', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/ },

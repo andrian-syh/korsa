@@ -80,11 +80,6 @@ function stateFilePath(vaultId: string, homeDir?: string): string {
   return path.join(planeB.indexCacheDir, `gdrive-state-${vaultId}.json`);
 }
 
-function baseSnapshotPath(vaultId: string, relPath: string, homeDir?: string): string {
-  const planeB = resolvePlaneBPaths({ homeDir });
-  return resolveInside(path.join(planeB.baseSnapshotsDir, vaultId), relPath, 'Base snapshot');
-}
-
 export function loadDriveSyncState(vaultId: string, homeDir?: string): DriveSyncState {
   const p = stateFilePath(vaultId, homeDir);
   if (!fs.existsSync(p)) {
@@ -232,10 +227,6 @@ function driveAppProperties(vaultId: string, relPath: string, sha: string, devic
     korsaSha256: sha,
     ...(device ? { korsaDevice: device } : {}),
   };
-}
-
-function writeBaseSnapshot(vaultId: string, relPath: string, content: Buffer, homeDir?: string): void {
-  atomicWriteFileSync(baseSnapshotPath(vaultId, relPath, homeDir), content);
 }
 
 const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
@@ -492,7 +483,6 @@ export async function syncVaultWithGoogleDrive(options: {
           content: buf,
           appProperties: driveAppProperties(vaultId, action.relPath, hash, options.device),
         });
-        writeBaseSnapshot(vaultId, action.relPath, buf, options.homeDir);
         nextState.files[action.relPath] = toStateEntry(hash, stat, meta);
         conflictsByPath.delete(action.relPath);
         stateDirty = true;
@@ -510,7 +500,6 @@ export async function syncVaultWithGoogleDrive(options: {
         assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
         keepLocal(action.relPath, absPath);
         atomicWriteFileSync(absPath, buf);
-        writeBaseSnapshot(vaultId, action.relPath, buf, options.homeDir);
         const stat = fs.statSync(absPath);
         nextState.files[action.relPath] = toStateEntry(hash, stat, action.remote);
         conflictsByPath.delete(action.relPath);
@@ -544,6 +533,7 @@ export async function syncVaultWithGoogleDrive(options: {
           assertNoSecrets(mergedText, action.relPath);
           const mergedBuf = Buffer.from(normalizeLf(mergedText), 'utf8');
           const mergedHash = sha256(mergedBuf);
+          keepLocal(action.relPath, absPath);
           atomicWriteFileSync(absPath, mergedBuf);
           const stat = fs.statSync(absPath);
           const meta = await options.client.upsertFile({
@@ -554,7 +544,6 @@ export async function syncVaultWithGoogleDrive(options: {
             content: mergedBuf,
             appProperties: driveAppProperties(vaultId, action.relPath, mergedHash, options.device),
           });
-          writeBaseSnapshot(vaultId, action.relPath, mergedBuf, options.homeDir);
           nextState.files[action.relPath] = toStateEntry(mergedHash, stat, meta);
           conflictsByPath.delete(action.relPath);
           stateDirty = true;
@@ -652,10 +641,8 @@ export async function resolveDriveConflict(options: {
   vaultDir: string;
   relPath: string;
   keep: 'local' | 'remote';
-  client?: GoogleDriveClient;
-  device: string;
   homeDir?: string;
-}): Promise<{ relPath: string; kept: 'local' | 'remote'; syncedRemote: boolean }> {
+}): Promise<{ relPath: string; kept: 'local' | 'remote' }> {
   const resolvedVault = path.resolve(options.vaultDir);
   const config = loadVaultConfig(resolvedVault);
   const vaultId = config.vault.id;
@@ -671,42 +658,25 @@ export async function resolveDriveConflict(options: {
     const absPath = resolveInside(resolvedVault, cleanRel, 'Conflict target');
     assertNoSymlinkEscape(resolvedVault, absPath, 'Conflict target');
     const state = loadDriveSyncState(vaultId, options.homeDir);
-    let chosenBuf: Buffer;
-    let syncedRemote = false;
     if (options.keep === 'remote') {
       if (!fs.existsSync(target.remoteCopyPath)) {
         throw new Error(`Quarantined remote copy missing at "${target.remoteCopyPath}"`);
       }
-      chosenBuf = fs.readFileSync(target.remoteCopyPath);
+      const chosenBuf = fs.readFileSync(target.remoteCopyPath);
       assertNoSecretsInBytes(chosenBuf, cleanRel);
       if (fs.existsSync(absPath)) keepVersions({ vaultDir: resolvedVault, homeDir: options.homeDir }, [{ relPath: cleanRel, content: fs.readFileSync(absPath) }]);
       atomicWriteFileSync(absPath, chosenBuf);
       // Drive already holds this version or a newer one, so never upload the quarantined copy.
       state.files[cleanRel] = toStateEntry(sha256(chosenBuf), fs.statSync(absPath), { id: target.remoteId });
     } else {
-      const { buf, hash, stat } = readForUpload(absPath, cleanRel);
-      chosenBuf = buf;
-      if (options.client && state.rootFolderId) {
-        const meta = await options.client.upsertFile({
-          fileId: target.remoteId,
-          parentId: state.rootFolderId,
-          name: cleanRel,
-          mimeType: mimeTypeForPath(cleanRel),
-          content: buf,
-          appProperties: driveAppProperties(vaultId, cleanRel, hash, options.device),
-        });
-        state.files[cleanRel] = toStateEntry(hash, stat, meta);
-        syncedRemote = true;
-      } else {
-        // Offline: base on the rejected remote version so the next sync uploads the local one.
-        state.files[cleanRel] = toStateEntry(target.remoteSha256, { mtimeMs: 0, size: 0 }, { id: target.remoteId });
-      }
+      readForUpload(absPath, cleanRel);
+      // Based on the rejected remote version, so the next sync uploads the local one.
+      state.files[cleanRel] = toStateEntry(target.remoteSha256, { mtimeMs: 0, size: 0 }, { id: target.remoteId });
     }
 
-    writeBaseSnapshot(vaultId, cleanRel, chosenBuf, options.homeDir);
     saveDriveSyncState(state, options.homeDir);
     dropConflict(target, options.homeDir);
-    return { relPath: cleanRel, kept: options.keep, syncedRemote };
+    return { relPath: cleanRel, kept: options.keep };
   } finally {
     unlock();
   }

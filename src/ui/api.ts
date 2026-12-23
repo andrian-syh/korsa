@@ -416,11 +416,12 @@ export const API_ROUTES: Record<string, ApiHandler> = {
       if ((current ? sha256(current) : 'none') !== unquoteEtag(ifMatch)) {
         throw new ApiError(412, 'handoff-changed', 'The handoff of this device changed after the form was opened');
       }
-      return writeWorkingHandoff({
+      const { relPath } = writeWorkingHandoff({
         ...base, device, harness: UI_HARNESS, objective: text(body, 'objective'), branch: text(body, 'branch'),
         status: oneOf(body, 'status', ['active', 'paused', 'completed']),
         nextSteps: list(body, 'nextSteps'), activeFiles: list(body, 'activeFiles'), blockers: list(body, 'blockers'),
       });
+      return { relPath, sha256: sha256(readVaultBytes(ctx.vaultDir, relPath)!) };
     }),
 
   'POST /api/memory/log': (ctx, { body }) =>

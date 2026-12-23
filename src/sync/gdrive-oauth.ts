@@ -171,8 +171,9 @@ export async function loginWithLoopbackPkce(options: {
         res.end('Forbidden host');
         return;
       }
-      const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
-      if (reqUrl.pathname !== '/callback') {
+      // Any program on this computer can call this server, so nothing it sends may stop the sign-in.
+      const reqUrl = URL.canParse(`http://127.0.0.1${req.url}`) ? new URL(`http://127.0.0.1${req.url}`) : null;
+      if (reqUrl?.pathname !== '/callback') {
         res.writeHead(404, { 'content-type': 'text/plain' });
         res.end('Not found');
         return;
@@ -181,19 +182,18 @@ export async function loginWithLoopbackPkce(options: {
       const returnedState = reqUrl.searchParams.get('state');
       const returnedCode = reqUrl.searchParams.get('code');
 
-      if (errParam) {
-        res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
-        res.end('<html><body><h2>Korsa sign-in cancelled</h2><p>You can close this tab.</p></body></html>');
-        finish(() => reject(new Error(`Google OAuth denied: ${errParam}`)));
-        return;
-      }
       const expectedBuf = Buffer.from(state, 'utf8');
       const actualBuf = Buffer.from(returnedState ?? '', 'utf8');
       const stateValid = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
-      if (!stateValid || !returnedCode) {
+      if (!stateValid || (!returnedCode && !errParam)) {
         res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
-        res.end('<html><body><h2>Invalid OAuth state</h2><p>Please retry korsa cloud login.</p></body></html>');
-        finish(() => reject(new Error('OAuth callback failed CSRF state validation')));
+        res.end('<html><body><h2>This is not the sign-in korsa is waiting for</h2><p>Return to the Google page, or start the sign-in again.</p></body></html>');
+        return;
+      }
+      if (errParam || !returnedCode) {
+        res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
+        res.end('<html><body><h2>Korsa sign-in cancelled</h2><p>You can close this tab.</p></body></html>');
+        finish(() => reject(new Error(`Google OAuth denied: ${errParam}`)));
         return;
       }
 

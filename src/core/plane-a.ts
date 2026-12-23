@@ -4,6 +4,9 @@ import { toPosixRelPath } from './paths.js';
 import { compareAscii } from './sort.js';
 import { VAULT_TIERS } from './sync-plan.js';
 
+/** Files that the file managers of macOS and Windows leave behind. */
+const IGNORED = new Set(['.git', '.gitkeep', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+
 const PLANE_A_TIERS: readonly string[] = VAULT_TIERS;
 
 const TEXT_EXTENSIONS = new Set([
@@ -35,7 +38,7 @@ export function isPlaneATarget(filePath: string, vaultDir: string): boolean {
   const rel = path.relative(root, path.resolve(root, filePath));
   if (rel.startsWith('..') || path.isAbsolute(rel)) return false;
   const posix = toPosixRelPath(rel);
-  return isPlaneARelPath(process.platform === 'win32' ? posix.toLowerCase() : posix);
+  return isPlaneARelPath(process.platform !== 'linux' ? posix.toLowerCase() : posix);
 }
 
 export function listPlaneAFiles(vaultDir: string): Array<{ relPath: string; bytes: number; updatedAt: string }> {
@@ -51,7 +54,7 @@ export function listPlaneAFiles(vaultDir: string): Array<{ relPath: string; byte
   const walk = (dir: string) => {
     if (!fs.existsSync(dir)) return;
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.isSymbolicLink() || e.name === '.git' || e.name === '.gitkeep') continue;
+      if (e.isSymbolicLink() || IGNORED.has(e.name)) continue;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) walk(full);
       else if (e.isFile()) push(full);

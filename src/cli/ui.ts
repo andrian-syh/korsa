@@ -6,17 +6,7 @@ import { loadMachineConfig } from '../core/config.js';
 import { findRunningUi, loginUrlOf, stopRunningUi } from '../ui/running.js';
 import { DEFAULT_UI_PORT, startUiServer, type RunningUiServer } from '../ui/server.js';
 import { boolFlag, numberFlag, stringFlag, type ParsedArgs } from './args.js';
-
-/**
- * Opens the one-time link. Only on Windows: elsewhere other users can read it from the process list
- * before the browser has used it, so there the user opens the printed link.
- */
-function openInBrowser(url: string): void {
-  if (process.platform !== 'win32' || !process.stdout.isTTY) return;
-  const child = spawn('rundll32', ['url.dll,FileProtocolHandler', url], { detached: true, stdio: 'ignore' });
-  child.on('error', () => console.log('The browser did not open. Use the link above.'));
-  child.unref();
-}
+import { openInBrowser } from './browser.js';
 
 function cmdAutostart(action: string, target: { homeDir: string; vaultDir: string; port: number }, args: ParsedArgs): number {
   const { homeDir } = target;

@@ -5,7 +5,7 @@ import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './
 import { listDeleted, listVersions, moveHistory, readVersion } from './history.js';
 import { validateKebabSlug, validatePortableRelPath } from './paths.js';
 import { isDerivedCatalogRelPath, isTextFile, listPlaneAFiles } from './plane-a.js';
-import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, saveVaultDoc, VaultDocError, type VaultWriteContext } from './vault-doc.js';
+import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, VaultDocError, type VaultWriteContext } from './vault-doc.js';
 
 export const NEW_ITEM_KINDS = ['rule', 'skill', 'agent'] as const;
 export type NewItemKind = (typeof NEW_ITEM_KINDS)[number];
@@ -123,7 +123,7 @@ export async function restoreVaultItem(ctx: VaultWriteContext, relPath: string, 
   const content = id === undefined ? null : readVersion(ctx, rel, id);
   if (!id || !content) throw new VaultDocError('not-found', `No earlier version of "${rel}" was found on this device`);
   if (readVaultBytes(ctx.vaultDir, rel)) {
-    await saveVaultDoc({ ...ctx, relPath: rel, content: content.toString('utf8'), baseSha256 });
+    await changeVaultFiles(ctx, new Map([[rel, content]]), baseSha256 === undefined ? undefined : { relPath: rel, sha256: baseSha256 });
     return { restored: [rel] };
   }
   const changes = new Map<string, Buffer>([[rel, content]]);

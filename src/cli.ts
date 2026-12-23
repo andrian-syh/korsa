@@ -19,27 +19,39 @@ import { KORSA_VERSION } from './core/version.js';
 const HELP_TEXT = `korsa v${KORSA_VERSION} - AI agent context and memory compiler
 
 Usage:
-  korsa setup [--vault <dir>] [--device-id <slug>] [--sync gdrive,git] [--connect antigravity,claude-code,codex,opencode] [--yes]
-  korsa init [dir] [--project <slug>] [--sync gdrive,git] [--targets ...]
-  korsa sync [--vault <dir>] [--workspace <dir>] [--project <slug>] [--scope project|global] [--claude-native-memory] [--strict] [--dry-run]
-  korsa build [--out <dir>] [--strict]
-  korsa check [--strict] [--json]
-  korsa budget [--json]
-  korsa doctor [--json]
+  korsa setup [--device-id <slug>] [--by <name>] [--sync gdrive,git|none] [--connect <agent>,...] [--yes]
+  korsa init [dir] [--name <name>] [--sync gdrive,git] [--targets <agent>,...] [--force]
+  korsa sync [--global] [--force] [--no-prune] [--claude-native-memory] [--dry-run]
+  korsa build [--out <dir>] [--force] [--no-prune]
+  korsa check
+  korsa budget
+  korsa doctor
   korsa config <list|get|set|unset> ...
   korsa mem <add|patch|compact|decide|handoff|log> ...
   korsa file <new|rename|delete|history|restore> ...
   korsa export <folder|file.zip|file.md|file.json> [--scope vault|project|memory] [--files a,b] [--force]
   korsa import <file|folder> ... [--replace] [--dry-run]
-  korsa recall <query> [--limit n] [--max-tokens n] [--compact] [--refs a,b] [--json]
-  korsa mcp [--vault <dir>] [--project <slug>]
-  korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--out <dir>] [--vault <dir>] [--project <slug>]
+  korsa recall <query> [--limit n] [--max-tokens n] [--branch <name>] [--compact] [--refs a,b]
+  korsa mcp
+  korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--out <dir>]
   korsa cloud <login|logout|status|sync|conflicts|resolve> ...
-  korsa git <status|install-hooks|check-commit|sync> ...
-  korsa ui [--port 4377] [--vault <dir>] [--no-open]
+  korsa git <connect|status|sync|install-hooks|check-commit> ...
+  korsa ui [--port 4377] [--no-open]
   korsa ui stop [--port 4377]
-  korsa ui autostart <on|off|status> [--port 4377] [--vault <dir>]
+  korsa ui autostart <on|off|status> [--port 4377]
+
+Every command:
+  --vault <dir>  --project <slug>  --home <dir>  --json
+
+sync, build, check, budget, and doctor:
+  --workspace <dir>  --target <agent>  --strict
+
+  korsa --version
+  korsa --help
 `;
+
+/** Commands that can show their result without writing. Anywhere else the option would be a false promise. */
+const DRY_RUN = new Set(['sync', 'import', 'cloud sync', 'git sync']);
 
 export async function runCli(argv: readonly string[]): Promise<number> {
   const parsed = parseArgs(argv);
@@ -52,6 +64,10 @@ export async function runCli(argv: readonly string[]): Promise<number> {
   if (!cmd || cmd === 'help' || boolFlag(parsed.flags, 'help')) {
     console.log(HELP_TEXT.trimEnd());
     return 0;
+  }
+
+  if (boolFlag(parsed.flags, 'dry-run') && !DRY_RUN.has(cmd) && !DRY_RUN.has(`${cmd} ${parsed.positional[1]}`)) {
+    throw new Error(`--dry-run works with: ${[...DRY_RUN].map((name) => `korsa ${name}`).join(', ')}`);
   }
 
   const subArgs = { positional: parsed.positional.slice(1), flags: parsed.flags };

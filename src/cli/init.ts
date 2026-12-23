@@ -6,6 +6,7 @@ import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
 import { renderProjectCatalog, loadProjectMemory } from '../core/memory.js';
 import { resolvePlaneAPaths, validateKebabSlug } from '../core/paths.js';
+import { findSetting, settingProblem } from '../core/settings.js';
 import { SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
 import type { HarnessId, SyncProviderId } from '../core/types.js';
 
@@ -45,9 +46,11 @@ function writeIfAllowed(absPath: string, relLabel: string, content: string, forc
 
 export function initVault(options: InitOptions): InitResult {
   const vaultDir = path.resolve(options.vaultDir);
-  const project = validateKebabSlug(options.project ?? 'default', 'project');
   const force = options.force ?? false;
   const planeA = resolvePlaneAPaths(vaultDir);
+  // korsa.yaml holds the identity of the vault, so nothing here ever replaces it.
+  const existing = fs.existsSync(planeA.vaultConfigFile) ? loadVaultConfig(vaultDir) : undefined;
+  const project = validateKebabSlug(options.project ?? existing?.defaultProject ?? 'default', 'project');
 
   const config = defaultVaultConfig({
     vaultName: options.vaultName ?? (path.basename(vaultDir) || 'korsa-vault'),
@@ -55,10 +58,12 @@ export function initVault(options: InitOptions): InitResult {
     sync: options.sync,
     targets: options.targets,
   });
+  const wrong = options.targets && settingProblem(findSetting('targets'), options.targets);
+  if (wrong) throw new Error(`--targets ${wrong}`);
 
   const result: InitResult = {
     vaultDir,
-    vaultId: config.vault.id,
+    vaultId: (existing ?? config).vault.id,
     project,
     created: [],
     skipped: [],
@@ -82,13 +87,11 @@ export function initVault(options: InitOptions): InitResult {
   ];
   for (const d of dirs) fs.mkdirSync(d, { recursive: true });
 
-  const hasExistingConfig = fs.existsSync(planeA.vaultConfigFile);
-  if (force || !hasExistingConfig) {
+  if (existing) {
+    result.skipped.push('korsa.yaml');
+  } else {
     saveVaultConfig(vaultDir, config);
     result.created.push('korsa.yaml');
-  } else {
-    result.vaultId = loadVaultConfig(vaultDir).vault.id;
-    result.skipped.push('korsa.yaml');
   }
 
   writeIfAllowed(

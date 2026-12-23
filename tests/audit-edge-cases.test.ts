@@ -264,7 +264,7 @@ test('Audit: adapters isolate --global private scope, merge cursor/agy configs, 
     assert.ok(cursorMcp.mcpServers['priv-mcp']);
     const cursorHooks = JSON.parse(String(projByPath.get('.cursor/hooks.json')?.content ?? '{}')) as Record<string, unknown>;
     assert.ok(cursorHooks.userHook);
-    assert.ok(cursorHooks.afterFileEdit);
+    assert.ok((cursorHooks.hooks as Record<string, unknown>).afterFileEdit);
 
     // Global scope must exclude private rule, private agent, private MCP, and project hooks.
     const globRes = await runCompilePipeline({
@@ -425,7 +425,6 @@ test('Audit: Drive OAuth single-flight refresh, 401 retry, upload cap, catalog e
       vaultDir: vault,
       relPath: 'core/invariants.md',
       keep: 'remote',
-      device: 'dev-a',
       homeDir: home,
     });
     assert.equal(resolved.kept, 'remote');

@@ -52,14 +52,16 @@ export async function cmdConfig(args: ParsedArgs): Promise<number> {
   if (sub === 'set') {
     if (rest.length !== 1) throw new Error('korsa config set requires one <value>. Quote a value that contains spaces.');
     const status = changeSetting(ctx, key, parseSettingText(findSetting(key), rest[0]));
-    console.log(status === 'written' ? `${key} = ${show(getSetting(ctx, key).value)}` : `${key} is unchanged`);
+    if (asJson) console.log(JSON.stringify(toJson(getSetting(ctx, key)), null, 2));
+    else console.log(status === 'written' ? `${key} = ${show(getSetting(ctx, key).value)}` : `${key} is unchanged`);
     const provider = SYNC_PROVIDER_IDS.find((id) => key === `storage.providers.${id}.enabled`);
     if (provider && getSetting(ctx, key).value === true) await warnUnlessReady({ ...ctx, device: '' }, provider);
     return 0;
   }
   if (sub === 'unset') {
     changeSetting(ctx, key, undefined);
-    console.log(`${key} = ${show(getSetting(ctx, key).value)}`);
+    const setting = getSetting(ctx, key);
+    console.log(asJson ? JSON.stringify(toJson(setting), null, 2) : `${key} = ${show(setting.value)}`);
     return 0;
   }
   throw new Error(`Unknown config subcommand "${sub}". Expected: list | get | set | unset`);

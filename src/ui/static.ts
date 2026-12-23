@@ -18,13 +18,18 @@ export interface StaticAsset {
 
 export const WEB_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'web');
 
+/** Paths below a folder. The recursive option of readdir needs Node.js 20.1, and korsa supports 20.0. */
+const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+  const abs = path.join(dir, entry.name);
+  return entry.isDirectory() ? walk(abs) : entry.isFile() ? [abs] : [];
+});
+
 /** Every servable file under `web/`, keyed by URL path. A request never reaches the file system. */
 export function loadStaticAssets(webDir = WEB_DIR): Map<string, StaticAsset> {
   const assets = new Map<string, StaticAsset>();
-  for (const entry of fs.readdirSync(webDir, { recursive: true, withFileTypes: true })) {
-    const contentType = CONTENT_TYPES[path.extname(entry.name)];
-    if (!entry.isFile() || !contentType) continue;
-    const abs = path.join(entry.parentPath ?? entry.path, entry.name);
+  for (const abs of walk(webDir)) {
+    const contentType = CONTENT_TYPES[path.extname(abs)];
+    if (!contentType) continue;
     const url = `/${toPosixRelPath(path.relative(webDir, abs))}`;
     assets.set(url === '/index.html' ? '/' : url, { body: fs.readFileSync(abs), contentType });
   }

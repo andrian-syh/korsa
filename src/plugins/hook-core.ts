@@ -11,8 +11,8 @@ import type { PluginContext } from './shared.js';
 
 const MAX_CONTEXT_CHARS = 1_000;
 
-function alreadyInAgentsMd(vaultDir: string, summaries: readonly string[]): boolean {
-  const agentsMd = path.join(vaultDir, 'AGENTS.md');
+function alreadyInAgentsMd(workspaceDir: string, summaries: readonly string[]): boolean {
+  const agentsMd = path.join(workspaceDir, 'AGENTS.md');
   if (!fs.existsSync(agentsMd)) return false;
   const content = normalizeLf(fs.readFileSync(agentsMd, 'utf8'));
   return summaries.every((s) => content.includes(s));
@@ -22,12 +22,12 @@ function alreadyInAgentsMd(vaultDir: string, summaries: readonly string[]): bool
  * Text a session starts with: open handoffs that AGENTS.md does not already carry, and queued Drive
  * conflicts. After a compaction the handoff is always repeated, because the earlier copy may be gone.
  */
-export function buildSessionContext(ctx: PluginContext, afterCompaction: boolean): string {
+export function buildSessionContext(ctx: PluginContext, afterCompaction: boolean, workspaceDir = ctx.vaultDir): string {
   const memory = loadProjectMemory(ctx.vaultDir, ctx.project);
   const conflicts = loadConflicts(loadVaultConfig(ctx.vaultDir).vault.id, ctx.homeDir);
   const active = memory.working.filter((w) => w.status !== 'completed').slice(0, 2);
   const lines: string[] = [];
-  if (active.length > 0 && (afterCompaction || !alreadyInAgentsMd(ctx.vaultDir, active.map((w) => w.summary)))) {
+  if (active.length > 0 && (afterCompaction || !alreadyInAgentsMd(workspaceDir, active.map((w) => w.summary)))) {
     const handoffs = active.map((w) => `- [${w.device} | ${w.branch}] ${w.summary}`).join('\n').slice(0, MAX_CONTEXT_CHARS);
     lines.push(`Korsa active handoff (${ctx.project}):`, spotlightWrap(ctx.project, handoffs));
   }

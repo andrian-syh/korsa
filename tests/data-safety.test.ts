@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import { runCli } from '../src/cli.js';
 import { initVault } from '../src/cli/init.js';
@@ -101,13 +102,13 @@ test('An unresolved Drive conflict stays queued and never overwrites the remote 
   assert.equal(remote(PROFILE), 'from A\n');
   assert.equal(loadConflicts(vaultId, b.homeDir).length, 1);
 
-  await resolveDriveConflict({ vaultDir: b.vaultDir, homeDir: b.homeDir, relPath: PROFILE, keep: 'local', device: 'dev' });
+  await resolveDriveConflict({ vaultDir: b.vaultDir, homeDir: b.homeDir, relPath: PROFILE, keep: 'local' });
   assert.deepEqual((await b.sync()).uploaded, [PROFILE]);
   assert.equal(remote(PROFILE), 'from B\n');
 });
 
 test('Keeping the remote side of a conflict never rolls back a newer remote edit', async (t) => {
-  const { drive, a, b, remote } = await twoDevices(t);
+  const { a, b, remote } = await twoDevices(t);
   put(a.vaultDir, PROFILE, 'from A\n');
   await a.sync();
   put(b.vaultDir, PROFILE, 'from B\n');
@@ -115,7 +116,7 @@ test('Keeping the remote side of a conflict never rolls back a newer remote edit
   put(a.vaultDir, PROFILE, 'from A, newer\n');
   await a.sync();
   await resolveDriveConflict({
-    vaultDir: b.vaultDir, homeDir: b.homeDir, relPath: PROFILE, keep: 'remote', device: 'dev', client: makeClient(drive.fetchImpl),
+    vaultDir: b.vaultDir, homeDir: b.homeDir, relPath: PROFILE, keep: 'remote',
   });
   assert.equal(remote(PROFILE), 'from A, newer\n');
   await b.sync();
@@ -130,7 +131,7 @@ test('A conflict found on the first sync does not create a duplicate Drive file'
   put(b.vaultDir, PROFILE, 'from B\n');
   assert.equal((await b.sync()).conflicts.length, 1);
   assert.equal((await b.sync()).conflicts.length, 1);
-  await resolveDriveConflict({ vaultDir: b.vaultDir, homeDir: b.homeDir, relPath: PROFILE, keep: 'local', device: 'dev' });
+  await resolveDriveConflict({ vaultDir: b.vaultDir, homeDir: b.homeDir, relPath: PROFILE, keep: 'local' });
   await b.sync();
   const copies = [...drive.files.values()].filter((f) => f.appProperties.korsaPath === PROFILE);
   assert.deepEqual(copies.map((f) => f.content.toString()), ['from B\n']);
@@ -388,7 +389,7 @@ test('Replacing a private file keeps its POSIX mode', { skip: process.platform =
 });
 
 test('KORSA_VERSION matches package.json', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', '..', 'package.json'), 'utf8')) as { version: string };
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json'), 'utf8')) as { version: string };
   assert.equal(KORSA_VERSION, pkg.version);
 });
 

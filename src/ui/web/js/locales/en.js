@@ -32,8 +32,9 @@ export default {
   'shell.fixInFiles': 'Open Files to fix the vault',
 
   'error.offline': "Can't reach korsa. Check that `korsa ui` is still running, then try again.",
+  'error.http': 'korsa answered with an error ({detail}). Try again.',
   'error.locked': 'This browser has no access. Run `korsa ui` and open the link it prints.',
-  'error.handoff-changed': 'This handoff changed after you opened the form, probably because an agent wrote it. Reload the page to see the new one.',
+  'error.handoff-changed': 'This handoff changed after you opened the form, probably because an agent wrote it. Your text is still here: copy what you need, then select Cancel to see the new one.',
   'error.local-changed': 'This file changed on this device after the comparison was shown. Look at it again before you choose.',
   'error.too-large': 'This file is larger than 2 MB, the most the dashboard can open.',
   'error.binary': 'This is a binary file, so there is no text to show.',

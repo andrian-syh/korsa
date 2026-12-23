@@ -32,7 +32,7 @@ export function evaluateCodexHook(
   ctx: PluginContext,
 ): Record<string, unknown> | null {
   if (event === 'SessionStart') {
-    const additionalContext = buildSessionContext(ctx, payload.source === 'compact');
+    const additionalContext = buildSessionContext(ctx, payload.source === 'compact', payload.cwd);
     return additionalContext ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } } : null;
   }
   if (event === 'PreToolUse') {

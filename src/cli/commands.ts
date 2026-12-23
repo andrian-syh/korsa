@@ -67,6 +67,7 @@ export function cmdInit(args: ParsedArgs): number {
   } else {
     console.log(`Initialized Korsa vault "${res.vaultId}" at ${res.vaultDir} (project: ${res.project})`);
     console.log(`Created ${res.created.length} file(s), skipped ${res.skipped.length}.`);
+    if (res.skipped.includes('korsa.yaml')) console.log('The vault keeps its korsa.yaml. Change it with "korsa config set".');
   }
   return 0;
 }
@@ -285,6 +286,11 @@ export async function cmdDoctor(args: ParsedArgs): Promise<number> {
     detail: hasConfig ? planeA.vaultConfigFile : `Missing korsa.yaml at ${planeA.vaultConfigFile} (run "korsa init")`,
   });
 
+  checks.push({
+    name: 'plane-b-paths',
+    ok: true,
+    detail: `config=${planeB.configDir} | cache=${planeB.cacheDir} | state=${planeB.stateDir}`,
+  });
   const autostart = autostartState(opts.homeDir);
   if (autostart.enabled) {
     checks.push({
@@ -327,12 +333,6 @@ export async function cmdDoctor(args: ParsedArgs): Promise<number> {
       ok: drift.ok,
       detail: drift.ok ? 'All generated projections match lock' : `${drift.missing.length} missing, ${drift.modified.length} modified`,
     });
-    checks.push({
-      name: 'plane-b-paths',
-      ok: true,
-      detail: `config=${planeB.configDir} | cache=${planeB.cacheDir} | state=${planeB.stateDir}`,
-    });
-
     const ok = checks.every((c) => c.ok);
     if (opts.asJson) {
       console.log(JSON.stringify({ ok, checks, diagnostics: compiled.allDiagnostics }, null, 2));

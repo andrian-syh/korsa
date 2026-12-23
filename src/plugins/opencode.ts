@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { READ_ONLY_PERMISSIONS, resolveOpenCodeConfigDir } from '../adapters/opencode.js';
 import { buildSessionContext, patchTargets, secretWriteReason } from './hook-core.js';
 import {
@@ -101,7 +100,7 @@ export function buildOpenCodePlugin(options: PluginOptions): PluginResult {
   const ctx = resolvePluginContext(options);
   const pluginDir = path.resolve(options.outDir ?? path.join(resolveOpenCodeConfigDir(ctx.homeDir), 'plugins'));
   const { emit, written, skipped } = createBundleWriter(pluginDir);
-  const moduleUrl = pathToFileURL(path.resolve(import.meta.dirname, 'opencode.js')).href;
+  const moduleUrl = new URL('opencode.js', import.meta.url).href;
   emit('korsa.js', [
     `import { createOpenCodePlugin } from ${JSON.stringify(moduleUrl)};`,
     '',

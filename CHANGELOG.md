@@ -14,7 +14,7 @@ The first public release.
 - Added `AGENTS.md`, `.agents/skills/`, and `.mcp.json` output for any agent that reads them.
 - Added native output for Claude Code, Antigravity, Codex, OpenCode, Cursor, and GitHub Copilot.
 - Added merging into shared configuration files that keeps your own entries.
-- Added size checks against the limits of each agent, and on-demand loading of Antigravity rules over the limit.
+- Added size checks against the limits of each agent, and on-demand loading of Antigravity rules when the total is over the limit.
 - Added checks for broken links, stale handoffs, oversized topics, and paths tied to one device.
 - Added `korsa connect` with plugins for Claude Code, Antigravity, Codex, and OpenCode.
 - Added memory for facts, decisions, handoffs, and logs, with search in the terminal and over MCP.

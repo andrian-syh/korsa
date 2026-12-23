@@ -68,6 +68,8 @@ export const universalAdapter: HarnessAdapter = {
     // 2. Canonical Agent Skills -> .agents/skills/<name>/SKILL.md + extra assets (zero symlinks)
     // Re-emits resolved body & guaranteed `name:` frontmatter (so {{include}} resolves and Antigravity/AAIF never drops it).
     for (const skill of ir.skills) {
+      // Claude Code has a skills folder of its own, and every other agent reads this one.
+      if (skill.harnesses?.length && skill.harnesses.every((h) => h === 'claude-code')) continue;
       const skillMdPath = toPosixRelPath(path.posix.join('.agents', 'skills', skill.name, 'SKILL.md'));
       const skillFm: Record<string, unknown> = {
         name: skill.name,

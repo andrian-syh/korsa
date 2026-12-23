@@ -48,7 +48,7 @@ export function evaluateClaudeHook(
   ctx: PluginContext & { pluginDataDir?: string; stopNudge?: boolean },
 ): Record<string, unknown> | null {
   if (event === 'SessionStart') {
-    const additionalContext = buildSessionContext(ctx, payload.source === 'compact');
+    const additionalContext = buildSessionContext(ctx, payload.source === 'compact', payload.cwd);
     return additionalContext ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } } : null;
   }
 

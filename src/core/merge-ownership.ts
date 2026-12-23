@@ -8,7 +8,7 @@ import type { CompileScope, Diagnostic, KorsaLockFile, ManagedEntry, OwnedValue,
 
 type Doc = Record<string, unknown>;
 
-const isDoc = (v: unknown): v is Doc => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isDoc = (v: unknown): v is Doc => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Hash that ignores key order, because TOML and JSON writers may reorder keys. */
 function valueSha(value: unknown): string {

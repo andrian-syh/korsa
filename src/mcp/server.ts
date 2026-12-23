@@ -325,7 +325,7 @@ function buildResourcesList(project: string) {
     {
       uri: `korsa://projects/${project}/catalog`,
       name: `${project} Memory Catalog`,
-      mimeType: 'application/yaml',
+      mimeType: 'text/plain',
       description: 'Tier-1 JIT index of active topics, decisions, and working handoffs.',
     },
     {
@@ -406,7 +406,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           {
             uriTemplate: 'korsa://projects/{project}/catalog',
             name: 'Project Memory Catalog',
-            mimeType: 'application/yaml',
+            mimeType: 'text/plain',
           },
         ],
       });
@@ -435,8 +435,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         contents: [
           {
             uri,
-            mimeType: 'application/yaml',
-            text: renderProjectCatalog(memory),
+            mimeType: 'text/plain',
+            text: spotlightWrap(catalogMatch[1], renderProjectCatalog(memory)),
           },
         ],
       });

@@ -63,7 +63,7 @@ const PROVIDERS: Record<SyncProviderId, SyncProvider> = {
       const r = await syncVaultWithGoogleDrive({ ...ctx, client: driveClient(ctx, loadVaultConfig(ctx.vaultDir)) });
       return { sent: [...r.uploaded, ...r.trashedRemote], received: [...r.downloaded, ...r.trashedLocal], merged: r.autoMerged, conflicts: r.conflicts };
     },
-    resolve: (ctx, { relPath }, keep) => resolveDriveConflict({ ...ctx, relPath, keep }),
+    resolve: ({ vaultDir, homeDir }, { relPath }, keep) => resolveDriveConflict({ vaultDir, homeDir, relPath, keep }),
   },
   git: {
     check: (ctx, config) => checkGit(ctx.vaultDir, config),

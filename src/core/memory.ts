@@ -505,6 +505,7 @@ export function createDecision(options: {
   const dirAbs = scope === 'shared'
     ? path.join(path.resolve(options.vaultDir), 'shared', 'decisions')
     : path.join(path.resolve(options.vaultDir), 'projects', validateKebabSlug(options.project, 'project'), 'decisions');
+  assertNoSymlinkEscape(options.vaultDir, dirAbs, 'decisions');
   fs.mkdirSync(dirAbs, { recursive: true });
 
   let maxNum = 0;
@@ -740,6 +741,7 @@ export function compactTopic(options: {
     ? path.join(path.resolve(options.vaultDir), 'shared', 'topics')
     : path.join(path.resolve(options.vaultDir), 'projects', validateKebabSlug(options.project, 'project'), 'topics');
   const fileAbs = path.join(baseDir, `${slug}.md`);
+  assertNoSymlinkEscape(options.vaultDir, fileAbs, `topics/${slug}.md`);
   if (!fs.existsSync(fileAbs)) {
     throw new Error(`Topic "${slug}" not found at "${fileAbs}"`);
   }

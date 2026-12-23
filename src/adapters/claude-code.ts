@@ -9,12 +9,11 @@ import type {
   CanonicalIR,
   Diagnostic,
   HarnessAdapter,
-  OwnedValue,
   PlannedWrite,
 } from '../core/types.js';
 import { translateTools } from './agent-tools.js';
 import { planRuleSkills } from './rule-delivery.js';
-import { appliesTo, mcpEntries, readMergeBase } from './shared.js';
+import { appliesTo, mcpEntries, mergeHooks, ownedHooks, readMergeBase } from './shared.js';
 
 const CLAUDE_MODEL_TIERS: Record<string, string> = {
   fast: 'haiku',
@@ -100,47 +99,6 @@ function formatClaudeAgent(agent: CanonicalAgent): string {
   if (agent.memoryScope && agent.memoryScope !== 'none') fm.memory = agent.memoryScope;
   if (agent.omitBaseContext) fm.omitClaudeMd = true;
   return formatMarkdownWithFrontmatter(fm, agent.body);
-}
-
-function unwrapClaudeHooksBlock(raw: Record<string, unknown>): Record<string, unknown> {
-  if (
-    Object.keys(raw).length === 1 &&
-    raw.hooks &&
-    typeof raw.hooks === 'object' &&
-    !Array.isArray(raw.hooks)
-  ) {
-    return raw.hooks as Record<string, unknown>;
-  }
-  return raw;
-}
-
-function mergeClaudeHooksNonDestructively(
-  baseHooksRaw: unknown,
-  incomingRaw: Record<string, unknown>,
-): Record<string, unknown> {
-  const baseHooks =
-    baseHooksRaw && typeof baseHooksRaw === 'object' && !Array.isArray(baseHooksRaw)
-      ? { ...(baseHooksRaw as Record<string, unknown>) }
-      : {};
-  const incoming = unwrapClaudeHooksBlock(incomingRaw);
-
-  for (const [eventKey, eventVal] of Object.entries(incoming)) {
-    if (!Array.isArray(eventVal)) {
-      baseHooks[eventKey] = eventVal;
-      continue;
-    }
-    const existingList = Array.isArray(baseHooks[eventKey]) ? [...(baseHooks[eventKey] as unknown[])] : [];
-    const seen = new Set(existingList.map((item) => JSON.stringify(item)));
-    for (const item of eventVal) {
-      const sig = JSON.stringify(item);
-      if (!seen.has(sig)) {
-        seen.add(sig);
-        existingList.push(item);
-      }
-    }
-    baseHooks[eventKey] = existingList;
-  }
-  return baseHooks;
 }
 
 /**
@@ -327,7 +285,7 @@ export const claudeCodeAdapter: HarnessAdapter = {
         diagnostics,
       );
       if (base) {
-        const mergedHooks = mergeClaudeHooksNonDestructively(base.hooks, rawHooks);
+        const mergedHooks = mergeHooks(base.hooks, rawHooks);
         const merged = { ...base, hooks: mergedHooks };
         writes.push({
           path: isGlobal ? settingsAbs : joinTarget('settings.json'),
@@ -335,11 +293,7 @@ export const claudeCodeAdapter: HarnessAdapter = {
           harness: 'claude-code',
           kind: 'hooks',
           mergeStrategy: 'json-merge',
-          owned: Object.entries(unwrapClaudeHooksBlock(rawHooks)).flatMap(([event, value]): OwnedValue[] =>
-            Array.isArray(value)
-              ? value.map((item) => ({ at: ['hooks', event], value: item, item: true }))
-              : [{ at: ['hooks', event], value }],
-          ),
+          owned: ownedHooks(rawHooks),
           content: `${JSON.stringify(merged, null, 2)}\n`,
         });
       }

@@ -34,7 +34,7 @@ export function evaluateAntigravityHook(
   ctx: PluginContext,
 ): Record<string, unknown> {
   if (event === 'SessionStart') {
-    const systemMessage = buildSessionContext(ctx, false);
+    const systemMessage = buildSessionContext(ctx, false, payload.workspacePaths?.[0]);
     return systemMessage ? { injectSteps: [{ systemMessage: { systemMessage } }] } : {};
   }
   if (event === 'PreToolUse') {

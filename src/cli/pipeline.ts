@@ -97,7 +97,8 @@ export async function runCompilePipeline(options: CompilePipelineOptions): Promi
   const registry = createBuiltinRegistry();
   const planned = await registry.planAll(effectiveIr, ctx);
   const activeHarnesses = options.targets?.length
-    ? ['universal', 'shared', ...options.targets]
+    // Files that several agents share stay, because the agents left out may still need them.
+    ? ['universal', ...options.targets]
     : scope === 'global'
       ? ['shared', ...targets]
       : undefined;

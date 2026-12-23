@@ -244,8 +244,6 @@ test('Drive sync v2: multi-device sync, stat-cache, 429 retry, 410 re-bootstrap,
       vaultDir: devB,
       relPath: 'core/invariants.md',
       keep: 'remote',
-      client: makeClient(),
-      device: 'devB',
       homeDir: homeB,
     });
     assert.equal(resolved.kept, 'remote');

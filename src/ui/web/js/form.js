@@ -37,9 +37,10 @@ function control(field, id, value) {
 /**
  * fields: [{ name, label, help, value, optional, secret, multiline, options: [{ value, label }], when(values) }]
  * A field with `checks: [text]` is a list to choose several from. A field with `when` is shown, and required, only while that returns true.
+ * `base` is the hash the text starts from. A draft keeps the one it began with, and `submit` receives it.
  * `nested` leaves out the card, for a form that already stands in one. `submit` receives the values by name. When it fails, the text stays and the reason appears above it.
  */
-export function form({ id, fields, label, cancel, submit, transient = false, nested = false }) {
+export function form({ id, fields, label, cancel, submit, base, transient = false, nested = false }) {
   const key = `${transient ? TRANSIENT : 'form:'}${id}`;
   const draft = getDraft(key)?.text ?? {};
   const alerts = h('div', {});
@@ -66,14 +67,20 @@ export function form({ id, fields, label, cancel, submit, transient = false, nes
     alerts.replaceChildren();
     try {
       const sent = values();
-      await submit(sent, () => dropDraft(key));
+      // Text typed while the request was running stays a draft on top of the saved version.
+      const done = (savedBase) => {
+        const now = getDraft(key)?.text;
+        if (!now || JSON.stringify(now) === JSON.stringify(sent)) dropDraft(key);
+        else setDraft(key, now, savedBase);
+      };
+      await submit(sent, done, getDraft(key)?.baseSha256 ?? base);
     } catch (err) {
       alerts.replaceChildren(notice('error', t('form.failed', { reason: errorText(err) })));
       alerts.scrollIntoView({ block: 'nearest' });
     }
   }, { class: 'btn btn-primary' });
 
-  const element = h('form', { class: `${nested ? '' : 'card '}form control-rows`, novalidate: true, oninput: () => { adapt(); setDraft(key, values()); }, onsubmit: (event) => {
+  const element = h('form', { class: `${nested ? '' : 'card '}form control-rows`, novalidate: true, oninput: () => { adapt(); setDraft(key, values(), getDraft(key)?.baseSha256 ?? base); }, onsubmit: (event) => {
     event.preventDefault();
     send.click();
   } }, alerts, rows.map(({ row }) => row),

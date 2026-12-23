@@ -25,12 +25,14 @@ export function startAutoSync(context: () => SyncContext, onRun: (runs: Provider
     try {
       const ctx = context();
       const interval = Number(getSetting({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir }, 'autoSyncMinutes').value ?? 0);
-      if (interval === 0) return;
+      if (!(interval > 0)) return;
       const { vault, storage } = loadVaultConfig(ctx.vaultDir);
       const blocked = new Set(loadConflicts(vault.id, ctx.homeDir).map((c) => c.provider));
       for (const provider of planSync(storage).active) {
         const { last, failures } = state.get(provider) ?? { last: -Infinity, failures: 0 };
-        if (blocked.has(provider) || now() - last < waitMinutes(interval, failures) * 60_000) continue;
+        // A clock that was set back gives a negative time, which must not stop the schedule.
+        const elapsed = now() - last;
+        if (blocked.has(provider) || (elapsed >= 0 && elapsed < waitMinutes(interval, failures) * 60_000)) continue;
         const [run] = await syncProviders(ctx, provider);
         state.set(provider, { last: now(), failures: run.error ? failures + 1 : 0 });
         onRun([run]);

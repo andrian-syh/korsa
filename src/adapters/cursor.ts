@@ -3,7 +3,7 @@ import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { ownedKeys } from '../core/merge-ownership.js';
 import { toPosixRelPath } from '../core/paths.js';
 import type { AdapterContext, AdapterOutput, CanonicalIR, Diagnostic, HarnessAdapter, PlannedWrite } from '../core/types.js';
-import { appliesTo, mcpEntries, readMergeBase } from './shared.js';
+import { appliesTo, mcpEntries, mergeHooks, ownedHooks, readMergeBase } from './shared.js';
 
 /**
  * Tier-1 Full Adapter for Cursor (IDE, CLI, Cloud Agents).
@@ -121,8 +121,8 @@ export const cursorAdapter: HarnessAdapter = {
           harness: 'cursor',
           kind: 'hooks',
           mergeStrategy: 'json-merge',
-          owned: ownedKeys([], ir.hooks.cursor),
-          content: `${JSON.stringify({ version: 1, ...base, ...ir.hooks.cursor }, null, 2)}\n`,
+          owned: ownedHooks(ir.hooks.cursor),
+          content: `${JSON.stringify({ version: 1, ...base, hooks: mergeHooks(base.hooks, ir.hooks.cursor) }, null, 2)}\n`,
         });
       }
     }

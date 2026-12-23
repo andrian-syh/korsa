@@ -109,30 +109,19 @@ export function computeMaxSubdirChainBytes(writes: readonly PlannedWrite[]): num
 }
 
 /**
- * Non-destructive demotion for <= 24 KB rules: flips `trigger: always_on` -> `trigger: model_decision`
- * while preserving the entire rule body intact. Falls back to stub only when a single file exceeds 24 KB.
+ * Non-destructive demotion: flips `trigger: always_on` -> `trigger: model_decision`
+ * while preserving the entire rule body intact.
  */
-function demoteAntigravityRule(write: PlannedWrite, preserveBody: boolean): string {
+function demoteAntigravityRule(write: PlannedWrite, content: string): string {
   const id = write.ruleId ?? path.posix.basename(toPosixRelPath(write.path), '.md');
   const desc = write.description || write.metadata?.description || `Apply rule ${id} when relevant`;
-  if (preserveBody && typeof write.content === 'string') {
-    const lf = normalizeLf(write.content);
-    if (/^---\n[\s\S]*?\n---\n/.test(lf)) {
-      const flipped = lf.replace(/^trigger:\s*always_on\s*$/m, 'trigger: model_decision');
-      if (/^description:/m.test(flipped)) return flipped;
-      return flipped.replace(/^trigger:\s*model_decision$/m, `trigger: model_decision\ndescription: ${JSON.stringify(desc)}`);
-    }
-    return `---\ntrigger: model_decision\ndescription: ${JSON.stringify(desc)}\n---\n\n${lf.trim()}\n`;
+  const lf = normalizeLf(content);
+  if (/^---\n[\s\S]*?\n---\n/.test(lf)) {
+    const flipped = lf.replace(/^trigger:\s*always_on\s*$/m, 'trigger: model_decision');
+    if (/^description:/m.test(flipped)) return flipped;
+    return flipped.replace(/^trigger:\s*model_decision$/m, `trigger: model_decision\ndescription: ${JSON.stringify(desc)}`);
   }
-  return [
-    '---',
-    'trigger: model_decision',
-    `description: ${JSON.stringify(desc)}`,
-    '---',
-    '',
-    `[Demoted from always_on to stay within Antigravity's 24 KB / 20,000-token rules budget. Read canonical rule \`${id}\` via Korsa when applicable.]`,
-    '',
-  ].join('\n');
+  return `---\ntrigger: model_decision\ndescription: ${JSON.stringify(desc)}\n---\n\n${lf.trim()}\n`;
 }
 
 function skillCatalogChars(w: PlannedWrite): number {
@@ -318,25 +307,14 @@ export function enforceBudgets(
       if (w.kind !== 'rule' && w.kind !== 'always_on' && w.kind !== 'memory') continue;
       const m = measureWrite(w, est);
       if (m.bytes > agyMaxFileBytes) {
-        if ((w.priority ?? 2) >= 1 && w.metadata?.demotable !== false) {
-          writes[i] = { ...w, kind: 'rule', content: demoteAntigravityRule(w, false) };
-          demoted.push(toPosixRelPath(w.path));
-          diagnostics.push({
-            severity: strict ? 'error' : 'warn',
-            code: 'AGY_FILE_DEMOTED',
-            harness: 'antigravity',
-            path: toPosixRelPath(w.path),
-            message: `Antigravity rule "${w.path}" (${m.bytes} B > ${agyMaxFileBytes} B) demoted to model_decision stub`,
-          });
-        } else {
-          diagnostics.push({
-            severity: 'error',
-            code: 'AGY_FILE_BYTES_EXCEEDED',
-            harness: 'antigravity',
-            path: toPosixRelPath(w.path),
-            message: `Antigravity rule "${w.path}" exceeds ${agyMaxFileBytes} bytes (${m.bytes} B)`,
-          });
-        }
+        // Antigravity cuts a longer file, and moving it on demand would not make it shorter.
+        diagnostics.push({
+          severity: 'error',
+          code: 'AGY_FILE_BYTES_EXCEEDED',
+          harness: 'antigravity',
+          path: toPosixRelPath(w.path),
+          message: `Antigravity rule "${w.path}" exceeds ${agyMaxFileBytes} bytes (${m.bytes} B). Split it, or leave antigravity out of its harnesses`,
+        });
       }
     }
 
@@ -366,7 +344,7 @@ export function enforceBudgets(
 
       for (const { w, idx } of candidates) {
         if (agyTotal <= agyEffectiveTokens) break;
-        writes[idx] = { ...w, kind: 'rule', content: demoteAntigravityRule(w, true) };
+        writes[idx] = { ...w, kind: 'rule', content: demoteAntigravityRule(w, String(w.content)) };
         demoted.push(toPosixRelPath(w.path));
         diagnostics.push({
           severity: strict ? 'error' : 'warn',

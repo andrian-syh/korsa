@@ -46,8 +46,8 @@ korsa has no server, no accounts, and no telemetry.
 | `korsa connect` | No | None | The agent's configuration or plugin folder in your home folder |
 | `korsa mcp` and plugin hooks | No | None | The agent that started them, over stdio |
 | `korsa ui` | No | `127.0.0.1`, and the sync providers you turned on | Your browser |
-| `korsa cloud` | Google, opt-in | HTTPS to `accounts.google.com`, `oauth2.googleapis.com`, and `www.googleapis.com` | Your own Google Drive |
-| `korsa git`, opt-in | That of your Git server | The remote of your repository, through your own Git | Your own repository |
+| Google Drive sync, opt-in | Google | HTTPS to `accounts.google.com`, `oauth2.googleapis.com`, and `www.googleapis.com` | Your own Google Drive |
+| Git sync, opt-in | That of your Git server | The remote of your repository, through your own Git | Your own repository |
 
 An agent sends what it reads, including recalled memory, to its model provider. That provider and Google process data under your agreements with them.
 
@@ -101,5 +101,5 @@ npm audit signatures
 Security scanners can flag three parts of korsa that work as intended:
 
 - **Local HTTP servers** in `src/ui/server.ts` and `src/sync/gdrive-oauth.ts`. Both listen on `127.0.0.1`, for the dashboard and for the Google sign-in callback.
-- **Requests to Google** in `src/sync/`. They happen only when you run `korsa cloud`.
+- **Requests to Google** in `src/sync/`. They happen only for a sign-in to Google and while Google Drive sync is on.
 - **Credential patterns** in `src/core/secrets.ts` and `tests/`. They are the scanner's own rules and made-up test values.

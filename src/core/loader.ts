@@ -491,11 +491,11 @@ function loadMcpServers(
   const shared = loadStructuredDoc(path.join(vaultDir, 'shared', 'mcp'), 'shared/mcp', vaultDir, allPaths);
   const proj = loadStructuredDoc(path.join(vaultDir, 'projects', project, 'mcp'), `projects/${project}/mcp`, vaultDir, allPaths);
   const merged: Record<string, McpServerSpec> = {};
-  for (const [id, spec] of Object.entries((shared.servers as Record<string, McpServerSpec> | undefined) ?? {})) {
-    merged[id] = { ...spec, visibility: spec.visibility ?? 'shared' };
-  }
-  for (const [id, spec] of Object.entries((proj.servers as Record<string, McpServerSpec> | undefined) ?? {})) {
-    merged[id] = { ...spec, visibility: spec.visibility ?? 'private' };
+  for (const [doc, visibility] of [[shared, 'shared'], [proj, 'private']] as const) {
+    for (const [id, spec] of Object.entries((doc.servers ?? {}) as Record<string, McpServerSpec | null>)) {
+      if (!isPlainObject(spec)) throw new Error(`MCP server "${id}" has no settings: expected at least a transport`);
+      merged[id] = { ...spec, visibility: spec.visibility ?? visibility };
+    }
   }
 
   for (const [id, spec] of Object.entries(merged)) {

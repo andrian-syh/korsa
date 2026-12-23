@@ -82,6 +82,7 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 - **Plain names.** The interface says Memory, Files, and Agent files. Internal terms such as Plane A stay out of it.
 - **Text is never lost.** An unsaved edit stays in memory for each file or form while the user moves around, and closing the tab asks first. A failed save keeps the text and shows the reason beside it.
 - **No silent overwrite.** A save sends the version it started from in `If-Match`. When the file changed on disk, the server answers 412 and the user picks a version.
+- **Cancel means cancel.** Cancel on a form drops its text without a question.
 - **Confirm only a loss.** Discarding text, resolving a conflict, and deleting a file ask first, name the file, and focus Cancel.
 - **A way back.** Saving, restoring, and deleting keep the earlier version on this device, and the message says where to find it.
 - **Settings save at once.** The outcome appears beside the field, and an empty field returns to its default.
