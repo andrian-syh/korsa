@@ -1,0 +1,73 @@
+name: Release
+
+# Publishes to npm without a stored token: npm trusts this file by its name (Trusted publishing).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check that the tag names this version and is on main
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      # Changing a dist-tag without a token needs npm 12.2.0 or later.
+      - run: npm install --global npm@12.2.0
+      - run: npm ci
+
+      # prepublishOnly rebuilds dist/ and runs the type check and every test.
+      - name: Publish a beta
+        if: contains(github.ref_name, '-')
+        run: |
+          npm publish --tag beta
+          # Until 1.0.0, a plain install must get the newest beta too.
+          npm dist-tag add "@andrian-syh/korsa@${GITHUB_REF_NAME#v}" latest
+
+      - name: Publish a stable version
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: npm publish
+
+  github:
+    needs: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create the GitHub release from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v head="## [${GITHUB_REF_NAME#v}]" 'index($0, "## [") == 1 { on = index($0, head) == 1; next } /^\[[^]]+\]: / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" "$kind"

@@ -99,8 +99,11 @@ For maintainers. Betas are numbered `1.0.0-beta.1`, `1.0.0-beta.2`, and so on.
 1. Set the version in `package.json`, `package-lock.json`, and `src/core/version.ts`. A test fails when they differ.
 2. In [CHANGELOG.md](CHANGELOG.md), replace the `[Unreleased]` heading with the version and the date, and add its link at the end of the file.
 3. Commit, push, and wait until CI passes on every system.
-4. From a clean checkout of that commit, tag it `v<version>`, push the tag, and run `npm ci` and `npm publish --tag beta`. It rebuilds `dist/` and repeats the checks. Stop if npm prints that it corrected `package.json`: it can drop the `korsa` command that way.
-5. Run `npm dist-tag ls @andrian-syh/korsa`. The `beta` tag must point to the new version. Until 1.0.0, also run `npm dist-tag add @andrian-syh/korsa@<version> latest`, because npm leaves `latest` on an earlier beta.
-6. Create a GitHub release from the tag, marked as a pre-release, with the text of the changelog section.
+4. Tag that commit `v<version>` and push the tag. The [release workflow](.github/workflows/release.yml) runs every check again, publishes to npm, points `beta` and `latest` to the new version, and creates the GitHub release from the changelog section.
+5. Run `npm dist-tag ls @andrian-syh/korsa` to see that both tags point to the new version.
 
-For 1.0.0, publish without `--tag beta`, and remove `@beta` from the install commands in the documents and in `src/`.
+Never move the tag of a published version. If the workflow stops before npm has the version, fix the cause and run it again. If npm already has it, publish the next beta.
+
+npm accepts the workflow through [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no token is stored anywhere. The package settings on npmjs.com name the repository and the file `release.yml`, and allow `npm publish` and `npm dist-tag`. Renaming the file breaks the release until that setting is changed too.
+
+For 1.0.0, remove `@beta` from the install commands in the documents and in `src/`. A version without a hyphen goes to `latest` by itself.
