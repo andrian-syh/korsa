@@ -2,6 +2,9 @@ import path from 'node:path';
 import { loadMachineConfig } from '../core/config.js';
 import { changeSetting, getSetting, listSettings, type SettingState } from '../core/settings-store.js';
 import { findSetting, parseSettingText, type SettingValue } from '../core/settings.js';
+import { SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
+import type { SyncProviderId } from '../core/types.js';
+import { checkProvider, type SyncContext } from '../sync/provider.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 
 const USAGE = [
@@ -18,7 +21,12 @@ const show = (value: SettingValue | undefined): string =>
 const toJson = ({ key, scope, description, value, isSet, default: fallback }: SettingState) =>
   ({ key, scope, description, value: value ?? null, default: fallback ?? null, isSet });
 
-export function cmdConfig(args: ParsedArgs): number {
+/** The setting is saved either way: a provider that is not ready pauses and changes nothing. */
+export async function warnUnlessReady(ctx: SyncContext, provider: SyncProviderId): Promise<void> {
+  await checkProvider(ctx, provider).catch((err: Error) => console.warn(`WARN: ${provider} cannot sync yet. ${err.message}`));
+}
+
+export async function cmdConfig(args: ParsedArgs): Promise<number> {
   const [sub, key, ...rest] = args.positional;
   const homeDir = stringFlag(args.flags, 'home');
   const vaultDir = path.resolve(stringFlag(args.flags, 'vault') ?? loadMachineConfig(homeDir).defaultVaultDir ?? process.cwd());
@@ -45,6 +53,8 @@ export function cmdConfig(args: ParsedArgs): number {
     if (rest.length !== 1) throw new Error('korsa config set requires one <value>. Quote a value that contains spaces.');
     const status = changeSetting(ctx, key, parseSettingText(findSetting(key), rest[0]));
     console.log(status === 'written' ? `${key} = ${show(getSetting(ctx, key).value)}` : `${key} is unchanged`);
+    const provider = SYNC_PROVIDER_IDS.find((id) => key === `storage.providers.${id}.enabled`);
+    if (provider && getSetting(ctx, key).value === true) await warnUnlessReady({ ...ctx, device: '' }, provider);
     return 0;
   }
   if (sub === 'unset') {

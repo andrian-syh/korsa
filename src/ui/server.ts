@@ -6,8 +6,11 @@ import { loadMachineConfig } from '../core/config.js';
 import { defaultDeviceSlug } from '../core/paths.js';
 import { MAX_DOC_BYTES } from '../core/vault-doc.js';
 import { readUiPreferences } from '../core/settings-store.js';
+import { startAutoSync } from '../sync/auto-sync.js';
+import type { OAuthFetchLike } from '../sync/gdrive-oauth.js';
 import { createBrowserAccess } from './access.js';
 import { API_ROUTES, BODY_LIMITS, describeError, type ApiContext } from './api.js';
+import { createGoogleLogin } from './google-login.js';
 import { loadStaticAssets } from './static.js';
 
 export const STRICT_CSP =
@@ -20,6 +23,8 @@ export interface UiServerOptions {
   homeDir?: string;
   port?: number;
   device?: string;
+  /** Replaces the network of Google in tests. */
+  fetchImpl?: OAuthFetchLike;
 }
 
 export interface RunningUiServer {
@@ -166,9 +171,13 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
     },
     csrfToken,
     project: options.project,
+    google: createGoogleLogin(homeDir, () => broadcast('sync-changed'), options.fetchImpl),
+    sync: () => ({ vaultDir, homeDir, device: api.device, fetchImpl: options.fetchImpl }),
     enqueue: enqueueMutation,
     broadcast,
   };
+
+  const autoSync = startAutoSync(api.sync, () => broadcast('sync-changed'));
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -274,6 +283,7 @@ export async function startUiServer(options: UiServerOptions): Promise<RunningUi
     csrfToken,
     close: async () => {
       clearInterval(sseHeartbeat);
+      autoSync.stop();
       for (const client of sseClients) client.end();
       sseClients.clear();
       server.closeAllConnections?.();

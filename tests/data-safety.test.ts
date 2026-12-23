@@ -19,7 +19,8 @@ import {
 import { KORSA_VERSION } from '../src/core/version.js';
 import { handleMcpRequest } from '../src/mcp/server.js';
 import { GoogleDriveClient, runWithConcurrency } from '../src/sync/gdrive-api.js';
-import { loadConflicts, resolveDriveConflict, syncVaultWithGoogleDrive } from '../src/sync/gdrive-engine.js';
+import { resolveDriveConflict, syncVaultWithGoogleDrive } from '../src/sync/gdrive-engine.js';
+import { loadConflicts } from '../src/sync/sync-store.js';
 import { generatePreCommitHook, installGitHooks } from '../src/sync/git-layer.js';
 import type { OAuthFetchLike } from '../src/sync/gdrive-oauth.js';
 import { changeSetting } from '../src/core/settings-store.js';

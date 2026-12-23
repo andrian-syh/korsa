@@ -45,9 +45,9 @@ korsa has no server, no accounts, and no telemetry.
 | Vault and compile commands | No | None | Files in the vault and workspace |
 | `korsa connect` | No | None | The agent's configuration or plugin folder in your home folder |
 | `korsa mcp` and plugin hooks | No | None | The agent that started them, over stdio |
-| `korsa ui` | No | `127.0.0.1` only | Your browser |
+| `korsa ui` | No | `127.0.0.1`, and the sync providers you turned on | Your browser |
 | `korsa cloud` | Google, opt-in | HTTPS to `accounts.google.com`, `oauth2.googleapis.com`, and `www.googleapis.com` | Your own Google Drive |
-| `korsa git` | No | None. It commits and never pushes | The local repository |
+| `korsa git`, opt-in | That of your Git server | The remote of your repository, through your own Git | Your own repository |
 
 An agent sends what it reads, including recalled memory, to its model provider. That provider and Google process data under your agreements with them.
 
@@ -63,7 +63,7 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 
 - The Google sign-in is stored in `gdrive-auth.json`. On Linux and macOS only your user can read it.
 - Earlier versions of vault files, and files you delete with korsa, stay in the `history` folder, at most 20 versions of each. Delete that folder to erase them. If a file held something private, its earlier versions hold it too.
-- A file that Drive sync deletes locally is copied to the `trash` folder first. A remote file goes to the Google Drive trash.
+- Before a sync replaces or removes a local file, its version goes to the same history. A file removed in Google Drive goes to the Drive trash.
 - `korsa cloud logout` revokes the token at Google and deletes the file.
 - Uninstalling korsa leaves these folders and your vaults in place. `korsa doctor` prints their exact location.
 
@@ -72,6 +72,8 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 - **Secret scanner:** 19 patterns cover common API keys, access tokens, private keys, and passwords in URLs. A match stops the load, save, or upload. The scanner recognizes known formats only, so an unusual secret can pass.
 - **Private text in memory:** `korsa mem` and the MCP tools replace `<private>...</private>` with `[REDACTED]` before they write. Files you edit yourself are not changed.
 - **Google access:** korsa asks for the `drive.file` scope, which covers only files it created, or for `drive.appdata` when `storage.providers.gdrive.space` is `appDataFolder`.
+- **Git:** a sync scans the files it commits, every unpublished commit before it pushes, and vault files that arrive. korsa refuses a remote address with a password, never stores Git credentials, and never forces a push. It writes no link from a repository.
+- **Google client:** the client secret and the tokens stay in `gdrive-auth.json`. The dashboard learns only that they exist.
 - **Configuration files:** korsa refuses to merge into a file it cannot parse. `korsa connect` saves the previous version as `.bak`.
 - **Imports:** an import shows or prints every file it adds, and marks files that let an agent run commands: `hooks` and `mcp` configuration. Agents follow imported rules and skills, so import only from sources you trust. ZIP files are read with limits on count and unpacked size, and paths outside the vault are refused.
 - **Exports:** an export holds no sign-in and no device settings, and stops at a known secret. It does hold your memory in plain text.
@@ -79,7 +81,7 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 - **Dashboard requests:** `korsa ui` checks the `Host` and `Origin` headers, requires a token for every change, and serves its pages under a Content Security Policy that blocks inline and third-party code.
 - **Recalled memory:** each response is wrapped in `<korsa_memory_data trust="historical-data">`, and matching tags in the content are escaped. This lowers the risk of prompt injection and cannot remove it.
 
-Two paths have less protection. The handoff summary in `AGENTS.md` is plain text without those markers. `korsa git sync` commits what is already staged without scanning it; the optional `pre-commit` hook scans the vault through `korsa check`.
+Two paths have less protection. The handoff summary in `AGENTS.md` is plain text without those markers. A Git server keeps every version it ever received, so a secret that reached it has to be revoked.
 
 ## Install and supply-chain verification
 

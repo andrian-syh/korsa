@@ -69,7 +69,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     case 'doctor':
       return await cmdDoctor(subArgs);
     case 'config':
-      return cmdConfig(subArgs);
+      return await cmdConfig(subArgs);
     case 'mem':
       return cmdMem(subArgs);
     case 'file':

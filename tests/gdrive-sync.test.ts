@@ -1,4 +1,6 @@
+import { listDeleted } from '../src/core/history.js';
 import { mergeRecallJsonl } from '../src/core/memory.js';
+import { loadConflicts } from '../src/sync/sync-store.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,10 +9,8 @@ import test from 'node:test';
 import { initVault } from '../src/cli/init.js';
 import { atomicWriteFileSync } from '../src/core/fs-atomic.js';
 import { addTopicEntry, appendRecallLog } from '../src/core/memory.js';
-import { resolvePlaneBPaths } from '../src/core/paths.js';
 import { GoogleDriveClient } from '../src/sync/gdrive-api.js';
 import {
-  loadConflicts,
   resolveDriveConflict,
   syncVaultWithGoogleDrive,
 } from '../src/sync/gdrive-engine.js';
@@ -252,7 +252,7 @@ test('Drive sync v2: multi-device sync, stat-cache, 429 retry, 410 re-bootstrap,
     assert.match(fs.readFileSync(path.join(devB, 'core', 'invariants.md'), 'utf8'), /Edit from A/);
     assert.equal(loadConflicts(initA.vaultId, homeB).length, 0);
 
-    // Remote delete -> soft-trash on Device B (recoverable in Plane B trashDir).
+    // A remote delete removes the file on Device B, where its history can bring it back.
     const logRes = appendRecallLog({
       vaultDir: devA,
       project: 'demo',
@@ -268,8 +268,7 @@ test('Drive sync v2: multi-device sync, stat-cache, 429 retry, 410 re-bootstrap,
     const delB = await syncVaultWithGoogleDrive({ vaultDir: devB, client: makeClient(), device: 'devB', homeDir: homeB });
     assert.ok(delB.trashedLocal.includes(logRes.relPath));
     assert.ok(!fs.existsSync(path.join(devB, logRes.relPath)));
-    const trashRoot = path.join(resolvePlaneBPaths({ homeDir: homeB }).trashDir, initA.vaultId);
-    assert.ok(fs.existsSync(trashRoot), 'soft-trashed file should be preserved in Plane B trash');
+    assert.deepEqual(listDeleted({ vaultDir: devB, homeDir: homeB }).map((d) => d.path), [logRes.relPath]);
 
     // Secret-scan gate blocks uploading literal API keys.
     const fakeKey = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');

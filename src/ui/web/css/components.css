@@ -162,14 +162,17 @@
   .control-row > :is(label, legend, h3, .control-label) { color: var(--text); font-size: inherit; font-weight: 600; line-height: inherit; }
   /* A floated legend takes part in the grid like any other child. */
   .control-row > legend { float: inline-start; padding: 0; }
-  .control-row > .control-result:empty { display: none; }
+  /* A status is as high as a field, so its text stands level with the label. */
+  .control-row > .control > .status, .control > .actions > .status { min-block-size: var(--control-height); }
+  .control > .actions { align-items: center; }
+  .control-result { margin-block-start: var(--space-1); }
+  .control-result:empty { display: none; }
   @container (inline-size >= 44rem) {
     .control-row { grid-template: auto 1fr / 16rem minmax(0, 1fr); column-gap: var(--space-6); }
     .control-row > * { grid-column: 1; }
     /* Puts the first line of the label level with the middle of a one-line control. */
     .control-row > :is(label, legend, h3, .control-label) { padding-block-start: calc((var(--control-height) - 1lh) / 2); }
     .control-row > .control { grid-area: 1 / 2 / span 2; }
-    .control-row > .control-result { grid-column: 2; }
   }
   .checks { display: grid; max-block-size: 20rem; padding: var(--space-2) var(--space-4); border: 1px solid var(--border-control); border-radius: var(--radius-control); overflow-y: auto; }
   .checks label { display: flex; align-items: center; gap: var(--space-2); min-block-size: 32px; overflow-wrap: anywhere; cursor: pointer; }
@@ -242,7 +245,6 @@
   }
   .detail-body:focus-visible { outline-offset: -3px; border-radius: 0 0 var(--radius-card) var(--radius-card); }
   .detail-scroll { flex: 1; min-block-size: 0; padding: var(--space-5); overflow-y: auto; }
-  .detail-scroll > .form { padding: 0; border: 0; }
   .file-tools { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-block-start: var(--space-1); }
   .file-tools > * { min-block-size: 24px; font-weight: 600; }
   .back-link { display: none; }

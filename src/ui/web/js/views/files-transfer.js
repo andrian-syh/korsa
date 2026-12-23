@@ -17,7 +17,7 @@ let pending = null;
 export function exportForm(files, params, app) {
   const wanted = SCOPES.includes(params.get('scope')) ? params.get('scope') : 'vault';
   return form({
-    id: `export-${wanted}`, transient: true, label: t('files.export.save'), cancel: link('files'),
+    nested: true, id: `export-${wanted}`, transient: true, label: t('files.export.save'), cancel: link('files'),
     fields: [
       { name: 'scope', label: t('files.export.scope'), value: wanted, options: SCOPES.map((value) => ({ value, label: t(`files.export.scope.${value}`) })) },
       { name: 'files', label: t('files.export.files'), checks: files.filter((f) => !f.readOnly).map((f) => f.relPath), when: ({ scope }) => scope === 'files' },

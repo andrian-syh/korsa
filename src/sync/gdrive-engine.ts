@@ -3,6 +3,7 @@ import path from 'node:path';
 import { loadVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
+import { keepVersions } from '../core/history.js';
 import { mergeMemoryFile, refreshProjectCatalog } from '../core/memory.js';
 import {
   assertNoSymlinkEscape,
@@ -22,6 +23,7 @@ import {
   type DriveFileMeta,
 } from './gdrive-api.js';
 import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
+import { acquireSyncLock, dropConflict, loadConflicts, recordConflict, saveConflicts, SyncError, type ConflictRecord } from './sync-store.js';
 
 export const DEFAULT_SYNC_CONCURRENCY = 4;
 
@@ -41,19 +43,6 @@ export interface DriveSyncState {
   startPageToken?: string;
   lastSyncedAt?: string;
   files: Record<string, SyncStateEntry>;
-}
-
-export interface ConflictRecord {
-  id: string;
-  vaultId: string;
-  relPath: string;
-  detectedAt: string;
-  reason: string;
-  localSha256: string;
-  remoteSha256: string;
-  remoteFileId: string;
-  remoteCopyPath: string;
-  baseCopyPath?: string;
 }
 
 export interface DriveSyncSummary {
@@ -96,16 +85,6 @@ function baseSnapshotPath(vaultId: string, relPath: string, homeDir?: string): s
   return resolveInside(path.join(planeB.baseSnapshotsDir, vaultId), relPath, 'Base snapshot');
 }
 
-function conflictsIndexPath(vaultId: string, homeDir?: string): string {
-  const planeB = resolvePlaneBPaths({ homeDir });
-  return path.join(planeB.conflictsDir, vaultId, 'index.json');
-}
-
-function syncLockPath(vaultId: string, homeDir?: string): string {
-  const planeB = resolvePlaneBPaths({ homeDir });
-  return path.join(planeB.stateDir, `sync-${vaultId}.lock`);
-}
-
 export function loadDriveSyncState(vaultId: string, homeDir?: string): DriveSyncState {
   const p = stateFilePath(vaultId, homeDir);
   if (!fs.existsSync(p)) {
@@ -128,74 +107,6 @@ export function loadDriveSyncState(vaultId: string, homeDir?: string): DriveSync
 
 export function saveDriveSyncState(state: DriveSyncState, homeDir?: string): void {
   atomicWriteFileSync(stateFilePath(state.vaultId, homeDir), `${JSON.stringify(state, null, 2)}\n`);
-}
-
-export function loadConflicts(vaultId: string, homeDir?: string): ConflictRecord[] {
-  const p = conflictsIndexPath(vaultId, homeDir);
-  if (!fs.existsSync(p)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as unknown;
-    return Array.isArray(parsed) ? (parsed as ConflictRecord[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveConflicts(vaultId: string, conflicts: readonly ConflictRecord[], homeDir?: string): void {
-  atomicWriteFileSync(conflictsIndexPath(vaultId, homeDir), `${JSON.stringify(conflicts, null, 2)}\n`);
-}
-
-function isProcessAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-function acquireSyncLock(vaultId: string, homeDir?: string): () => void {
-  const lockPath = syncLockPath(vaultId, homeDir);
-  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-  const payload = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() });
-
-  const tryCreate = () => {
-    const fd = fs.openSync(lockPath, 'wx');
-    try {
-      fs.writeSync(fd, payload);
-    } finally {
-      fs.closeSync(fd);
-    }
-  };
-
-  try {
-    tryCreate();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-    let stale = false;
-    try {
-      const existing = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as { pid?: number };
-      if (!existing.pid || !isProcessAlive(existing.pid)) stale = true;
-    } catch {
-      stale = true;
-    }
-    if (!stale) {
-      throw new Error(`Another Korsa sync process is already running for vault "${vaultId}" (${lockPath})`);
-    }
-    fs.unlinkSync(lockPath);
-    tryCreate();
-  }
-
-  return () => {
-    if (fs.existsSync(lockPath)) {
-      try {
-        fs.unlinkSync(lockPath);
-      } catch {
-        // Best-effort unlock.
-      }
-    }
-  };
 }
 
 /**
@@ -323,52 +234,8 @@ function driveAppProperties(vaultId: string, relPath: string, sha: string, devic
   };
 }
 
-function softTrashLocalFile(vaultId: string, relPath: string, absPath: string, homeDir?: string): void {
-  const planeB = resolvePlaneBPaths({ homeDir });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const trashDest = resolveInside(path.join(planeB.trashDir, vaultId, stamp), relPath, 'Trash path');
-  fs.mkdirSync(path.dirname(trashDest), { recursive: true });
-  fs.copyFileSync(absPath, trashDest);
-  fs.unlinkSync(absPath);
-}
-
 function writeBaseSnapshot(vaultId: string, relPath: string, content: Buffer, homeDir?: string): void {
   atomicWriteFileSync(baseSnapshotPath(vaultId, relPath, homeDir), content);
-}
-
-function recordConflict(options: {
-  existingId?: string;
-  vaultId: string;
-  relPath: string;
-  reason: string;
-  localSha256: string;
-  remoteSha256: string;
-  remoteFileId: string;
-  remoteBuf: Buffer;
-  homeDir?: string;
-}): ConflictRecord {
-  const planeB = resolvePlaneBPaths({ homeDir: options.homeDir });
-  const id = options.existingId ?? `${Date.now().toString(36)}-${sha256(options.relPath).slice(0, 6)}`;
-  const remoteCopyPath = resolveInside(
-    path.join(planeB.conflictsDir, options.vaultId, id),
-    options.relPath,
-    'Conflict remote copy',
-  );
-  atomicWriteFileSync(remoteCopyPath, options.remoteBuf);
-
-  const basePath = baseSnapshotPath(options.vaultId, options.relPath, options.homeDir);
-  return {
-    id,
-    vaultId: options.vaultId,
-    relPath: options.relPath,
-    detectedAt: new Date().toISOString(),
-    reason: options.reason,
-    localSha256: options.localSha256,
-    remoteSha256: options.remoteSha256,
-    remoteFileId: options.remoteFileId,
-    remoteCopyPath,
-    ...(fs.existsSync(basePath) ? { baseCopyPath: basePath } : {}),
-  };
 }
 
 const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
@@ -394,7 +261,7 @@ export async function syncVaultWithGoogleDrive(options: {
   if (!vaultId) throw new Error('Google Drive sync requires a stable vault.id in korsa.yaml');
   const plan = planSync(config.storage);
   if (!plan.active.includes('gdrive')) {
-    throw new Error('Google Drive sync is off. Turn it on with "korsa config set storage.providers.gdrive.enabled true".');
+    throw new SyncError('off', 'Google Drive sync is off. Turn it on with "korsa config set storage.providers.gdrive.enabled true".');
   }
   const dryRun = options.dryRun ?? false;
   const concurrency = options.concurrency ?? DEFAULT_SYNC_CONCURRENCY;
@@ -411,6 +278,10 @@ export async function syncVaultWithGoogleDrive(options: {
   let stateDirty = false;
   let completedCleanly = false;
   const touchedProjects = new Set<string>();
+  /** Keeps the local version that a remote one is about to replace. */
+  const keepLocal = (relPath: string, absPath: string) => {
+    if (fs.existsSync(absPath)) keepVersions({ vaultDir: resolvedVault, homeDir: options.homeDir }, [{ relPath, content: fs.readFileSync(absPath) }]);
+  };
   const noteTouchedProject = (relPath: string) => {
     const m = /^projects\/([^/]+)\//.exec(relPath);
     if (m) touchedProjects.add(m[1]);
@@ -435,7 +306,7 @@ export async function syncVaultWithGoogleDrive(options: {
       ? ''
       : await options.client.ensureRootFolder(vaultId, `Korsa - ${config.vault.name}`, nextState.rootFolderId);
     if (!dryRun) nextState.rootFolderId = rootFolderId;
-    const conflictsByPath = new Map(loadConflicts(vaultId, options.homeDir).map((c) => [c.relPath, c]));
+    const conflictsByPath = new Map(loadConflicts(vaultId, options.homeDir).filter((c) => c.provider === 'gdrive').map((c) => [c.relPath, c]));
 
     // Step 1: Build remote view (delta Changes API when token exists; flat files.list on first sync or expired token).
     const remoteByPath = new Map<string, DriveFileMeta>();
@@ -478,7 +349,7 @@ export async function syncVaultWithGoogleDrive(options: {
         seedRemote(relPath, entry.fileId, entry.sha256, entry);
       }
       // An unresolved conflict still has the other device's version on Drive, not our last base.
-      for (const c of conflictsByPath.values()) seedRemote(c.relPath, c.remoteFileId, c.remoteSha256);
+      for (const c of conflictsByPath.values()) seedRemote(c.relPath, c.remoteId, c.remoteSha256);
 
       try {
         const delta = await options.client.listChanges(nextState.startPageToken);
@@ -637,6 +508,7 @@ export async function syncVaultWithGoogleDrive(options: {
         const buf = await downloadScanned(options.client, action.remote.id, action.relPath);
         const hash = sha256(buf);
         assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
+        keepLocal(action.relPath, absPath);
         atomicWriteFileSync(absPath, buf);
         writeBaseSnapshot(vaultId, action.relPath, buf, options.homeDir);
         const stat = fs.statSync(absPath);
@@ -695,26 +567,27 @@ export async function syncVaultWithGoogleDrive(options: {
         if (dryRun) {
           summary.conflicts.push({
             id: 'dry-run',
+            provider: 'gdrive',
             vaultId,
             relPath: action.relPath,
             detectedAt: new Date().toISOString(),
             reason: 'Both local and remote modified since last sync',
             localSha256: localData.hash,
             remoteSha256: remoteHash,
-            remoteFileId: action.remote.id,
+            remoteId: action.remote.id,
             remoteCopyPath: '<dry-run>',
           });
           return;
         }
         const conflict = recordConflict({
-          existingId: conflictsByPath.get(action.relPath)?.id,
+          existing: conflictsByPath.get(action.relPath),
+          provider: 'gdrive',
           vaultId,
           relPath: action.relPath,
           reason: 'Both local and remote modified since last sync',
           localSha256: localData.hash,
-          remoteSha256: remoteHash,
-          remoteFileId: action.remote.id,
-          remoteBuf,
+          remoteId: action.remote.id,
+          remote: remoteBuf,
           homeDir: options.homeDir,
         });
         conflictsByPath.set(action.relPath, conflict);
@@ -735,7 +608,8 @@ export async function syncVaultWithGoogleDrive(options: {
       if (action.kind === 'trash-local') {
         if (!dryRun && fs.existsSync(absPath)) {
           assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
-          softTrashLocalFile(vaultId, action.relPath, absPath, options.homeDir);
+          keepLocal(action.relPath, absPath);
+          fs.unlinkSync(absPath);
           delete nextState.files[action.relPath];
           stateDirty = true;
           noteTouchedProject(action.relPath);
@@ -754,11 +628,7 @@ export async function syncVaultWithGoogleDrive(options: {
       }
       nextState.lastSyncedAt = new Date().toISOString();
       saveDriveSyncState(nextState, options.homeDir);
-      saveConflicts(
-        vaultId,
-        [...conflictsByPath.values()].sort((a, b) => compareAscii(a.relPath, b.relPath)),
-        options.homeDir,
-      );
+      saveConflicts(vaultId, 'gdrive', [...conflictsByPath.values()], options.homeDir);
       completedCleanly = true;
     }
 
@@ -793,8 +663,7 @@ export async function resolveDriveConflict(options: {
 
   const unlock = acquireSyncLock(vaultId, options.homeDir);
   try {
-    const conflicts = loadConflicts(vaultId, options.homeDir);
-    const target = conflicts.find((c) => c.relPath === cleanRel);
+    const target = loadConflicts(vaultId, options.homeDir).find((c) => c.provider === 'gdrive' && c.relPath === cleanRel);
     if (!target) {
       throw new Error(`No queued conflict found for "${cleanRel}"`);
     }
@@ -810,15 +679,16 @@ export async function resolveDriveConflict(options: {
       }
       chosenBuf = fs.readFileSync(target.remoteCopyPath);
       assertNoSecretsInBytes(chosenBuf, cleanRel);
+      if (fs.existsSync(absPath)) keepVersions({ vaultDir: resolvedVault, homeDir: options.homeDir }, [{ relPath: cleanRel, content: fs.readFileSync(absPath) }]);
       atomicWriteFileSync(absPath, chosenBuf);
       // Drive already holds this version or a newer one, so never upload the quarantined copy.
-      state.files[cleanRel] = toStateEntry(sha256(chosenBuf), fs.statSync(absPath), { id: target.remoteFileId });
+      state.files[cleanRel] = toStateEntry(sha256(chosenBuf), fs.statSync(absPath), { id: target.remoteId });
     } else {
       const { buf, hash, stat } = readForUpload(absPath, cleanRel);
       chosenBuf = buf;
       if (options.client && state.rootFolderId) {
         const meta = await options.client.upsertFile({
-          fileId: target.remoteFileId,
+          fileId: target.remoteId,
           parentId: state.rootFolderId,
           name: cleanRel,
           mimeType: mimeTypeForPath(cleanRel),
@@ -829,33 +699,13 @@ export async function resolveDriveConflict(options: {
         syncedRemote = true;
       } else {
         // Offline: base on the rejected remote version so the next sync uploads the local one.
-        state.files[cleanRel] = toStateEntry(target.remoteSha256, { mtimeMs: 0, size: 0 }, { id: target.remoteFileId });
+        state.files[cleanRel] = toStateEntry(target.remoteSha256, { mtimeMs: 0, size: 0 }, { id: target.remoteId });
       }
     }
 
     writeBaseSnapshot(vaultId, cleanRel, chosenBuf, options.homeDir);
     saveDriveSyncState(state, options.homeDir);
-    saveConflicts(
-      vaultId,
-      conflicts.filter((c) => c.relPath !== cleanRel),
-      options.homeDir,
-    );
-
-    if (fs.existsSync(target.remoteCopyPath)) {
-      try {
-        fs.unlinkSync(target.remoteCopyPath);
-        let dir = path.dirname(target.remoteCopyPath);
-        const conflictRoot = path.join(resolvePlaneBPaths({ homeDir: options.homeDir }).conflictsDir, vaultId);
-        while (dir.startsWith(conflictRoot) && dir !== conflictRoot) {
-          if (fs.readdirSync(dir).length > 0) break;
-          fs.rmdirSync(dir);
-          dir = path.dirname(dir);
-        }
-      } catch {
-        // Best-effort quarantine cleanup.
-      }
-    }
-
+    dropConflict(target, options.homeDir);
     return { relPath: cleanRel, kept: options.keep, syncedRemote };
   } finally {
     unlock();

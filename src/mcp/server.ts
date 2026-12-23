@@ -23,7 +23,8 @@ import {
 import { planSync } from '../core/sync-plan.js';
 import { readVaultDoc, saveVaultDoc, VaultDocError } from '../core/vault-doc.js';
 import { KORSA_VERSION } from '../core/version.js';
-import { loadConflicts, resolveDriveConflict } from '../sync/gdrive-engine.js';
+import { resolveConflict } from '../sync/provider.js';
+import { loadConflicts } from '../sync/sync-store.js';
 import { MCP_APP_MIME, MCP_APP_URI, renderMcpAppHtml } from '../ui/mcp-app.js';
 
 export const MCP_PROTOCOL_VERSIONS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26'] as const;
@@ -624,13 +625,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         const relPath = String(args.relPath ?? '');
         const keep = args.keep === 'remote' ? 'remote' : args.keep === 'local' ? 'local' : null;
         if (!relPath || !keep) return err(-32602, 'Expected relPath and keep ("local" | "remote")');
-        const resolved = await resolveDriveConflict({
-          vaultDir: ctx.vaultDir,
-          relPath,
-          keep,
-          device: ctx.device,
-          homeDir: ctx.homeDir,
-        });
+        const resolved = await resolveConflict({ vaultDir: ctx.vaultDir, device: ctx.device, homeDir: ctx.homeDir }, relPath, keep);
         return ok({ content: [{ type: 'text', text: JSON.stringify(resolved) }], structuredContent: resolved });
       }
 

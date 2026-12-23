@@ -1,53 +1,145 @@
 import { get, mutate } from '../api.js';
 import { renderDiff } from '../diff.js';
-import { confirmAction, h, pageHead, status } from '../dom.js';
+import { actionButton, confirmAction, h, notice, pageHead, status } from '../dom.js';
+import { form } from '../form.js';
 import { bytes, dateTime, link, listOf, modeName } from '../format.js';
 import { errorText, rich, t } from '../i18n.js';
+import { field, selectField } from './settings.js';
 
-export const load = () => get('/api/conflicts');
+const FOLDERS = ['core', 'projects', 'shared', 'skills'];
+const INTERVALS = [0, 5, 15, 30, 60];
+const GOOGLE_CLIENTS = 'https://console.cloud.google.com/auth/clients';
 
-function places({ plan, lastSyncedAt }) {
-  const row = (name, on, label, text) => h('li', {}, h('b', {}, name), status(on ? 'ok' : 'info', label, on ? 'ok' : 'off'), h('p', { class: 'muted' }, text));
-  const provider = (id, note) => {
-    const on = plan.active.includes(id);
-    const folders = on && t('sync.folders', { folders: listOf(plan.folders[id].map((f) => `${f}/`)) });
-    return row(modeName(id), on, t(on ? 'sync.on' : 'sync.off'), [folders, on && note].filter(Boolean).join(' '));
-  };
-  return h('section', { class: 'card' }, h('h2', {}, t('sync.places')),
-    h('ul', { class: 'providers' },
-      row(t('sync.local'), true, t('sync.alwaysOn'), t('sync.localText')),
-      provider('gdrive', lastSyncedAt ? t('sync.lastSync', { time: dateTime(lastSyncedAt) }) : t('sync.neverSynced')),
-      provider('git')),
-    h('p', { class: 'muted' }, rich('sync.howTo')));
+/** What the last attempt to switch a provider said. It stays until the next attempt. */
+const switched = new Map();
+
+export async function load() {
+  const [sync, { settings }] = await Promise.all([get('/api/sync'), get('/api/settings')]);
+  return { ...sync, settings };
 }
 
-function comparison({ relPath, local, remote }, device) {
+const settingOf = (data, key) => data.settings.find((s) => s.key === key);
+const row = (label, help, control, id) => h('div', { class: 'control-row' },
+  h('span', { class: 'control-label', id }, label), help && h('p', { class: 'muted' }, help), h('div', { class: 'control' }, control));
+
+/** Runs one change, tells the outcome, and draws the page again. */
+async function change(app, run, done) {
+  try {
+    await run();
+    if (done) app.notify('ok', done);
+  } catch (err) {
+    app.notify('error', errorText(err));
+  }
+  await app.redraw();
+}
+
+function switchRow(id, { enabled, folders, lastSyncedAt, lastError }, ready, app) {
+  const name = modeName(id);
+  const toggle = async (event) => {
+    const box = event.target;
+    box.disabled = true;
+    try {
+      await mutate('POST', '/api/sync/provider', { provider: id, enabled: box.checked });
+      switched.delete(id);
+    } catch (err) {
+      switched.set(id, errorText(err));
+    }
+    await app.redraw();
+  };
+  const problem = switched.get(id) ?? (enabled && lastError?.message);
+  const text = [
+    enabled && folders.length > 0 && t('sync.folders', { folders: listOf(folders.map((f) => `${f}/`)) }),
+    enabled && (lastSyncedAt ? t('sync.lastSync', { time: dateTime(lastSyncedAt) }) : t('sync.neverSynced')),
+    !enabled && t('sync.testFirst'),
+  ].filter(Boolean).join(' ');
+  return h('div', { class: 'control-row' },
+    h('span', { class: 'control-label' }, t('sync.use', { name })),
+    h('p', { class: 'muted' }, text),
+    h('div', { class: 'control' },
+      h('div', { class: 'actions' },
+        h('label', { class: 'option' }, h('input', { type: 'checkbox', id: `provider-${id}`, checked: enabled, onchange: toggle }), t('sync.on')),
+        status(enabled ? (lastError || !ready ? 'warn' : 'ok') : 'info', t(enabled ? (lastError || !ready ? 'sync.paused' : 'sync.working') : 'sync.off'), enabled ? undefined : 'off')),
+      problem && notice('error', problem)));
+}
+
+function googleCard(data, app) {
+  const google = data.providers.gdrive;
+  const { state, url, error } = google.login;
+  const signOut = () => change(app, () => mutate('POST', '/api/sync/google/logout', {}), t('sync.google.signedOut'));
+  const optional = google.hasClient;
+  const account = google.signedIn
+    ? h('div', { class: 'actions' }, status('ok', t('sync.google.signedIn')), actionButton(t('sync.google.signOut'), t('common.busy'), signOut))
+    : state === 'waiting'
+      ? h('div', { class: 'actions' }, h('a', { class: 'btn btn-primary', href: url, target: '_blank', rel: 'noopener noreferrer' }, t('sync.google.continue')), h('p', { class: 'muted', role: 'status' }, t('sync.google.waiting')))
+      : status('info', t('sync.google.notSignedIn'), 'off');
+  return h('section', { class: 'card control-rows provider' }, h('h2', {}, modeName('gdrive')),
+    switchRow('gdrive', google, google.signedIn, app),
+    row(t('sync.google.account'), null, account),
+    !google.signedIn && state !== 'waiting' && [
+      state === 'failed' && notice('error', error),
+      h('p', { class: 'muted' }, rich('sync.google.steps'), ' ', h('a', { href: GOOGLE_CLIENTS, target: '_blank', rel: 'noopener noreferrer' }, t('sync.google.console'))),
+      form({
+        nested: true, id: 'google', label: t('sync.google.signIn'),
+        fields: [
+          { name: 'clientId', label: t('sync.google.clientId'), help: optional ? t('sync.google.keepClient') : t('sync.google.clientIdHelp'), optional },
+          { name: 'clientSecret', label: t('sync.google.clientSecret'), help: t('sync.google.clientSecretHelp'), secret: true, optional: true },
+        ],
+        submit: async (values, done) => {
+          await mutate('POST', '/api/sync/google', values);
+          done();
+          await app.redraw();
+        },
+      }),
+    ],
+    selectField(settingOf(data, 'storage.providers.gdrive.space'), app));
+}
+
+function gitCard(data, app) {
+  const { git } = data.providers;
+  return h('section', { class: 'card control-rows provider' }, h('h2', {}, modeName('git')),
+    switchRow('git', git, git.url !== '', app),
+    form({
+      nested: true, id: `git-${git.url}`, label: t('sync.git.save'),
+      fields: [{ name: 'url', label: t('sync.git.url'), help: t(git.hasRepo ? 'sync.git.urlHelp' : 'sync.git.urlHelpNew'), value: git.url }],
+      submit: async ({ url }, done) => {
+        await mutate('POST', '/api/sync/git', { url: url.trim() });
+        done();
+        await app.redraw();
+        app.notify('ok', t('sync.git.saved'));
+      },
+    }),
+    field(settingOf(data, 'storage.providers.git.branch'), app));
+}
+
+function comparison({ relPath, provider, local, remote }, device) {
+  const other = modeName(provider);
   if (local.state === 'text' && remote.state === 'text') {
     return [
       h('div', { class: 'legend' },
         h('span', {}, h('span', { class: 'swatch diff-del' }, '-'), t('sync.onlyHere', { device })),
-        h('span', {}, h('span', { class: 'swatch diff-add' }, '+'), t('sync.onlyRemote'))),
+        h('span', {}, h('span', { class: 'swatch diff-add' }, '+'), t('sync.onlyRemote', { other }))),
       renderDiff(local.text, remote.text, t('sync.differences', { path: relPath }), t('sync.tooDifferent')),
     ];
   }
   const describe = (side) => t(`sync.state.${side.state}`, { size: bytes(side.bytes) });
   return [h('dl', { class: 'facts legend' },
     h('dt', {}, t('sync.thisDevice', { device })), h('dd', {}, describe(local)),
-    h('dt', {}, t('sync.remote')), h('dd', {}, describe(remote)))];
+    h('dt', {}, other), h('dd', {}, describe(remote)))];
 }
 
 function conflictCard(conflict, device, app) {
-  const { relPath: path, local, remote } = conflict;
+  const { relPath: path, provider, local, remote } = conflict;
+  const other = modeName(provider);
   const resolve = async (keep) => {
     const choice = keep === 'remote' ? 'Remote' : 'Local';
     const confirmed = await confirmAction({
-      title: t(`sync.keep${choice}Title`), body: t(`sync.keep${choice}Text`, { path }),
-      confirmLabel: t(`sync.keep${choice}`), cancelLabel: t('common.cancel'),
+      title: t(`sync.keep${choice}Title`, { other }), body: t(`sync.keep${choice}Text`, { path, other }),
+      confirmLabel: t(`sync.keep${choice}`, { other }), cancelLabel: t('common.cancel'),
     });
     if (!confirmed) return;
     try {
       await mutate('POST', '/api/conflicts/resolve', { relPath: path, keep, localSha256: local.sha256 });
-      app.notify('ok', rich(`sync.kept${choice}`, { path }));
+      app.notify('ok', t(`sync.kept${choice}`, { path, other }));
     } catch (err) {
       app.notify('error', errorText(err));
     }
@@ -58,19 +150,36 @@ function conflictCard(conflict, device, app) {
     h('h3', { class: 'mono' }, path),
     h('p', { class: 'muted' }, t('sync.found', { time: dateTime(conflict.detectedAt) })),
     comparison(conflict, device),
-    h('div', { class: 'actions' },
-      local.state !== 'missing' && button('local', t('sync.keepLocal')),
-      remote.state !== 'missing' && button('remote', t('sync.keepRemote'))),
+    h('div', { class: 'actions' }, button('local', t('sync.keepLocal')), button('remote', t('sync.keepRemote', { other }))),
     local.state === 'text' && h('p', { class: 'merge-hint' }, t('sync.both'), ' ', h('a', { href: link('files', path) }, t('sync.edit'))));
+}
+
+async function syncNow(app) {
+  try {
+    const { runs } = await mutate('POST', '/api/sync/run', {});
+    const parts = runs.map(({ provider, report, error }) => error
+      ? t('sync.runFailed', { name: modeName(provider), reason: error.message })
+      : t('sync.runDone', { name: modeName(provider), sent: report.sent.length, received: report.received.length, merged: report.merged.length, conflicts: report.conflicts.length }));
+    app.notify(runs.some((r) => r.error) ? 'error' : runs.some((r) => r.report.conflicts.length) ? 'warn' : 'ok', parts.join(' '));
+  } catch (err) {
+    app.notify('error', errorText(err));
+  }
+  await app.redraw();
 }
 
 export function render(data, _route, app) {
   const { conflicts, plan, device } = data;
+  const auto = settingOf(data, 'autoSyncMinutes');
+  const minutes = [...new Set([...INTERVALS, auto.value])].sort((a, b) => a - b);
   return h('div', {},
-    pageHead(t('nav.sync'), t('sync.text')),
-    h('div', { class: 'sync-page' },
-      places(data),
-      conflicts.length > 0
-        ? h('section', {}, h('h2', { class: 'section-title' }, t('sync.conflicts')), h('ul', { class: 'conflicts' }, conflicts.map((c) => conflictCard(c, device, app))))
-        : plan.active.includes('gdrive') && h('section', { class: 'card' }, h('h2', {}, t('sync.noConflicts')), h('p', { class: 'muted' }, t('sync.noConflictsText')))));
+    pageHead(t('nav.sync'), t('sync.text'), plan.active.length > 0 && actionButton(t('sync.now'), t('sync.busy'), () => syncNow(app), { class: 'btn btn-primary', id: 'sync-now' })),
+    h('div', { class: 'sync-page settings' },
+      conflicts.length > 0 && h('section', {}, h('h2', { class: 'section-title' }, t('sync.conflicts')), h('ul', { class: 'conflicts' }, conflicts.map((c) => conflictCard(c, device, app)))),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('sync.local')), row(t('sync.localLabel'), t('sync.localText'), status('ok', t('sync.alwaysOn')))),
+      googleCard(data, app),
+      gitCard(data, app),
+      plan.active.length > 1 && h('section', { class: 'card control-rows' }, h('h2', {}, t('sync.split')), h('p', { class: 'muted card-note' }, t('sync.splitText')),
+        FOLDERS.map((folder) => selectField(settingOf(data, `storage.folders.${folder}`), app, modeName))),
+      plan.active.length > 0 && h('section', { class: 'card control-rows' }, h('h2', {}, t('sync.schedule')),
+        selectField({ ...auto, options: minutes }, app, (n) => (n === 0 ? t('sync.manual') : t('sync.every', { count: n }))))));
 }

@@ -1,3 +1,4 @@
+import { resolvePlaneBPaths } from '../src/core/paths.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -23,7 +24,6 @@ import { isDerivedCatalogRelPath } from '../src/core/plane-a.js';
 import { spotlightWrap } from '../src/core/recall.js';
 import { GoogleDriveClient, MAX_MULTIPART_UPLOAD_BYTES } from '../src/sync/gdrive-api.js';
 import {
-  loadConflicts,
   loadDriveSyncState,
   resolveDriveConflict,
   syncVaultWithGoogleDrive,
@@ -34,7 +34,8 @@ import {
   getValidAccessToken,
   saveStoredDriveAuth,
 } from '../src/sync/gdrive-oauth.js';
-import { installGitHooks, syncOptionalGit } from '../src/sync/git-layer.js';
+import { installGitHooks } from '../src/sync/git-layer.js';
+import { loadConflicts } from '../src/sync/sync-store.js';
 import { startUiServer } from '../src/ui/server.js';
 import { signIn } from './helpers/sign-in.js';
 
@@ -390,7 +391,7 @@ test('Audit: Drive OAuth single-flight refresh, 401 retry, upload cap, catalog e
     );
 
     // 4. resolveDriveConflict cleans up quarantined snapshot and updates offline state when keep=remote.
-    const conflictDir = path.join(home, 'conflicts-tmp');
+    const conflictDir = path.join(resolvePlaneBPaths({ homeDir: home }).conflictsDir, init.vaultId, 'c1');
     fs.mkdirSync(conflictDir, { recursive: true });
     const remoteCopy = path.join(conflictDir, 'invariants.md');
     fs.writeFileSync(remoteCopy, '---\nid: core-invariants\n---\n\n- Remote wins\n');
@@ -408,13 +409,14 @@ test('Audit: Drive OAuth single-flight refresh, 401 retry, upload cap, catalog e
       JSON.stringify([
         {
           id: 'c1',
+          provider: 'gdrive',
           vaultId: init.vaultId,
           relPath: 'core/invariants.md',
           detectedAt: new Date().toISOString(),
           reason: 'dual edit',
           localSha256: 'aaa',
           remoteSha256: 'bbb',
-          remoteFileId: 'fid-1',
+          remoteId: 'fid-1',
           remoteCopyPath: remoteCopy,
         },
       ]),
@@ -475,13 +477,11 @@ test('Audit: MCP app tools, Web UI host/type/binary/catalog guards, and optional
   );
   assert.ok(badReadBinary?.error);
 
-  // Optional Git guards: .git as file rejected; default message stays <= 50 chars.
+  // Optional Git guards: .git as file rejected.
   fs.writeFileSync(path.join(vault, '.git'), 'gitdir: ../fake\n');
   assert.throws(() => installGitHooks(vault), /No \.git directory/);
   fs.unlinkSync(path.join(vault, '.git'));
   fs.mkdirSync(path.join(vault, '.git'));
-  const dryGit = await syncOptionalGit({ vaultDir: vault, dryRun: true });
-  assert.ok(dryGit.message.length <= 50, `default commit message too long: ${dryGit.message}`);
 
   // Web UI guards
   const ui = await startUiServer({ vaultDir: vault, homeDir: home, port: 0, device: 'testbox' });

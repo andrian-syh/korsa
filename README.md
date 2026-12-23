@@ -86,7 +86,7 @@ To write the agent files into an existing repository, add `--workspace <dir>` to
 <summary><strong>Other ways in</strong></summary>
 
 - Give an agent the memory tools: `korsa connect claude-code --plugin`, or `antigravity`, `codex`, or `opencode` in place of `claude-code`.
-- Sync is off until you choose it. Turn on Google Drive with `korsa setup --sync gdrive`, then run `korsa cloud login` and `korsa cloud sync`.
+- Sync is off until you choose it. Turn on Google Drive, Git, or both on the Sync page of `korsa ui`, or follow the [install guide](INSTALL.md#sync-between-devices).
 - Run from source: `npm ci`, `npm run build`, then `node dist/cli.js --help`.
 - Steps for each agent, updates, and removal are in [INSTALL.md](INSTALL.md).
 
@@ -136,7 +136,7 @@ A seventh tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled
 - Create, edit, rename, delete, and restore vault files. A save that breaks the vault is rolled back, and the last 20 versions of a file stay on this device.
 - Import and export a ZIP, a folder, or single files, with every change shown first.
 - Search memory, add and correct facts, and record decisions, handoffs, and log entries.
-- See where the vault is kept and compare both sides of a sync conflict.
+- Connect Google Drive and Git, choose who syncs which folder, and compare both sides of a conflict.
 - Set the project, the agents and their plugins, the size limits, and the look.
 
 ## Commands
@@ -152,7 +152,7 @@ korsa doctor                     # check the configuration and list storage fold
 korsa mem add|patch|decide|...   # write memory from the terminal
 korsa recall "<query>"           # search memory
 korsa connect <agent>            # register the MCP server or install a plugin
-korsa cloud sync                 # sync the vault through Google Drive
+korsa cloud sync                 # sync the vault with every provider that is on
 korsa export backup.zip          # copy the vault, or only its memory
 korsa import ./repo              # read exports, notes, and files of other agents
 korsa ui                         # open the dashboard

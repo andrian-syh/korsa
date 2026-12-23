@@ -97,6 +97,8 @@ export const SETTINGS: readonly Setting[] = [
   device('author', { kind: 'text' }, 'Your name'),
   device('defaultVaultDir', { kind: 'text' }, 'Vault used when a command names none'),
 
+  device('autoSyncMinutes', { kind: 'integer', min: 0 }, 'Minutes between syncs while the dashboard runs. 0 turns automatic sync off', 0),
+
   device('ui.theme', { kind: 'choice', options: ['system', 'light', 'dark'] }, 'Dashboard theme', 'system'),
   device('ui.accent', { kind: 'choice', options: ['cobalt', 'teal', 'green', 'plum', 'ember'] }, 'Dashboard accent color', 'cobalt'),
   device('ui.textSize', { kind: 'choice', options: ['normal', 'large', 'larger'] }, 'Dashboard text size', 'normal'),

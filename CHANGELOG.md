@@ -24,7 +24,9 @@ The first public release.
 - Added sharing of the vault by folder when both sync providers are on.
 - Added Google Drive sync with merging of topics and logs, and a choice between versions for other conflicts.
 - Added sign-in to Google Drive from a browser or from a machine without one.
-- Added an optional Git layer that commits the vault and checks commits with hooks.
+- Added Git sync that commits, merges, and pushes the vault, and merges memory by itself.
+- Added optional Git hooks that check commits.
+- Added a Sync page to connect Google Drive and Git, test them, share the folders, and set a schedule.
 - Added a local dashboard to review problems, edit files, search memory, and resolve conflicts.
 - Added writing to the dashboard: facts, corrections, decisions, handoffs, and log entries.
 - Added creating, renaming, deleting, and restoring files, in the dashboard and with `korsa file`.

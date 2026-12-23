@@ -4,8 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { loadVaultConfig } from '../core/config.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
-import { assertNoSecrets } from '../core/secrets.js';
-import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
+import { planSync, type SyncPlan } from '../core/sync-plan.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -119,10 +118,6 @@ export function installGitHooks(vaultDir: string): { preCommit: string; commitMs
   return { preCommit, commitMsg };
 }
 
-export function buildGitStagePaths(plan: SyncPlan): string[] {
-  return [...(ownsVaultPath(plan, 'git', 'korsa.yaml') ? ['korsa.yaml'] : []), ...plan.folders.git];
-}
-
 export async function runGit(vaultDir: string, args: readonly string[]): Promise<{ stdout: string; stderr: string }> {
   const { stdout, stderr } = await execFileAsync('git', [...args], {
     cwd: path.resolve(vaultDir),
@@ -148,43 +143,4 @@ export async function getOptionalGitStatus(vaultDir: string): Promise<{
   const statusRes = await runGit(resolved, ['status', '--porcelain']).catch(() => ({ stdout: '', stderr: '' }));
   const dirtyFiles = statusRes.stdout ? statusRes.stdout.split(/\r?\n/).filter(Boolean) : [];
   return { hasGitDir: true, plan, branch: branchRes.stdout, dirtyFiles };
-}
-
-export async function syncOptionalGit(options: {
-  vaultDir: string;
-  message?: string;
-  dryRun?: boolean;
-}): Promise<{ staged: string[]; committed: boolean; message: string }> {
-  const resolved = path.resolve(options.vaultDir);
-  const config = loadVaultConfig(resolved);
-  const plan = planSync(config.storage);
-  if (!plan.active.includes('git')) {
-    throw new Error('Git sync is off. Turn it on with "korsa config set storage.providers.git.enabled true".');
-  }
-  if (!fs.existsSync(path.join(resolved, '.git'))) {
-    throw new Error(`No .git directory at "${resolved}".`);
-  }
-
-  const stagePaths = buildGitStagePaths(plan).filter((p) => fs.existsSync(path.join(resolved, p)));
-  const rawDefault = `chore(korsa): sync vault ${config.vault.name}`;
-  const defaultMsg = rawDefault.length <= 50 ? rawDefault : 'chore(korsa): sync vault';
-  const message = options.message?.trim() || defaultMsg;
-  assertNoSecrets(message, 'git commit message');
-  const msgErrors = validateCommitMessage(message);
-  if (msgErrors.length > 0) {
-    throw new Error(`Invalid commit message: ${msgErrors.join('; ')}`);
-  }
-  if (options.dryRun) {
-    return { staged: stagePaths, committed: false, message };
-  }
-
-  if (stagePaths.length > 0) {
-    await runGit(resolved, ['add', '--', ...stagePaths]);
-  }
-  const diff = await runGit(resolved, ['diff', '--cached', '--name-only']);
-  if (!diff.stdout) {
-    return { staged: stagePaths, committed: false, message };
-  }
-  await runGit(resolved, ['commit', '-m', message]);
-  return { staged: stagePaths, committed: true, message };
 }

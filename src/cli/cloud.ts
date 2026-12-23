@@ -4,15 +4,8 @@ import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { planSync } from '../core/sync-plan.js';
 import { defaultDeviceSlug } from '../core/paths.js';
-import { GoogleDriveClient } from '../sync/gdrive-api.js';
+import { loadDriveSyncState } from '../sync/gdrive-engine.js';
 import {
-  loadConflicts,
-  loadDriveSyncState,
-  resolveDriveConflict,
-  syncVaultWithGoogleDrive,
-} from '../sync/gdrive-engine.js';
-import {
-  getValidAccessToken,
   loadStoredDriveAuth,
   loginWithDeviceFlow,
   loginWithLoopbackPkce,
@@ -20,6 +13,8 @@ import {
   revokeDriveAuth,
   scopeForDriveSpace,
 } from '../sync/gdrive-oauth.js';
+import { resolveConflict, syncProviders, type ProviderRun } from '../sync/provider.js';
+import { loadConflicts } from '../sync/sync-store.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 
 function openBrowserBestEffort(url: string): void {
@@ -41,6 +36,21 @@ function openBrowserBestEffort(url: string): void {
   } catch {
     // User can always copy the printed URL.
   }
+}
+
+const PROVIDER_NAMES = { gdrive: 'Google Drive', git: 'Git' } as const;
+
+/** Prints the outcome of each provider. Exits 1 when one failed or left a conflict, so a script notices. */
+export function printRuns(runs: readonly ProviderRun[], asJson: boolean): number {
+  if (asJson) console.log(JSON.stringify(runs, null, 2));
+  for (const { provider, report, error } of asJson ? [] : runs) {
+    const name = PROVIDER_NAMES[provider];
+    if (error) console.error(`${name}: ${error.message}`);
+    if (!report) continue;
+    console.log(`${name}: ${report.sent.length} sent, ${report.received.length} received, ${report.merged.length} merged, ${report.conflicts.length} conflict(s).`);
+    for (const c of report.conflicts) console.warn(`CONFLICT ${c.relPath}: ${c.reason}. Run "korsa cloud resolve ${c.relPath} --keep local|remote".`);
+  }
+  return runs.some((r) => r.error || r.report?.conflicts.length) ? 1 : 0;
 }
 
 function resolveCloudContext(flags: Record<string, string | boolean>) {
@@ -149,7 +159,7 @@ export async function cmdCloud(args: ParsedArgs): Promise<number> {
     if (asJson) {
       console.log(JSON.stringify({ vaultId: config.vault.id, conflicts }, null, 2));
     } else if (conflicts.length === 0) {
-      console.log('No Drive sync conflicts queued.');
+      console.log('No conflicts are waiting.');
     } else {
       for (const c of conflicts) {
         console.log(`- ${c.relPath} (${c.detectedAt}): ${c.reason}`);
@@ -160,31 +170,7 @@ export async function cmdCloud(args: ParsedArgs): Promise<number> {
   }
 
   if (sub === 'sync') {
-    const client = new GoogleDriveClient({
-      space,
-      getAccessToken: async (forceRefresh) => (await getValidAccessToken({ homeDir, forceRefresh })).accessToken,
-    });
-    const res = await syncVaultWithGoogleDrive({
-      vaultDir,
-      client,
-      device,
-      homeDir,
-      dryRun: boolFlag(args.flags, 'dry-run'),
-    });
-    if (asJson) {
-      console.log(JSON.stringify(res, null, 2));
-    } else {
-      console.log(
-        `Drive sync (${res.vaultId}${res.dryRun ? ', dry-run' : ''}): ` +
-          `${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ` +
-          `${res.autoMerged.length} auto-merged, ${res.conflicts.length} conflict(s), ` +
-          `${res.unchangedCount} unchanged.`,
-      );
-      for (const c of res.conflicts) {
-        console.warn(`CONFLICT ${c.relPath}: ${c.reason}. Run "korsa cloud resolve ${c.relPath} --keep local|remote".`);
-      }
-    }
-    return res.conflicts.length === 0 ? 0 : 1;
+    return printRuns(await syncProviders({ vaultDir, homeDir, device, dryRun: boolFlag(args.flags, 'dry-run') }), asJson);
   }
 
   if (sub === 'resolve') {
@@ -193,23 +179,9 @@ export async function cmdCloud(args: ParsedArgs): Promise<number> {
     if (!relPath || (keep !== 'local' && keep !== 'remote')) {
       throw new Error('Usage: korsa cloud resolve <relPath> --keep local|remote');
     }
-    const auth = loadStoredDriveAuth(homeDir);
-    const client = auth
-      ? new GoogleDriveClient({
-          space,
-          getAccessToken: async (forceRefresh) => (await getValidAccessToken({ homeDir, forceRefresh })).accessToken,
-        })
-      : undefined;
-    const res = await resolveDriveConflict({
-      vaultDir,
-      relPath,
-      keep,
-      client,
-      device,
-      homeDir,
-    });
+    const res = await resolveConflict({ vaultDir, homeDir, device }, relPath, keep);
     if (asJson) console.log(JSON.stringify(res, null, 2));
-    else console.log(`Resolved conflict on "${res.relPath}" (kept ${res.kept}${res.syncedRemote ? ', uploaded to Drive' : ''}).`);
+    else console.log(`Resolved conflict on "${res.relPath}" (kept ${res.kept}). The next sync passes it on.`);
     return 0;
   }
 

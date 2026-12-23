@@ -198,7 +198,7 @@ export async function loginWithLoopbackPkce(options: {
       }
 
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end('<html><body><h2>Korsa connected to Google Drive</h2><p>You may close this tab and return to your terminal.</p></body></html>');
+      res.end('<html><body><h2>Korsa connected to Google Drive</h2><p>You may close this tab and return to korsa.</p></body></html>');
       const addr = server.address();
       const port = typeof addr === 'object' && addr ? addr.port : 0;
       finish(() => resolve({ code: returnedCode, redirectUri: `http://127.0.0.1:${port}/callback` }));

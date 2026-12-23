@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadMachineConfig } from '../core/config.js';
-import { getOptionalGitStatus, installGitHooks, syncOptionalGit, validateCommitMessage } from '../sync/git-layer.js';
+import { defaultDeviceSlug } from '../core/paths.js';
+import { connectGit } from '../sync/git-engine.js';
+import { getOptionalGitStatus, installGitHooks, validateCommitMessage } from '../sync/git-layer.js';
+import { printRuns } from './cloud.js';
+import { syncProviders } from '../sync/provider.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 
 export async function cmdGit(args: ParsedArgs): Promise<number> {
@@ -13,6 +17,7 @@ export async function cmdGit(args: ParsedArgs): Promise<number> {
     console.log(
       [
         'Usage (optional Git layer):',
+        '  korsa git connect <repository-url>',
         '  korsa git status [--json]',
         '  korsa git install-hooks',
         '  korsa git check-commit <msg-file>',
@@ -40,6 +45,14 @@ export async function cmdGit(args: ParsedArgs): Promise<number> {
     return 0;
   }
 
+  if (sub === 'connect') {
+    const url = args.positional[1];
+    if (!url) throw new Error('korsa git connect requires the address of a repository');
+    const res = await connectGit(vaultDir, url);
+    console.log(asJson ? JSON.stringify(res, null, 2) : `Remote "${res.remote}" is ${res.url}. Turn sync on with: korsa config set storage.providers.git.enabled true`);
+    return 0;
+  }
+
   if (sub === 'install-hooks') {
     const installed = installGitHooks(vaultDir);
     if (asJson) console.log(JSON.stringify(installed, null, 2));
@@ -48,14 +61,14 @@ export async function cmdGit(args: ParsedArgs): Promise<number> {
   }
 
   if (sub === 'sync') {
-    const res = await syncOptionalGit({
+    const runs = await syncProviders({
       vaultDir,
+      homeDir,
+      device: defaultDeviceSlug(stringFlag(args.flags, 'device-id'), machine.deviceId),
       message: stringFlag(args.flags, 'summary'),
       dryRun: boolFlag(args.flags, 'dry-run'),
-    });
-    if (asJson) console.log(JSON.stringify(res, null, 2));
-    else console.log(res.committed ? `Committed [${res.staged.join(', ')}]: ${res.message}` : `No staged changes (${res.staged.join(', ')})`);
-    return 0;
+    }, 'git');
+    return printRuns(runs, asJson);
   }
 
   if (sub === 'check-commit') {
@@ -70,5 +83,5 @@ export async function cmdGit(args: ParsedArgs): Promise<number> {
     return 0;
   }
 
-  throw new Error(`Unknown git subcommand "${sub}". Expected: status | install-hooks | check-commit | sync`);
+  throw new Error(`Unknown git subcommand "${sub}". Expected: connect | status | install-hooks | check-commit | sync`);
 }

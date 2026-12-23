@@ -32,7 +32,7 @@ function reportLinks(app, text, linkedFrom) {
 
 function newItem(app) {
   return [head(t('files.new'), link('files'), t('files.all')), h('div', { class: 'detail-scroll' }, form({
-    id: 'new-file', label: t('files.create'), cancel: link('files'),
+    nested: true, id: 'new-file', label: t('files.create'), cancel: link('files'),
     fields: [
       { name: 'kind', label: t('files.kind'), options: ['rule', 'skill', 'agent'].map((value) => ({ value, label: t(`files.kind.${value}`) })) },
       { name: 'name', label: t('files.name'), help: t('files.nameHelp') },
@@ -56,7 +56,7 @@ function rename(doc, app) {
   return [heading, h('div', { class: 'detail-scroll' },
     doc.linkedFrom.length > 0 && notice('warn', t('files.linkedRename', { files: listOf(doc.linkedFrom) })),
     form({
-      id: `rename-${doc.path}`, label: t('files.rename'), cancel: back,
+      nested: true, id: `rename-${doc.path}`, label: t('files.rename'), cancel: back,
       fields: [{ name: 'name', label: t('files.newName'), help: t('files.nameHelp'), value: doc.item.slug }],
       submit: async ({ name }, done) => {
         const { path, linkedFrom } = await mutate('POST', '/api/files/rename', { path: doc.path, slug: slugify(name) });

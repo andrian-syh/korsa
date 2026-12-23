@@ -74,7 +74,7 @@ Each command works on one device and takes a path inside the vault, such as `sha
 | `korsa file history [path]` | Lists the earlier versions of a file, or without a path the deleted files |
 | `korsa file restore <path> [version]` | Brings back a deleted file or an earlier version. Default: the newest |
 
-korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config` or a sync.
+korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
 
 ## Import and export
 
@@ -97,14 +97,15 @@ korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, 
 
 | Command | What it does |
 | :--- | :--- |
+| `korsa cloud sync` | Syncs with every provider that is on. `--dry-run` changes nothing. Exits `1` when a provider failed or a conflict is waiting |
 | `korsa cloud login` | Signs in to Google. `--client-id`, `--client-secret`, `--device` for a machine without a browser |
-| `korsa cloud sync` | Syncs the vault. `--dry-run` changes nothing. Exits `1` when a conflict is waiting |
-| `korsa cloud status` | Shows the sign-in, the last sync, and the number of conflicts |
-| `korsa cloud conflicts` | Lists the conflicts |
+| `korsa cloud status` | Shows the Google sign-in, the last Drive sync, and the number of conflicts |
+| `korsa cloud conflicts` | Lists the conflicts of every provider |
 | `korsa cloud resolve <path> --keep local\|remote` | Resolves one |
-| `korsa cloud logout` | Revokes and deletes the sign-in |
+| `korsa cloud logout` | Revokes and deletes the Google sign-in |
+| `korsa git connect <address>` | Makes the vault a Git repository when it is none, and points it at a remote one |
 | `korsa git status` | Shows which folders belong to Git and which to Google Drive |
-| `korsa git sync` | Commits the vault. `--summary "<message>"`, `--dry-run`. It does not push |
+| `korsa git sync` | Syncs with Git only: commit, fetch, merge, and push. `--summary "<message>"`, `--dry-run` |
 | `korsa git install-hooks` | Installs the `pre-commit` and `commit-msg` hooks |
 | `korsa git check-commit <file>` | Checks a commit message |
 
@@ -157,7 +158,8 @@ These live in `korsa.yaml` and travel with the vault:
 | `defaultProject` | The project used without `--project` |
 | `targets` | Agents to write files for: `claude-code`, `antigravity`, `codex`, `opencode`, `cursor`, `copilot` |
 | `globalReserveTokens` | Antigravity tokens set aside for your global rules. Default: 4000 |
-| `storage.providers.gdrive.enabled`, `storage.providers.git.enabled` | Sync providers. Both start off |
+| `storage.providers.gdrive.enabled`, `storage.providers.git.enabled` | Sync providers. Both start off. One that is not ready pauses its folders |
+| `storage.providers.git.remote`, `storage.providers.git.branch` | Where Git syncs. Default: `origin` and `main` |
 | `storage.providers.gdrive.space` | `drive` for a visible folder, `appDataFolder` for hidden app storage |
 | `storage.folders.<folder>` | Owner of `core`, `projects`, `shared`, or `skills` when both providers are on. Default: `gdrive` for the first two, `git` for the others |
 | `budgets.*`, `lint.*` | Your own size limits and warning levels |
@@ -166,7 +168,7 @@ These live in `korsa.yaml` and travel with the vault:
 
 The sync mode follows from the providers: none keeps the vault on this device, one syncs every folder, and two share the vault by folder. No file has two owners, and `korsa.yaml` belongs to the owner of `core`. Memory is saved locally in every mode and has no switch.
 
-These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`.
+These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, `autoSyncMinutes` (how often a running dashboard syncs, `0` for never), and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`.
 
 ## Size limits
 

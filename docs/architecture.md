@@ -21,7 +21,7 @@ A sync key or cache never enters Plane A, and a generated file is never read bac
 | Core | Loading, validation, limits, memory, search, and file writes | `src/core/` |
 | Adapters | One module for each agent, from vault content to planned files | `src/adapters/` |
 | Plugins | One module for each agent that has an installable plugin | `src/plugins/` |
-| Sync | Google Drive and the optional Git layer | `src/sync/` |
+| Sync | Google Drive and Git behind one contract | `src/sync/` |
 | MCP server | Tools and the inspector panel | `src/mcp/`, `src/ui/mcp-app.ts` |
 | Dashboard | Local HTTP server and browser client | `src/ui/` |
 | Command line | Argument parsing and one module for each command group | `src/cli.ts`, `src/cli/` |
@@ -71,14 +71,21 @@ A topic is a Markdown file with one fact per line. Each line has an ID, a time, 
 
 Search uses BM25 over those files. There is no index to build or keep current.
 
-## Google Drive sync
+## Sync providers
 
-The engine compares three versions of a file: the local one, the remote one, and the one from the last sync.
+`src/sync/provider.ts` lists every provider with three functions: `check`, `sync`, and `resolve`. A new provider is one entry there, one ID in `sync-plan.ts`, and its settings. `syncProviders` runs those that are on. When one fails, its folders pause, and no other provider takes them over, because two devices could then disagree about the owner.
 
-- A change on one side is copied to the other.
-- Changes on both sides of a topic or log are merged line by line.
-- Any other double change becomes a conflict. Both versions are kept until the user picks one.
-- When one side has lost every synced file, it is restored from the other side. An empty folder is never read as a request to delete the vault.
+`sync-store.ts` holds what they share: a lock for each vault, the queue of conflicts, and the outcome of the last run. `auto-sync.ts` repeats a sync while the dashboard runs, waits longer after each failure, and skips a provider with open conflicts.
+
+Topics and logs merge line by line in every provider. Any other double change becomes a conflict, and both versions are kept until the user picks one.
+
+### Google Drive
+
+The engine compares three versions of a file: the local one, the remote one, and the one from the last sync. A change on one side is copied to the other. When one side has lost every synced file, it is restored from the other side. An empty folder is never read as a request to delete the vault.
+
+### Git
+
+`git-engine.ts` commits only the folders Git owns, and leaves other staged files alone. It merges with `git merge-tree`, which works on commits and touches no file. Only when every path is decided does it check that the working files are unchanged, write them, move the branch, and push. When another device pushed first, it fetches and merges again, up to three times.
 
 ## MCP server
 

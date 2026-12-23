@@ -8,6 +8,7 @@ import { changeSetting } from '../core/settings-store.js';
 import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
 import type { SyncProviderId } from '../core/types.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
+import { warnUnlessReady } from './config.js';
 import { connectHarnessMcp, type ConnectResult } from './connect.js';
 import { parseProviders } from './init.js';
 
@@ -83,6 +84,7 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
     if (!defaultVaultDir) throw new Error('Cannot change sync without a vault directory. Pass --vault <dir>.');
     for (const id of SYNC_PROVIDER_IDS) {
       changeSetting(ctx, `storage.providers.${id}.enabled`, sync.includes(id));
+      if (sync.includes(id)) await warnUnlessReady({ ...ctx, device: deviceId }, id);
     }
   }
 

@@ -1,5 +1,5 @@
 import { get, mutate } from '../api.js';
-import { actionButton, h, notice, pageHead } from '../dom.js';
+import { actionButton, h, icon, notice, pageHead } from '../dom.js';
 import { clock, harnessName } from '../format.js';
 import { errorText, has, t } from '../i18n.js';
 
@@ -46,14 +46,13 @@ function look({ key, options, value }, app) {
   return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
     h('legend', {}, t(`settings.${key}`)),
     h('p', { class: 'muted', id: `${key}-help` }, helpText(key)),
-    h('div', { class: 'control options' }, options.map((option) => h('label', { class: 'option', 'data-accent': key === 'ui.accent' ? option : null },
+    h('div', { class: 'control' }, h('div', { class: 'options' }, options.map((option) => h('label', { class: 'option', 'data-accent': key === 'ui.accent' ? option : null },
       h('input', { type: 'radio', name: key, id: `${key}-${option}`, value: option, checked: option === value, onchange: () => change(option) }),
       key === 'ui.accent' && h('span', { class: 'accent-dot' }),
-      t(`settings.${key}.${option}`)))),
-    outcome.get(key)?.failed && result(key));
+      t(`settings.${key}.${option}`)))), outcome.get(key)?.failed && result(key)));
 }
 
-function field(setting, app) {
+export function field(setting, app) {
   const { key, kind, value, default: initial, isSet, min } = setting;
   const change = () => {
     const raw = input.value.trim();
@@ -71,7 +70,19 @@ function field(setting, app) {
   return h('div', { class: 'control-row' },
     h('label', { for: key }, t(`settings.${key}`)),
     h('p', { class: 'muted', id: `${key}-help` }, about),
-    h('div', { class: 'control' }, input), result(key));
+    h('div', { class: 'control' }, input, result(key)));
+}
+
+/** A choice from a list. `labelOf` names an option, and defaults to a message of the setting. */
+export function selectField({ key, options, value }, app, labelOf = (option) => t(`settings.${key}.${option}`)) {
+  const change = (event) => save(key, typeof value === 'number' ? Number(event.target.value) : event.target.value, app);
+  const help = helpText(key);
+  return h('div', { class: 'control-row' },
+    h('label', { for: key }, t(`settings.${key}`)),
+    help && h('p', { class: 'muted', id: `${key}-help` }, help),
+    h('div', { class: 'control' }, h('span', { class: 'select' },
+      h('select', { class: 'input', id: key, name: key, 'aria-describedby': help ? `${key}-help` : null, onchange: change },
+        options.map((option) => h('option', { value: option, selected: option === value }, labelOf(option)))), icon('chevron')), result(key)));
 }
 
 function targets({ key, options, value }, app) {
@@ -79,9 +90,8 @@ function targets({ key, options, value }, app) {
   return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
     h('legend', {}, t(`settings.${key}`)),
     h('p', { class: 'muted', id: `${key}-help` }, helpText(key)),
-    h('div', { class: 'control options' }, options.map((id) => h('label', { class: 'option' },
-      h('input', { type: 'checkbox', id: `${key}-${id}`, name: key, value: id, checked: value.includes(id), onchange: change }), harnessName(id)))),
-    result(key));
+    h('div', { class: 'control' }, h('div', { class: 'options' }, options.map((id) => h('label', { class: 'option' },
+      h('input', { type: 'checkbox', id: `${key}-${id}`, name: key, value: id, checked: value.includes(id), onchange: change }), harnessName(id)))), result(key)));
 }
 
 function plugins(connectable, app) {

@@ -29,17 +29,17 @@ function control(field, id, value) {
     area.value = value;
     return area;
   }
-  const input = h('input', { ...attrs, type: 'text', autocomplete: 'off' });
+  const input = h('input', { ...attrs, type: field.secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false' });
   input.value = value;
   return input;
 }
 
 /**
- * fields: [{ name, label, help, value, optional, multiline, options: [{ value, label }], when(values) }]
+ * fields: [{ name, label, help, value, optional, secret, multiline, options: [{ value, label }], when(values) }]
  * A field with `checks: [text]` is a list to choose several from. A field with `when` is shown, and required, only while that returns true.
- * `submit` receives the values by name. When it fails, the text stays and the reason appears above it.
+ * `nested` leaves out the card, for a form that already stands in one. `submit` receives the values by name. When it fails, the text stays and the reason appears above it.
  */
-export function form({ id, fields, label, cancel, submit, transient = false }) {
+export function form({ id, fields, label, cancel, submit, transient = false, nested = false }) {
   const key = `${transient ? TRANSIENT : 'form:'}${id}`;
   const draft = getDraft(key)?.text ?? {};
   const alerts = h('div', {});
@@ -73,10 +73,10 @@ export function form({ id, fields, label, cancel, submit, transient = false }) {
     }
   }, { class: 'btn btn-primary' });
 
-  const element = h('form', { class: 'card form control-rows', novalidate: true, oninput: () => { adapt(); setDraft(key, values()); }, onsubmit: (event) => {
+  const element = h('form', { class: `${nested ? '' : 'card '}form control-rows`, novalidate: true, oninput: () => { adapt(); setDraft(key, values()); }, onsubmit: (event) => {
     event.preventDefault();
     send.click();
   } }, alerts, rows.map(({ row }) => row),
-    h('div', { class: 'control-row' }, h('div', { class: 'control actions' }, send, h('a', { class: 'btn', href: cancel, onclick: () => dropDraft(key) }, t('common.cancel')))));
+    h('div', { class: 'control-row form-actions' }, h('div', { class: 'control actions' }, send, cancel && h('a', { class: 'btn', href: cancel, onclick: () => dropDraft(key) }, t('common.cancel')))));
   return element;
 }

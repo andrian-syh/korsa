@@ -16,7 +16,6 @@ export interface PlaneBPaths {
   indexCacheDir: string;
   baseSnapshotsDir: string;
   conflictsDir: string;
-  trashDir: string;
   historyDir: string;
   logsDir: string;
 }
@@ -206,7 +205,6 @@ export function resolvePlaneBPaths(options?: {
     indexCacheDir: path.join(cacheDir, 'indexes'),
     baseSnapshotsDir: path.join(cacheDir, 'base'),
     conflictsDir: path.join(stateDir, 'conflicts'),
-    trashDir: path.join(stateDir, 'trash'),
     historyDir: path.join(stateDir, 'history'),
     logsDir: path.join(stateDir, 'logs'),
   };

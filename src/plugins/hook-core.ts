@@ -6,7 +6,7 @@ import { loadProjectMemory } from '../core/memory.js';
 import { isPlaneATarget } from '../core/plane-a.js';
 import { spotlightWrap } from '../core/recall.js';
 import { findSecrets } from '../core/secrets.js';
-import { loadConflicts } from '../sync/gdrive-engine.js';
+import { loadConflicts } from '../sync/sync-store.js';
 import type { PluginContext } from './shared.js';
 
 const MAX_CONTEXT_CHARS = 1_000;

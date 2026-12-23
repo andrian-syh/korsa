@@ -4,13 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { initVault } from '../src/cli/init.js';
-import { defaultVaultConfig } from '../src/core/config.js';
 import { resolvePlaneBPaths } from '../src/core/paths.js';
-import { planSync } from '../src/core/sync-plan.js';
-import type { SyncProviderId } from '../src/core/types.js';
 import { addTopicEntry } from '../src/core/memory.js';
 import {
-  buildGitStagePaths,
   generateCommitMsgHook,
   generatePreCommitHook,
   installGitHooks,
@@ -168,13 +164,7 @@ test('Local Web UI enforces strict CSP, CSRF token, Plane A boundary, secret blo
   }
 });
 
-test('Optional Git layer stages only its own folders and installs safe hooks', () => {
-  const stage = (...sync: SyncProviderId[]) => buildGitStagePaths(planSync(defaultVaultConfig({ sync }).storage));
-  assert.deepEqual(stage(), []);
-  assert.deepEqual(stage('gdrive'), []);
-  assert.deepEqual(stage('git'), ['korsa.yaml', 'core', 'projects', 'shared', 'skills']);
-  assert.deepEqual(stage('gdrive', 'git'), ['shared', 'skills']);
-
+test('Optional Git layer installs safe hooks', () => {
   assert.match(generatePreCommitHook(), /korsa check/);
   assert.match(generateCommitMsgHook(), /korsa git check-commit/);
 

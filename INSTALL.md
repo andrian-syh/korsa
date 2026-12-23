@@ -247,52 +247,88 @@ Delete the agent from `targets` in `korsa.yaml`, then run `korsa sync`. korsa de
 
 </details>
 
-## Google Drive sync
+## Sync between devices
 
-Memory is always saved in the vault on this device. Sync is a separate choice and starts turned off. Google Drive sync keeps one vault on several devices:
+Memory is always saved in the vault on this device. Sync is a separate choice and starts turned off. You can use Google Drive, Git, or both. With both on, each vault folder belongs to one of them; see [Settings](docs/reference.md#settings).
+
+The Sync page of `korsa ui` does everything below without a terminal. It tests the connection before it turns a provider on.
+
+### Create a Google OAuth client
+
+korsa does not include an OAuth client yet, so you create one once and use it on all your devices:
+
+1. Open the [API library](https://console.cloud.google.com/apis/library/drive.googleapis.com), choose or create a project, and select **Enable** for the Google Drive API.
+2. Open [Branding](https://console.cloud.google.com/auth/branding) and enter an app name and your email address.
+3. Open [Audience](https://console.cloud.google.com/auth/audience). For a personal account, choose **External** and add your own address under **Test users**.
+4. Open [Clients](https://console.cloud.google.com/auth/clients), select **Create client**, and choose the type **Desktop app**.
+5. Copy the client ID and the client secret.
+
+While the app has the status **Testing**, Google ends each sign-in after 7 days, and you sign in again. **Publish app** on the Audience page ends that limit. korsa asks only for files it created itself, which Google lists as a non-sensitive permission.
+
+### Sync with Google Drive
 
 ```bash
+korsa cloud login --client-id <your-client-id> --client-secret <your-client-secret>
 korsa setup --sync gdrive
-```
-
-`korsa setup --sync none` turns every sync provider off again. With both `gdrive` and `git` on, each vault folder belongs to one of them; see `storage.folders` in the [reference](docs/reference.md#settings).
-
-### Sign in
-
-korsa does not include an OAuth client yet. Create one of type **Desktop app** in the Google Cloud console, in a project with the Google Drive API enabled. Then sign in once on each device:
-
-```bash
-korsa cloud login --client-id <your-client-id>
-```
-
-On a machine without a browser, add `--device` and enter the code on another device. That needs a client of type **TVs and Limited Input devices**, and its secret passed with `--client-secret`. You can set `KORSA_GDRIVE_CLIENT_ID` and `KORSA_GDRIVE_CLIENT_SECRET` instead of passing the options.
-
-### Sync and verify
-
-```bash
-korsa cloud sync --dry-run
 korsa cloud sync
-korsa cloud status
 ```
 
-`--dry-run` lists the changes without making them. `korsa cloud status` prints `Signed in:     yes` and the time of the last sync. Sync runs only when you start it.
+A command line can end up in the history of your shell. To avoid that, set `KORSA_GDRIVE_CLIENT_ID` and `KORSA_GDRIVE_CLIENT_SECRET`, or sign in on the Sync page.
+
+On a machine without a browser, add `--device` and enter the code on another device. That needs a client of type **TVs and Limited Input devices**.
+
+### Sync with Git
+
+You need Git 2.38 or later and an empty, private repository. Git signs in by itself, so push to that server once by hand if you never did.
+
+```bash
+korsa git connect <repository-address>
+korsa setup --sync git
+korsa cloud sync
+```
+
+A sync commits the vault folders, fetches, merges, and pushes. It never forces a push, and leaves your other files and staged changes alone.
+
+On a second device, clone the repository and make the clone the vault:
+
+```bash
+git clone <repository-address> my-vault
+korsa setup --vault ./my-vault
+```
+
+### Verify
+
+```bash
+korsa cloud sync
+```
+
+korsa prints one line for each provider, such as:
+
+```text
+Git: 0 sent, 0 received, 0 merged, 0 conflict(s).
+```
+
+Sync runs when you start it. To repeat it while `korsa ui` is running, choose an interval on the Sync page.
 
 ### Resolve conflicts
 
-Topic and log files that changed on two devices are merged. For other files, korsa keeps both versions and asks you to choose, in the dashboard or here:
+Topic and log files that changed on two devices are merged. For other files, korsa keeps both versions and asks you to choose, on the Sync page or here:
 
 ```bash
 korsa cloud conflicts
 korsa cloud resolve <path> --keep local
 ```
 
-### Sign out
+A Git sync with a conflict merges and pushes nothing until you have chosen.
+
+### Turn sync off
 
 ```bash
+korsa setup --sync none
 korsa cloud logout
 ```
 
-This revokes the token and deletes it from the device. Files in Google Drive stay there.
+The second command revokes the Google sign-in and deletes it from the device. Files in Google Drive and in the repository stay there.
 
 ## Git hooks and CI
 
@@ -328,4 +364,5 @@ The same check in GitHub Actions:
 - **The korsa server appears twice or does not start:** `shared/mcp.yaml` declares the same server as the plugin. Delete the `korsa` entry there and run `korsa sync`.
 - **Antigravity does not list the korsa server:** Antigravity does not read workspace MCP files on every surface. Run `korsa connect antigravity --plugin`.
 - **`Missing Google Drive OAuth Client ID`:** pass `--client-id`, or set `KORSA_GDRIVE_CLIENT_ID`.
-- **`invalid_grant` during Drive sync:** the sign-in expired or was revoked. Run `korsa cloud login` again.
+- **`invalid_grant` during Drive sync:** the sign-in expired or was revoked. Sign in again. A Google app with the status Testing ends each sign-in after 7 days.
+- **`This vault and the repository were started separately`:** the repository already holds another vault. Clone it, and run `korsa setup --vault <folder>`.

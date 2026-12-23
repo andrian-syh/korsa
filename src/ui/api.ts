@@ -17,13 +17,17 @@ import { isDerivedCatalogRelPath, listPlaneAFiles } from '../core/plane-a.js';
 import { buildRecallUnits, recall } from '../core/recall.js';
 import { changeSetting, getSetting, listSettings } from '../core/settings-store.js';
 import type { SettingValue } from '../core/settings.js';
-import { planSync } from '../core/sync-plan.js';
-import type { DriftReport } from '../core/types.js';
+import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
+import type { DriftReport, KorsaVaultConfig, SyncProviderId } from '../core/types.js';
 import { readVaultBytes, readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode, type VaultWriteContext } from '../core/vault-doc.js';
 import {
   createVaultItem, deleteVaultItem, findLinks, isRemovable, itemOf, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem,
 } from '../core/vault-files.js';
-import { loadConflicts, loadDriveSyncState, resolveDriveConflict } from '../sync/gdrive-engine.js';
+import { loadStoredDriveAuth, resolveOAuthClientCredentials, revokeDriveAuth, scopeForDriveSpace } from '../sync/gdrive-oauth.js';
+import { connectGit, describeGit } from '../sync/git-engine.js';
+import { enableProvider, resolveConflict, syncProviders, type SyncContext } from '../sync/provider.js';
+import { loadConflicts, loadSyncStatus, SyncError } from '../sync/sync-store.js';
+import type { createGoogleLogin } from './google-login.js';
 
 export interface ApiContext {
   vaultDir: string;
@@ -32,6 +36,9 @@ export interface ApiContext {
   device: string;
   csrfToken: string;
   project?: string;
+  google: ReturnType<typeof createGoogleLogin>;
+  /** Sync runs outside the queue: it takes a lock of its own and re-checks each file before it writes. */
+  sync: () => SyncContext;
   /** Runs vault and workspace writes one at a time. */
   enqueue: <T>(fn: () => Promise<T>) => Promise<T>;
   broadcast: (event: string) => void;
@@ -80,6 +87,7 @@ const DOC_ERROR_STATUS: Record<VaultDocErrorCode, number> = {
 export function describeError(err: unknown): { status: number; code: string; extra: Record<string, unknown> } {
   if (err instanceof ApiError) return { status: err.status, code: err.code, extra: err.extra };
   if (err instanceof VaultDocError) return { status: DOC_ERROR_STATUS[err.code], code: err.code, extra: {} };
+  if (err instanceof SyncError) return { status: 409, code: err.code, extra: {} };
   return { status: 400, code: 'failed', extra: {} };
 }
 
@@ -176,6 +184,21 @@ async function changeMemory<T>(ctx: ApiContext, run: (base: { vaultDir: string; 
 const UI_HARNESS = 'dashboard';
 const RECENT_LOGS = 10;
 
+/** Providers that are on and could not sync last time, or never can before a sign-in. */
+function pausedProviders(ctx: ApiContext, cfg: KorsaVaultConfig): SyncProviderId[] {
+  const statuses = loadSyncStatus(cfg.vault.id, ctx.homeDir);
+  return planSync(cfg.storage).active.filter((id) => statuses[id]?.lastError || (id === 'gdrive' && !loadStoredDriveAuth(ctx.homeDir)));
+}
+
+function hasGoogleClient(ctx: ApiContext): boolean {
+  try {
+    resolveOAuthClientCredentials({ stored: loadStoredDriveAuth(ctx.homeDir) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Largest request of a route that takes more than one document. Base64 adds a third. */
 export const BODY_LIMITS: Record<string, number> = { 'POST /api/import': Math.ceil(IMPORT_LIMITS.totalBytes * 1.4) };
 
@@ -198,6 +221,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         drift: driftOf(ctx, compiled),
         diagnostics: compiled.allDiagnostics,
         conflictsCount: loadConflicts(cfg.vault.id, ctx.homeDir).length,
+        syncProblems: pausedProviders(ctx, cfg).length,
       },
     };
   },
@@ -394,23 +418,66 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     return { body: { project: compiled.ir.project, writes, drift: driftOf(ctx, compiled) } };
   },
 
-  'GET /api/conflicts': (ctx) => {
+  'GET /api/sync': async (ctx) => {
     const cfg = loadVaultConfig(ctx.vaultDir);
+    const plan = planSync(cfg.storage);
+    const { gdrive, git } = loadSyncStatus(cfg.vault.id, ctx.homeDir);
+    const auth = loadStoredDriveAuth(ctx.homeDir);
     const conflicts = loadConflicts(cfg.vault.id, ctx.homeDir).map((c) => ({
       relPath: c.relPath,
-      reason: c.reason,
+      provider: c.provider,
       detectedAt: c.detectedAt,
       local: previewFile(localConflictPath(ctx, c.relPath)),
       remote: previewFile(c.remoteCopyPath),
     }));
+    const common = (id: SyncProviderId, status: typeof git) => ({
+      enabled: plan.active.includes(id), folders: plan.folders[id], lastSyncedAt: status?.lastSyncedAt ?? null, lastError: status?.lastError ?? null,
+    });
     return {
       body: {
-        plan: planSync(cfg.storage),
+        plan,
         device: ctx.device,
-        lastSyncedAt: loadDriveSyncState(cfg.vault.id, ctx.homeDir).lastSyncedAt ?? null,
+        providers: {
+          // The client secret and the tokens stay on the server. The page learns only that they exist.
+          gdrive: { ...common('gdrive', gdrive), signedIn: auth !== null, hasClient: hasGoogleClient(ctx), login: ctx.google.status() },
+          git: { ...common('git', git), ...(await describeGit(ctx.vaultDir, cfg)) },
+        },
         conflicts,
       },
     };
+  },
+
+  'POST /api/sync/provider': async (ctx, { body }) => {
+    const provider = oneOf(body, 'provider', SYNC_PROVIDER_IDS);
+    if (typeof body.enabled !== 'boolean') throw new ApiError(400, 'bad-request', 'Expected { provider, enabled }');
+    await enableProvider(ctx.sync(), provider, body.enabled);
+    ctx.broadcast('sync-changed');
+    return { body: { ok: true } };
+  },
+
+  'POST /api/sync/git': async (ctx, { body }) => {
+    const connection = await connectGit(ctx.vaultDir, text(body, 'url'));
+    ctx.broadcast('sync-changed');
+    return { body: connection };
+  },
+
+  'POST /api/sync/google': async (ctx, { body }) => {
+    const given = (name: string) => (typeof body[name] === 'string' ? (body[name] as string).trim() || undefined : undefined);
+    const client = resolveOAuthClientCredentials({ clientId: given('clientId'), clientSecret: given('clientSecret'), stored: loadStoredDriveAuth(ctx.homeDir) });
+    const { space } = loadVaultConfig(ctx.vaultDir).storage.providers.gdrive;
+    return { body: { url: await ctx.google.start({ ...client, scope: scopeForDriveSpace(space) }) } };
+  },
+
+  'POST /api/sync/google/logout': async (ctx) => {
+    await revokeDriveAuth({ homeDir: ctx.homeDir, fetchImpl: ctx.sync().fetchImpl });
+    ctx.broadcast('sync-changed');
+    return { body: { ok: true } };
+  },
+
+  'POST /api/sync/run': async (ctx) => {
+    const runs = await syncProviders(ctx.sync());
+    ctx.broadcast('sync-changed');
+    return { body: { runs } };
   },
 
   'POST /api/conflicts/resolve': async (ctx, { body }) => {
@@ -422,7 +489,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
       if (typeof seen === 'string' && previewFile(localConflictPath(ctx, relPath)).sha256 !== seen) {
         throw new ApiError(412, 'local-changed', `"${relPath}" changed on this device after the comparison was shown`);
       }
-      return resolveDriveConflict({ vaultDir: ctx.vaultDir, relPath, keep, device: ctx.device, homeDir: ctx.homeDir });
+      return resolveConflict(ctx.sync(), relPath, keep);
     });
     ctx.broadcast('conflict-resolved');
     return { body: resolved };

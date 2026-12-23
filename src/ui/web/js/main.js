@@ -98,8 +98,9 @@ async function updateShell(route) {
   try {
     const o = await app.overview();
     metaEl.textContent = t('shell.meta', { project: o.project, mode: modeName(o.syncMode) });
-    counts.sync.textContent = o.conflictsCount || '';
-    counts.sync.hidden = o.conflictsCount === 0;
+    const open = o.conflictsCount + o.syncProblems;
+    counts.sync.textContent = open || '';
+    counts.sync.hidden = open === 0;
   } catch (err) {
     metaEl.textContent = t(err.status === 0 ? 'shell.disconnected' : 'shell.vaultError');
   }
