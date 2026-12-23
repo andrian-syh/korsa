@@ -5,7 +5,6 @@ import { normalizeLf } from '../core/frontmatter.js';
 import { loadProjectMemory } from '../core/memory.js';
 import { isPlaneATarget } from '../core/plane-a.js';
 import { spotlightWrap } from '../core/recall.js';
-import { findSecrets } from '../core/secrets.js';
 import { loadConflicts } from '../sync/sync-store.js';
 import type { PluginContext } from './shared.js';
 
@@ -40,21 +39,23 @@ export function buildSessionContext(ctx: PluginContext, afterCompaction: boolean
   return lines.join('\n');
 }
 
-const PATCH_TARGET_RE = /^\*\*\* (?:Add File|Update File|Move to): (.+)$/gm;
+const PATCH_TARGET_RE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
 
-/** File paths an `apply_patch` style patch writes. */
+/** File paths an `apply_patch` style patch writes or deletes. */
 export function patchTargets(patch: string): string[] {
   return [...patch.matchAll(PATCH_TARGET_RE)].map((m) => m[1].trim());
 }
 
-/** Reason to block a write that would put a literal secret into Plane A, or `undefined` to allow it. */
-export function secretWriteReason(
-  write: { paths: readonly string[]; texts: readonly unknown[]; cwd?: string },
-  vaultDir: string,
-): string | undefined {
-  const base = write.cwd ?? vaultDir;
-  if (!write.paths.some((p) => p && isPlaneATarget(path.resolve(base, p), vaultDir))) return undefined;
-  const hits = findSecrets(write.texts.filter((t): t is string => typeof t === 'string').join('\n'));
-  if (hits.length === 0) return undefined;
-  return `Korsa blocked a literal secret in a vault write (${hits.join(', ')}). Use a \${ENV_VAR} placeholder instead.`;
+/**
+ * Reason to block a direct write into Plane A, or `undefined` to allow it. A direct write skips the
+ * secret scan, the check that the vault still compiles, and the history a person needs to undo it.
+ */
+export function vaultWriteReason(paths: readonly string[], vaultDir: string, cwd = vaultDir): string | undefined {
+  if (!paths.some((p) => p && isPlaneATarget(path.resolve(cwd, p), vaultDir))) return undefined;
+  return (
+    'Korsa blocked a direct edit of a vault file, because it would skip the checks and the history. ' +
+    'For memory use korsa_memory_add, korsa_memory_patch, korsa_decision_add, or korsa_handoff_set. ' +
+    'For a rule, skill, agent, or invariants use korsa_file_read, then korsa_file_change. ' +
+    'Without these tools use "korsa mem" and "korsa file". Settings, hooks, and MCP servers are for the person to change.'
+  );
 }

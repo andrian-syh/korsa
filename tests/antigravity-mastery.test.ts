@@ -163,26 +163,25 @@ test('Zero-setup Antigravity plugin bundle and fast hooks work cleanly without t
     const second = buildAntigravityPlugin({ vaultDir: vault, project: 'demo', homeDir: home });
     assert.equal(second.written.length, 0);
 
-    // Pure hook evaluation: SessionStart injects handoff once; PreToolUse blocks literal secrets in Plane A.
+    // Pure hook evaluation: SessionStart injects handoff once; PreToolUse blocks direct edits of Plane A.
     const ss = evaluateAntigravityHook('SessionStart', {}, { vaultDir: vault, project: 'demo', homeDir: home }) as {
       injectSteps?: Array<{ systemMessage?: { systemMessage?: string } }>;
     };
     assert.match(ss.injectSteps?.[0]?.systemMessage?.systemMessage ?? '', /Ship native Antigravity plugin bundle/);
 
-    const fakeKey = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');
     const deny = evaluateAntigravityHook(
-      'PreToolUse',
-      { toolCall: { name: 'write_file', args: { Path: path.join(vault, 'core', 'profile.md'), Content: fakeKey } } },
-      { vaultDir: vault, project: 'demo', homeDir: home },
-    );
-    assert.equal(deny.decision, 'deny');
-
-    const allowClean = evaluateAntigravityHook(
       'PreToolUse',
       { toolCall: { name: 'write_file', args: { Path: path.join(vault, 'core', 'profile.md'), Content: 'safe' } } },
       { vaultDir: vault, project: 'demo', homeDir: home },
     );
-    assert.deepEqual(allowClean, { decision: 'allow' });
+    assert.equal(deny.decision, 'deny');
+
+    const allowOutside = evaluateAntigravityHook(
+      'PreToolUse',
+      { toolCall: { name: 'write_file', args: { Path: path.join(vault, 'src', 'app.ts'), Content: 'safe' } } },
+      { vaultDir: vault, project: 'demo', homeDir: home },
+    );
+    assert.deepEqual(allowOutside, { decision: 'allow' });
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });

@@ -236,15 +236,19 @@ test('Guard hooks are fail-closed and Codex commands expand on Windows', (t) => 
   assert.equal(JSON.parse(reply.stdout).result.serverInfo.name, 'korsa', reply.stderr);
 });
 
-test('OpenCode plugin registers its parts, keeps user entries, and blocks secrets', async (t) => {
+test('OpenCode plugin registers its parts, keeps user entries, and blocks direct edits', async (t) => {
   const { vault, home } = setup(t);
   const registries: Record<string, Map<string, Doc>> = {
-    skill: new Map(), agent: new Map(), mcp: new Map([['korsa', { mine: true }]]),
+    skill: new Map(), agent: new Map<string, Doc>([
+      ['build', { permissions: [{ action: '*', resource: '*', effect: 'allow' }] }],
+      ['locked', { permissions: [{ action: '*', resource: '*', effect: 'deny' }] }],
+    ]), mcp: new Map([['korsa', { mine: true }]]),
   };
   const domain = (name: string) => ({
     transform: async (change: (editor: any) => void) => {
       const map = registries[name];
       change({
+        list: () => [...map.keys()].map((id) => ({ id })),
         get: (id: string) => map.get(id),
         add: (value: Doc) => map.set(value.id, value),
         set: (id: string, value: Doc) => map.set(id, value),
@@ -265,11 +269,13 @@ test('OpenCode plugin registers its parts, keeps user entries, and blocks secret
 
   assert.deepEqual(registries.mcp.get('korsa'), { mine: true });
   assert.ok(registries.skill.has('korsa-memory'));
+  assert.deepEqual(registries.agent.get('build')!.permissions.at(-1), { action: 'korsa_korsa_file_change', resource: '*', effect: 'ask' });
+  assert.equal(registries.agent.get('locked')!.permissions.length, 1);
   assert.equal(registries.agent.get('korsa-curator')!.permissions[0].effect, 'deny');
 
   const before = handlers.get('execute.before')!;
-  assert.throws(() => before({ tool: 'write', input: { path: 'core/profile.md', content: FAKE_KEY } }), /blocked a literal secret/);
-  assert.throws(() => before({ tool: 'patch', input: { patchText: `*** Add File: shared/x.md\n+${FAKE_KEY}` } }), /blocked/);
+  assert.throws(() => before({ tool: 'write', input: { path: 'core/profile.md', content: 'x' } }), /blocked a direct edit/);
+  assert.throws(() => before({ tool: 'patch', input: { patchText: `*** Delete File: shared/x.md` } }), /blocked/);
   before({ tool: 'write', input: { path: 'src/app.ts', content: FAKE_KEY } });
   before({ tool: 'shell' });
   const system: Doc[] = [];
@@ -296,12 +302,12 @@ test('connect opencode merges into the user config and refuses to drop JSONC com
 test('MCP tools declare write hints, and app tools stay hidden from hosts without apps', () => {
   for (const harness of ['claude-code', 'codex', 'opencode']) {
     const tools = getVisibleMcpTools({ harness });
-    assert.equal(tools.length, 7, harness);
+    assert.equal(tools.length, 9, harness);
     for (const tool of tools) assert.ok('annotations' in tool, tool.name);
   }
 });
 
-test('patchTargets reads added, updated, and moved files', () => {
+test('patchTargets reads added, updated, moved, and deleted files', () => {
   const patch = '*** Begin Patch\n*** Add File: a.md\n+x\n*** Update File: b.md\n*** Move to: core/c.md\n*** Delete File: d.md\n*** End Patch';
-  assert.deepEqual(patchTargets(patch), ['a.md', 'b.md', 'core/c.md']);
+  assert.deepEqual(patchTargets(patch), ['a.md', 'b.md', 'core/c.md', 'd.md']);
 });

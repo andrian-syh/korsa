@@ -18,6 +18,9 @@ The first public release.
 - Added checks for broken links, stale handoffs, oversized topics, and paths tied to one device.
 - Added `korsa connect` with plugins for Claude Code, Antigravity, Codex, and OpenCode.
 - Added memory for facts, decisions, handoffs, and logs, with search in the terminal and over MCP.
+- Added tools and commands for agents to read, save, and delete rules, skills, agents, and invariants, only from the version they read.
+- Added taking a wrong fact back, in the dashboard, with `korsa mem retract`, and for agents.
+- Added a warning for facts typed by hand without an ID, which agents cannot see.
 - Added an MCP server for protocol `2026-07-28` and the earlier versions from `2025-03-26` on.
 - Added `korsa config` to list, check, and change every setting.
 - Added sync as a choice: a new vault stays on this device until you turn on Google Drive, Git, or both.
@@ -48,6 +51,7 @@ The first public release.
 - Blocked known credential formats when files are loaded, saved, compiled, or uploaded.
 - Blocked symbolic links and paths that leave the vault or workspace.
 - Refused to overwrite or delete files that korsa did not write.
+- Kept agents from editing vault files directly, and from changing settings, hooks, and MCP servers.
 - Marked recalled memory as reference data to lower the risk of prompt injection.
 - Limited the dashboard to browsers that opened a link from `korsa ui`, which works once.
 - Limited the dashboard to this device, with a token for every change and a strict Content Security Policy.

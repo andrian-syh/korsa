@@ -11,7 +11,7 @@ import { applyImport, IMPORT_LIMITS, planImport } from '../core/import.js';
 import { listDeleted, listVersions, readVersion } from '../core/history.js';
 import {
   addTopicEntry, appendRecallLog, compactTopic, createDecision, loadProjectMemory, parseHandoffBody,
-  refreshProjectCatalog, supersededIds, writeWorkingHandoff,
+  refreshProjectCatalog, supersededIds, liveEntries, writeWorkingHandoff,
 } from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { isDerivedCatalogRelPath, listPlaneAFiles } from '../core/plane-a.js';
@@ -377,9 +377,9 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         device,
         topics: topics.map((t) => {
           const replaced = supersededIds(t.entries);
-          const facts = t.entries.filter((e) => !replaced.has(e.id)).reverse();
+          const facts = liveEntries(t.entries).reverse();
           return {
-            slug: t.slug, scope: t.scope, title: t.title, path: t.relPath, replaced: t.entries.length - facts.length,
+            slug: t.slug, scope: t.scope, title: t.title, path: t.relPath, replaced: t.entries.filter((e) => replaced.has(e.id)).length,
             facts: facts.map((e) => ({ id: e.id, text: e.text, by: e.by, time: e.timestamp })),
           };
         }),
@@ -395,7 +395,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     changeMemory(ctx, (base) => addTopicEntry({
       ...base, topic: text(body, 'topic'), text: text(body, 'text'), scope: oneOf(body, 'scope', SCOPES),
       title: body.title === undefined ? undefined : text(body, 'title'),
-      supersedes: list(body, 'supersedes'), actor: `${UI_HARNESS}:${ctx.device}`,
+      supersedes: list(body, 'supersedes'), retract: body.retract === true, actor: `${UI_HARNESS}:${ctx.device}`,
     })),
 
   'POST /api/memory/compact': (ctx, { body }) =>
@@ -405,7 +405,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     changeMemory(ctx, (base) => createDecision({
       ...base, slug: text(body, 'slug'), title: text(body, 'title'), summary: text(body, 'title'), context: text(body, 'context'),
       decision: text(body, 'decision'), optionsConsidered: list(body, 'options'), consequences: list(body, 'consequences'),
-      supersedes: list(body, 'supersedes'), scope: oneOf(body, 'scope', SCOPES),
+      supersedes: list(body, 'supersedes'), scope: oneOf(body, 'scope', SCOPES), actor: `${UI_HARNESS}:${ctx.device}`,
     })),
 
   'POST /api/memory/handoff': (ctx, { body, ifMatch }) =>

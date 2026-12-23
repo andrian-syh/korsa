@@ -4,8 +4,8 @@ import path from 'node:path';
 import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
 import { listDeleted, listVersions, moveHistory, readVersion } from './history.js';
 import { validateKebabSlug, validatePortableRelPath } from './paths.js';
-import { isDerivedCatalogRelPath, isTextFile, listPlaneAFiles } from './plane-a.js';
-import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, VaultDocError, type VaultWriteContext } from './vault-doc.js';
+import { isDerivedCatalogRelPath, isMemoryRelPath, isTextFile, listPlaneAFiles, runsCommands } from './plane-a.js';
+import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, saveVaultDoc, VaultDocError, type VaultWriteContext } from './vault-doc.js';
 
 export const NEW_ITEM_KINDS = ['rule', 'skill', 'agent'] as const;
 export type NewItemKind = (typeof NEW_ITEM_KINDS)[number];
@@ -27,6 +27,36 @@ export function itemOf(relPath: string): VaultItem | null {
 
 /** Whether korsa lets a person delete the file. */
 export const isRemovable = (relPath: string) => relPath !== 'korsa.yaml' && !isDerivedCatalogRelPath(relPath);
+
+/**
+ * Throws when an agent must not change the file itself. Memory has its own tools, which keep every
+ * line, and an agent that could write settings or commands could give itself more rights.
+ */
+export function assertAgentMayChange(relPath: string): void {
+  // A file system that ignores case opens the same file under another spelling.
+  const rel = validatePortableRelPath(relPath).toLowerCase();
+  if (isDerivedCatalogRelPath(rel)) throw new VaultDocError('read-only', `"${relPath}" is generated from the memory of the project`);
+  if (isMemoryRelPath(rel)) {
+    throw new VaultDocError('read-only', `"${relPath}" is memory. Use korsa_memory_add, korsa_memory_patch, korsa_decision_add, or korsa_handoff_set, which keep what was there`);
+  }
+  if (rel === 'korsa.yaml' || runsCommands(rel)) {
+    throw new VaultDocError('read-only', `Only a person changes "${relPath}", because it holds settings or starts programs. Tell them what to change and why`);
+  }
+}
+
+/** Saves a text file for someone who read it first. Without the hash they read, only a new file is written. */
+export async function writeVaultFile(ctx: VaultWriteContext, options: { relPath: string; content: string; baseSha256?: string }) {
+  const { relPath, content, baseSha256 } = options;
+  if (!content.trim()) throw new VaultDocError('invalid', `"${relPath}" would be empty. Delete the file instead`);
+  requireBase(ctx.vaultDir, relPath, baseSha256);
+  return saveVaultDoc({ ...ctx, relPath, content, baseSha256 });
+}
+
+export function requireBase(vaultDir: string, relPath: string, baseSha256: string | undefined): void {
+  if (baseSha256 === undefined && readVaultBytes(vaultDir, relPath)) {
+    throw new VaultDocError('exists', `"${relPath}" already exists. Read it first, and send the sha256 you got`);
+  }
+}
 
 /** A skill is its whole folder. Every other item is one file. */
 export function filesOf(vaultDir: string, relPath: string): string[] {

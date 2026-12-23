@@ -1,19 +1,29 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { listDeleted, listVersions } from '../core/history.js';
-import { createVaultItem, deleteVaultItem, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem, type NewItemKind } from '../core/vault-files.js';
+import { readVaultDoc } from '../core/vault-doc.js';
+import { createVaultItem, deleteVaultItem, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem, writeVaultFile, type NewItemKind } from '../core/vault-files.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 import { vaultValidator } from './pipeline.js';
 
 const USAGE = [
   'Usage:',
+  '  korsa file read <path> [--json]      with --json: also the sha256 that --base takes',
+  '  korsa file write <path> [--base <sha256>] [--from <file>]   without --from: reads the text from stdin',
   '  korsa file new <rule|skill|agent> <name> --description "..." [--shared]',
   '  korsa file rename <path> <new-name>',
-  '  korsa file delete <path>',
+  '  korsa file delete <path> [--base <sha256>]',
   '  korsa file history [path]            without a path: files deleted on this device',
   '  korsa file restore <path> [version]',
 ].join('\n');
+
+function newText(from: string | undefined): string {
+  if (from !== undefined) return fs.readFileSync(path.resolve(from), 'utf8');
+  if (process.stdin.isTTY) throw new Error('korsa file write needs the text on stdin, or --from <file>');
+  return fs.readFileSync(0, 'utf8');
+}
 
 export async function cmdFile(args: ParsedArgs): Promise<number> {
   const [sub, target, extra] = args.positional;
@@ -38,6 +48,17 @@ export async function cmdFile(args: ParsedArgs): Promise<number> {
   const ctx = { vaultDir, homeDir, validate: vaultValidator({ vaultDir, homeDir, project }, target) };
 
   switch (sub) {
+    case 'read': {
+      const { path: relPath, content, sha256 } = readVaultDoc(vaultDir, target);
+      if (boolFlag(args.flags, 'json')) console.log(JSON.stringify({ path: relPath, sha256, content }, null, 2));
+      else process.stdout.write(content);
+      return 0;
+    }
+    case 'write': {
+      const res = await writeVaultFile(ctx, { relPath: target, content: newText(stringFlag(args.flags, 'from')), baseSha256: stringFlag(args.flags, 'base') });
+      print(res, `${res.status === 'written' ? 'saved' : 'unchanged'} ${res.path}`);
+      return 0;
+    }
     case 'new': {
       if (!NEW_ITEM_KINDS.includes(target as NewItemKind) || !extra) throw new Error(USAGE);
       const owner = boolFlag(args.flags, 'shared') ? undefined : (project ?? loadVaultConfig(vaultDir).defaultProject);
@@ -58,7 +79,7 @@ export async function cmdFile(args: ParsedArgs): Promise<number> {
       return 0;
     }
     case 'delete': {
-      const res = await deleteVaultItem(ctx, target);
+      const res = await deleteVaultItem(ctx, target, stringFlag(args.flags, 'base'));
       print(res, `deleted ${res.deleted.join(', ')}. Bring it back with: korsa file restore ${target}`);
       warnLinks(res.linkedFrom);
       return 0;

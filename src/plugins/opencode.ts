@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { READ_ONLY_PERMISSIONS, resolveOpenCodeConfigDir } from '../adapters/opencode.js';
-import { buildSessionContext, patchTargets, secretWriteReason } from './hook-core.js';
+import { buildSessionContext, patchTargets, vaultWriteReason } from './hook-core.js';
 import {
   CLI_ENTRY,
   createBundleWriter,
@@ -14,6 +14,7 @@ import {
 } from './shared.js';
 
 interface Editor<T> {
+  list(): Iterable<{ id: string }>;
   get(id: string): unknown;
   add(value: T): void;
   set(id: string, value: T): void;
@@ -43,9 +44,20 @@ export interface OpenCodePlugin {
   setup(ctx: OpenCodeContext): Promise<void>;
 }
 
+/** OpenCode names an MCP tool <server>_<tool>, and allows every tool unless a rule says otherwise. */
+const FILE_CHANGE_ACTION = 'korsa_korsa_file_change';
+
+/** Makes an agent that may use the tool ask first. The last matching rule wins, so a denial stays one. */
+function askBeforeFileChange(agent: Record<string, unknown>): void {
+  const permissions = Array.isArray(agent.permissions) ? (agent.permissions as Array<{ action: string; resource: string; effect: string }>) : [];
+  const last = permissions.filter((p) => p.action === '*' || p.action === FILE_CHANGE_ACTION).at(-1);
+  if (last?.effect === 'deny' || last?.effect === 'ask') return;
+  agent.permissions = [...permissions, { action: FILE_CHANGE_ACTION, resource: '*', effect: 'ask' }];
+}
+
 /**
  * OpenCode V2 server plugin: registers the MCP server, memory skill, and read-only curator, blocks
- * secrets in vault writes, and restores the handoff after compaction. IDs the user defined are kept.
+ * direct edits of vault files, and restores the handoff after compaction. IDs the user defined are kept.
  */
 export function createOpenCodePlugin(context: PluginContext & { nodePath: string }): OpenCodePlugin {
   return {
@@ -70,6 +82,7 @@ export function createOpenCodePlugin(context: PluginContext & { nodePath: string
         });
       });
       await ctx.agent.transform((editor) => {
+        for (const { id } of [...editor.list()]) editor.update(id, askBeforeFileChange);
         if (editor.get(CURATOR.name)) return;
         editor.update(CURATOR.name, (agent) => {
           agent.description = CURATOR.description;
@@ -84,8 +97,7 @@ export function createOpenCodePlugin(context: PluginContext & { nodePath: string
         if (tool !== 'write' && tool !== 'edit' && tool !== 'patch') return;
         const patch = typeof input.patchText === 'string' ? input.patchText : '';
         const paths = tool === 'patch' ? patchTargets(patch) : [String(input.path ?? '')];
-        const texts = [patch, input.content, input.newString];
-        const reason = secretWriteReason({ paths, texts, cwd: ctx.location.directory }, context.vaultDir);
+        const reason = vaultWriteReason(paths, context.vaultDir, ctx.location.directory);
         if (reason) throw new Error(reason);
       });
       await ctx.session.hook('compaction', (event) => {

@@ -205,20 +205,20 @@ test('Claude adapter resolves skill {{include}}, validates built-in agent & synt
     const synthRule = String(byPath.get('.claude/skills/rule-on-demand/SKILL.md')?.content ?? '');
     assert.match(synthRule, /user-invocable: false/);
 
-    // MCP filtering: claude-code receives 7 tools (0 korsa_app_* tools); antigravity receives 13.
+    // MCP filtering: claude-code receives 9 tools (0 korsa_app_* tools); antigravity receives 15.
     const ccTools = await handleMcpRequest(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { vaultDir: vault, project: 'demo', device: 'dev', harness: 'claude-code' },
     );
     const ccToolList = (ccTools?.result as { tools: Array<{ name: string }> }).tools;
-    assert.equal(ccToolList.length, 7);
+    assert.equal(ccToolList.length, 9);
     assert.ok(!ccToolList.some((t) => t.name.startsWith('korsa_app_')));
 
     const agyTools = await handleMcpRequest(
       { jsonrpc: '2.0', id: 2, method: 'tools/list' },
       { vaultDir: vault, project: 'demo', device: 'dev', harness: 'antigravity' },
     );
-    assert.equal(((agyTools?.result as { tools: unknown[] }).tools ?? []).length, 13);
+    assert.equal(((agyTools?.result as { tools: unknown[] }).tools ?? []).length, 15);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
   }
@@ -321,11 +321,11 @@ test('Zero-bin native Claude plugin bundle, fast hooks, and non-destructive MEMO
     ) as { hookSpecificOutput?: { additionalContext?: string } };
     assert.match(onCompact.hookSpecificOutput?.additionalContext ?? '', /Ship native Claude Code plugin bundle/);
 
-    // PreToolUse blocks literal secret in Plane A via permissionDecision: deny, skips outside Plane A.
+    // PreToolUse blocks a direct edit of Plane A via permissionDecision: deny, skips outside Plane A.
     const fakeKey = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');
     const denied = evaluateClaudeHook(
       'PreToolUse',
-      { tool_name: 'Write', tool_input: { file_path: path.join(vault, 'core', 'profile.md'), content: fakeKey } },
+      { tool_name: 'Write', tool_input: { file_path: path.join(vault, 'core', 'profile.md'), content: 'safe' } },
       { vaultDir: vault, project: 'demo', homeDir: home },
     ) as { hookSpecificOutput?: { permissionDecision?: string } };
     assert.equal(denied.hookSpecificOutput?.permissionDecision, 'deny');

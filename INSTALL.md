@@ -59,7 +59,7 @@ Your vault and the files korsa wrote stay on disk, and so do the settings and ca
 
 ## Agents
 
-`korsa sync` writes the files an agent reads in a repository. `korsa connect` adds the memory tools for every repository on this device. With `--plugin` you also get a memory skill and a guard that stops an agent from writing secrets into the vault. The sections below use the plugin.
+`korsa sync` writes the files an agent reads in a repository. `korsa connect` adds the memory tools for every repository on this device. With `--plugin` you also get a memory skill and a guard that sends an agent to these tools when it tries to edit a vault file directly. The sections below use the plugin.
 
 The new vault also declares the memory server in `shared/mcp.yaml`. Once every agent you use has the plugin, delete the `korsa` entry there, so the server is not registered twice.
 
@@ -166,7 +166,7 @@ Next:
   Start codex and trust the Korsa hooks with /hooks (Codex 0.175.0 or later).
 ```
 
-Until you trust the hooks, the memory tools work and the secret guard does not run.
+Until you trust the hooks, the korsa tools work and the guard for vault files does not run.
 
 To register only the MCP server in `~/.codex/config.toml`, leave out `--plugin`. korsa follows `CODEX_HOME` when it is set.
 

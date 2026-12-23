@@ -57,9 +57,13 @@ An error in steps 1 to 5 stops the run before step 6.
 
 ## Changes to vault files
 
-`changeVaultFiles` in `src/core/vault-doc.ts` is the one way a person's change reaches the vault. It applies every file of a change or none, scans for secrets, and undoes the change when the vault stops compiling. When the vault was already broken elsewhere, the change stays, so two broken files can be repaired one at a time.
+`changeVaultFiles` in `src/core/vault-doc.ts` is the one way a change to a rule, skill, or other file reaches the vault, from the dashboard, `korsa file`, or an agent. It applies every file of a change or none, scans for secrets, and undoes the change when the vault stops compiling. When the vault was already broken elsewhere, the change stays, so two broken files can be repaired one at a time.
 
-Before it writes, `src/core/history.ts` keeps the bytes that are about to be replaced. A deleted file is one with history that the vault no longer has, so there is no separate trash. `src/core/vault-files.ts` builds create, rename, delete, and restore on these two.
+Before it writes, `src/core/history.ts` keeps the bytes that are about to be replaced. A deleted file is one with history that the vault no longer has, so there is no separate trash. `src/core/vault-files.ts` builds create, write, rename, delete, and restore on these two.
+
+`writeVaultFile` refuses to replace a file without the hash the writer read, so two writers never overwrite each other. `assertAgentMayChange` adds what holds only for agents: memory goes through the append-only functions in `memory.ts`, and settings, hooks, and MCP servers belong to the person. `vaultWriteReason` in `src/plugins/hook-core.ts` blocks the edit tools of an agent from going around this path.
+
+`src/core/memory-guide.ts` is the one text that tells agents how to do all this. The starter skill and every plugin carry it.
 
 ## Import and export
 
@@ -67,7 +71,7 @@ Before it writes, `src/core/history.ts` keeps the bytes that are about to be rep
 
 ## Memory
 
-A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.
+A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, and so is a fact taken back, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.
 
 Search uses BM25 over those files. There is no index to build or keep current.
 

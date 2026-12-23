@@ -2,7 +2,7 @@
 // Pure JS, deterministic, zero native dependencies.
 
 import { estimateTokens } from './budget.js';
-import { supersededIds, type LoadedProjectMemory } from './memory.js';
+import { liveDecisions, liveEntries, type LoadedProjectMemory } from './memory.js';
 import { compareAscii } from './sort.js';
 
 export type RecallKind = 'topic' | 'decision' | 'working' | 'recall';
@@ -47,10 +47,8 @@ export function buildRecallUnits(memory: LoadedProjectMemory): RecallUnit[] {
 
   for (const topic of memory.topics) {
     if (topic.status !== 'active') continue;
-    const replaced = supersededIds(topic.entries);
     const metaBoost = [topic.slug, topic.title, ...topic.tags, ...topic.aliases].join(' ');
-    for (const e of topic.entries) {
-      if (replaced.has(e.id)) continue;
+    for (const e of liveEntries(topic.entries)) {
       units.push({
         ref: `${topic.slug}#${e.id}`,
         kind: 'topic',
@@ -62,8 +60,7 @@ export function buildRecallUnits(memory: LoadedProjectMemory): RecallUnit[] {
     }
   }
 
-  for (const d of memory.decisions) {
-    if (d.status === 'deprecated' || d.status.startsWith('superseded')) continue;
+  for (const d of liveDecisions(memory.decisions)) {
     const metaBoost = [d.id, d.title, d.summary, ...d.tags, ...d.aliases].join(' ');
     units.push({
       ref: `decision:${d.id}`,

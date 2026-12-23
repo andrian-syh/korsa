@@ -7,7 +7,7 @@ import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './
 import { sha256, toWriteBuffer } from './fs-atomic.js';
 import { DECISION_FILE_RE, mergeMemoryFile } from './memory.js';
 import { KEBAB_SLUG_RE, toPosixRelPath, validateKebabSlug, validatePortableRelPath } from './paths.js';
-import { isDerivedCatalogRelPath, isPlaneARelPath, isTextFile, listPlaneAFiles } from './plane-a.js';
+import { isDerivedCatalogRelPath, isPlaneARelPath, isTextFile, listPlaneAFiles, runsCommands } from './plane-a.js';
 import { assertNoSecretsInBytes } from './secrets.js';
 import { changeVaultFiles, readVaultBytes, type VaultWriteContext } from './vault-doc.js';
 import { readZip, type ArchiveFile, type ArchiveLimits } from './zip.js';
@@ -43,7 +43,6 @@ interface Planned extends ImportPlan {
 const RESERVED_NOTES = /^(readme|changelog|contributing|security|license|code_of_conduct|install)(\.|$)/i;
 const IGNORED_FOLDER = /(^|\/)(node_modules|\.git|__MACOSX)\//;
 /** Files whose content an agent runs, or starts a program from. */
-const RUNS_COMMANDS = /^(?:shared|projects\/[^/]+)\/(?:hooks|mcp)\.(?:yaml|yml|json)$/;
 
 const slugOf = (name: string) =>
   name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-$/, '') || 'imported';
@@ -243,7 +242,7 @@ function planAll(vaultDir: string, uploads: readonly ArchiveFile[], project: str
       plan.rows.push({
         source,
         ...planFile(vaultDir, place, plan.contents, names, replace),
-        ...(RUNS_COMMANDS.test(place.target) ? { runsCommands: true } : {}),
+        ...(runsCommands(place.target) ? { runsCommands: true } : {}),
         ...(listed.has(source) && listed.get(source) !== sha256(file.content) ? { edited: true } : {}),
       });
       listed.delete(source);

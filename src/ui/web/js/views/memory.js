@@ -78,7 +78,9 @@ function topicPage(topic, app) {
       ? empty(t('memory.noFacts'), t('memory.noFactsText'))
       : h('ul', { class: 'card rows' }, topic.facts.map((f) => h('li', { class: 'row-action' },
         h('div', {}, h('p', {}, f.text), h('p', { class: 'muted' }, t('memory.factMeta', { by: f.by, time: dateTime(f.time) }))),
-        h('a', { class: 'btn', href: `${add}&replaces=${f.id}`, 'aria-label': t('memory.correctNamed', { text: f.text }) }, t('memory.correct'))))));
+        h('div', { class: 'actions' },
+          h('a', { class: 'btn', href: `${add}&replaces=${f.id}`, 'aria-label': t('memory.correctNamed', { text: f.text }) }, t('memory.correct')),
+          h('a', { class: 'btn', href: `${link('memory', 'new/retract')}?${new URLSearchParams({ topic: topic.slug, scope: topic.scope, replaces: f.id })}`, 'aria-label': t('memory.retractNamed', { text: f.text }) }, t('memory.retract')))))));
 }
 
 function home({ memory, found: first }) {

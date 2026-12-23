@@ -4,6 +4,7 @@ import YAML from 'yaml';
 import { defaultVaultConfig, loadVaultConfig, saveVaultConfig } from '../core/config.js';
 import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
+import { MEMORY_GUIDE } from '../core/memory-guide.js';
 import { renderProjectCatalog, loadProjectMemory } from '../core/memory.js';
 import { resolvePlaneAPaths, validateKebabSlug } from '../core/paths.js';
 import { findSetting, settingProblem } from '../core/settings.js';
@@ -133,6 +134,7 @@ export function initVault(options: InitOptions): InitResult {
       [
         `- Project \`${project}\`: run tests before reporting work done.`,
         '- Update durable facts via `korsa mem add` and architectural choices via `korsa mem decide`.',
+        '- Change vault files only with the korsa tools or `korsa file`, as skill `memory-hygiene` describes.',
       ].join('\n'),
     ),
     force,
@@ -167,17 +169,10 @@ export function initVault(options: InitOptions): InitResult {
     formatMarkdownWithFrontmatter(
       {
         name: 'memory-hygiene',
-        description: 'Records durable facts, architectural decisions, and device handoffs in Korsa memory. Use when preserving session findings or superseding stale notes.',
+        description: 'Reads, records, corrects, and removes Korsa memory, and edits rules, skills, agents, and invariants. Use when saving or fixing a finding, a decision, or a handoff, and before changing any vault file.',
         compatibility: 'Works across any AAIF-compatible agent harness with Korsa CLI or MCP.',
       },
-      [
-        '# Memory Hygiene Workflow',
-        '',
-        '1. Recall before rediscovering: run `korsa_recall` (MCP) or `korsa recall "<query>"`.',
-        '2. Record durable facts incrementally with `korsa mem add --topic <slug> "<fact>"`.',
-        '3. Record architectural decisions as immutable ADRs via `korsa mem decide`.',
-        '4. Update `korsa mem handoff` before ending a multi-step session.',
-      ].join('\n'),
+      `# Memory Hygiene\n\n${MEMORY_GUIDE}`,
     ),
     force,
     result,

@@ -25,10 +25,36 @@ function topicFields(topics) {
   ];
 }
 
-function fact({ topics }, params, app) {
+/** The topic and the fact that a link to a form names. */
+function named(topics, params) {
   const known = topics.find((x) => x.slug === params.get('topic') && x.scope === params.get('scope'));
-  const old = known?.facts.find((f) => f.id === params.get('replaces'));
-  if (params.has('replaces') && !old) return empty(t('memory.factGone'), t('memory.factGoneText'), h('a', { class: 'btn', href: link('memory') }, t('memory.back')));
+  return { known, old: known?.facts.find((f) => f.id === params.get('replaces')) };
+}
+
+const factGone = () => empty(t('memory.factGone'), t('memory.factGoneText'), h('a', { class: 'btn', href: link('memory') }, t('memory.back')));
+
+function retract({ topics }, params, app) {
+  const { known, old } = named(topics, params);
+  if (!old) return factGone();
+  return [
+    pageHead(t('memory.retractTitle'), t('memory.retractText')),
+    notice('info', rich('memory.correcting', { text: old.text })),
+    form({
+      id: `retract-${old.id}`, label: t('memory.retractTitle'), cancel: topicLink(known),
+      fields: [{ name: 'text', label: t('memory.reason'), help: t('memory.reasonHelp'), multiline: true }],
+      submit: async ({ text }, done) => {
+        await mutate('POST', '/api/memory/fact', { topic: known.slug, scope: known.scope, text, supersedes: [old.id], retract: true });
+        done();
+        await app.go(topicLink(known));
+        app.notify('ok', t('memory.retracted'));
+      },
+    }),
+  ];
+}
+
+function fact({ topics }, params, app) {
+  const { known, old } = named(topics, params);
+  if (params.has('replaces') && !old) return factGone();
   return [
     old ? pageHead(t('memory.correct'), t('memory.correctText')) : pageHead(t('memory.addFact'), t('memory.addFactText')),
     old && notice('info', rich('memory.correcting', { text: old.text })),
@@ -123,7 +149,7 @@ function log(_data, _params, app) {
   ];
 }
 
-const FORMS = { fact, decision, handoff, log };
+const FORMS = { fact, retract, decision, handoff, log };
 
 export function renderForm(name, data, params, app) {
   if (!Object.hasOwn(FORMS, name)) return null;

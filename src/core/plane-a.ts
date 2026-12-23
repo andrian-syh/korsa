@@ -32,6 +32,11 @@ export function isMemoryRelPath(relPath: string): boolean {
   return /^(?:projects\/[^/]+\/(?:topics|decisions|working|recall)|shared\/(?:topics|decisions))\//.test(relPath);
 }
 
+/** Files that can start a program on this device. */
+export function runsCommands(relPath: string): boolean {
+  return /^(?:shared|projects\/[^/]+)\/(?:hooks|mcp)\.(?:yaml|yml|json)$/.test(relPath);
+}
+
 /** Whether a harness tool call that names `filePath` would write inside Plane A of `vaultDir`. */
 export function isPlaneATarget(filePath: string, vaultDir: string): boolean {
   const root = path.resolve(vaultDir);

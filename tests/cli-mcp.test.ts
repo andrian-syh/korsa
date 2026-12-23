@@ -77,7 +77,7 @@ test('Dual-Era MCP handler supports both 2026-07-28 stateless and legacy 2025-11
     const discRes = discover.result as { protocolVersion: string; stateless: boolean; tools: Array<{ name: string; _meta?: Record<string, unknown> }> };
     assert.equal(discRes.protocolVersion, '2026-07-28');
     assert.equal(discRes.stateless, true);
-    assert.equal(discRes.tools.length, 13);
+    assert.equal(discRes.tools.length, 15);
     const recallTool = discRes.tools.find((t) => t.name === 'korsa_recall');
     assert.equal(recallTool?._meta?.['antigravity/alwaysLoad'], true);
 

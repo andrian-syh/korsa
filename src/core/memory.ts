@@ -14,13 +14,15 @@ export const SIMILAR_ENTRY_THRESHOLD = 0.6;
 export const DECISION_FILE_RE = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 
 const TOPIC_LINE_RE =
-  /^- \[id:([a-f0-9]{6})\]\[ts:([^\]]+)\]\[by:([^\]]+)\](?:\[supersedes:([a-f0-9]{6}(?:,[a-f0-9]{6})*)\])?\s+(.+)$/;
+  /^- \[id:([a-f0-9]{6})\]\[ts:([^\]]+)\]\[by:([^\]]+)\](?:\[(supersedes|retracts):([a-f0-9]{6}(?:,[a-f0-9]{6})*)\])?\s+(.+)$/;
 
 export interface TopicEntry {
   id: string;
   timestamp: string;
   by: string;
   supersedes: string[];
+  /** Takes the superseded facts back without a new one. `text` is the reason, and agents never see it as a fact. */
+  retracts: boolean;
   text: string;
   rawLine: string;
 }
@@ -35,6 +37,8 @@ export interface MemoryTopicDoc {
   summary: string;
   entries: TopicEntry[];
   idCollisions: string[];
+  /** Lines that are not entries, such as a fact typed by hand. No agent sees them. */
+  unreadLines: number;
   relPath: string;
   sourcePath: string;
   scope: 'project' | 'shared';
@@ -102,6 +106,18 @@ export function supersededIds(entries: ReadonlyArray<{ supersedes: readonly stri
   return out;
 }
 
+/** The facts that hold now: neither replaced nor taken back. */
+export function liveEntries(entries: readonly TopicEntry[]): TopicEntry[] {
+  const replaced = supersededIds(entries);
+  return entries.filter((e) => !replaced.has(e.id) && !e.retracts);
+}
+
+/** The decisions that hold now. A later decision can name the one it replaces. */
+export function liveDecisions(decisions: readonly MemoryDecisionDoc[]): MemoryDecisionDoc[] {
+  const replaced = supersededIds(decisions);
+  return decisions.filter((d) => !replaced.has(d.id) && d.status !== 'deprecated' && !d.status.startsWith('superseded'));
+}
+
 const wordSet = (text: string): Set<string> =>
   new Set(text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]{2,}/gu) ?? []);
 
@@ -112,10 +128,9 @@ export function findSimilarEntry(
 ): { id: string; score: number } | undefined {
   const words = wordSet(text);
   if (words.size === 0) return undefined;
-  const replaced = supersededIds(entries);
   let best: { id: string; score: number } | undefined;
-  for (const entry of entries) {
-    if (replaced.has(entry.id) || ignoreIds.has(entry.id)) continue;
+  for (const entry of liveEntries(entries)) {
+    if (ignoreIds.has(entry.id)) continue;
     const other = wordSet(entry.text);
     let shared = 0;
     for (const w of words) if (other.has(w)) shared += 1;
@@ -146,7 +161,7 @@ function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: st
     if (!trimmed) continue;
     const m = TOPIC_LINE_RE.exec(trimmed);
     if (!m) continue;
-    const [, id, timestamp, by, supRaw, text] = m;
+    const [, id, timestamp, by, relation, relatedIds, text] = m;
     const cleanText = text.trim();
     const prev = byId.get(id);
     if (prev) {
@@ -156,7 +171,8 @@ function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: st
         id,
         timestamp,
         by,
-        supersedes: supRaw ? supRaw.split(',').filter(Boolean) : [],
+        supersedes: relatedIds ? relatedIds.split(',') : [],
+        retracts: relation === 'retracts',
         text: cleanText,
         rawLine: trimmed,
       });
@@ -169,7 +185,7 @@ function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: st
 }
 
 function renderTopicLine(entry: Omit<TopicEntry, 'rawLine'>): string {
-  const supTag = entry.supersedes.length > 0 ? `[supersedes:${entry.supersedes.join(',')}]` : '';
+  const supTag = entry.supersedes.length > 0 ? `[${entry.retracts ? 'retracts' : 'supersedes'}:${entry.supersedes.join(',')}]` : '';
   return `- [id:${entry.id}][ts:${entry.timestamp}][by:${entry.by}]${supTag} ${entry.text}`;
 }
 
@@ -248,6 +264,7 @@ export function loadProjectMemory(vaultDir: string, project: string): LoadedProj
         summary: typeof data.summary === 'string' ? data.summary.replace(/\s+/g, ' ').trim() : '',
         entries,
         idCollisions,
+        unreadLines: countUnparsedTopicLines(body),
         relPath,
         sourcePath: fileAbs,
         scope,
@@ -385,6 +402,7 @@ export function loadProjectMemory(vaultDir: string, project: string): LoadedProj
 /**
  * ACE anti-collapse itemized append to projects/<project>/topics/<slug>.md (or shared/topics/<slug>.md).
  * Never rewrites existing lines; supports [supersedes:id] corrections and warns on similar entries.
+ * With `retract`, the entry takes the superseded facts back and `text` is the reason.
  */
 export function addTopicEntry(options: {
   vaultDir: string;
@@ -398,6 +416,7 @@ export function addTopicEntry(options: {
   tags?: string[];
   aliases?: string[];
   supersedes?: string[];
+  retract?: boolean;
   timestamp?: string;
 }): {
   action: 'appended' | 'unchanged';
@@ -416,8 +435,12 @@ export function addTopicEntry(options: {
     if (!/^[a-f0-9]{6}$/.test(s)) throw new Error(`Invalid supersedes id "${s}": expected 6 lowercase hex chars`);
   }
 
+  const retracts = options.retract ?? false;
+  if (retracts && supersedes.length === 0) throw new Error('Name the id of each fact to take back');
+
   const timestamp = options.timestamp ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const id = computeEntryId(cleanText);
+  // Two facts can be taken back for the same reason, so the reason alone would not be unique.
+  const id = computeEntryId(retracts ? `${supersedes.join(',')} ${cleanText}` : cleanText);
   const safeActor = options.actor.replace(/[\[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() || 'user';
   const vaultRoot = path.resolve(options.vaultDir);
   const baseDir = scope === 'shared'
@@ -426,9 +449,10 @@ export function addTopicEntry(options: {
   const fileAbs = path.join(baseDir, `${slug}.md`);
   const relPath = toPosixRelPath(path.relative(vaultRoot, fileAbs));
 
-  const line = renderTopicLine({ id, timestamp, by: safeActor, supersedes, text: cleanText });
+  const line = renderTopicLine({ id, timestamp, by: safeActor, supersedes, retracts, text: cleanText });
 
   if (!fs.existsSync(fileAbs)) {
+    if (supersedes.length > 0) throw new Error(`Topic "${slug}" does not exist, so it has no fact ${supersedes.join(', ')}`);
     const cleanScalar = (v: string) => redactPrivate(normalizeLf(v)).replace(/\s+/g, ' ').trim();
     const fm: Record<string, unknown> = {
       id: slug,
@@ -458,11 +482,17 @@ export function addTopicEntry(options: {
   const { body } = parseFrontmatter(existingRaw, { strict: true, label: relPath });
   const { entries } = parseTopicBody(body);
 
+  // A mistyped id would leave the old fact in place beside its correction.
+  const replaced = supersededIds(entries);
+  const known = new Set([...replaced, ...entries.map((e) => e.id)]);
+  const unknown = supersedes.filter((s) => !known.has(s));
+  if (unknown.length > 0) throw new Error(`Topic "${slug}" has no fact ${unknown.join(', ')}`);
+
   const sameId = entries.find((e) => e.id === id);
   if (sameId && sameId.text !== cleanText) {
     throw new Error(`Topic "${slug}" already uses [id:${id}] for a different fact; reword the new text`);
   }
-  if (supersededIds(entries).has(id)) {
+  if (replaced.has(id)) {
     throw new Error(`Topic "${slug}" already superseded this exact text as [id:${id}]; reword it to record it again`);
   }
   if (sameId) {
@@ -472,7 +502,12 @@ export function addTopicEntry(options: {
     return { action: 'unchanged', id, relPath };
   }
 
-  const similarTo = findSimilarEntry(entries, cleanText, new Set(supersedes));
+  if (retracts) {
+    const gone = supersedes.filter((s) => replaced.has(s));
+    if (gone.length > 0) throw new Error(`Topic "${slug}" already replaced or took back ${gone.join(', ')}`);
+  }
+
+  const similarTo = retracts ? undefined : findSimilarEntry(entries, cleanText, new Set(supersedes));
   const sep = existingRaw.endsWith('\n') ? '' : '\n';
   // O_APPEND keeps entries that other harness processes add at the same time.
   fs.appendFileSync(fileAbs, `${sep}${line}\n`);
@@ -498,6 +533,7 @@ export function createDecision(options: {
   supersedes?: string[];
   tags?: string[];
   scope?: 'project' | 'shared';
+  actor?: string;
   date?: string;
 }): { id: string; relPath: string } {
   const cleanSlug = validateKebabSlug(options.slug, 'decision slug');
@@ -543,6 +579,7 @@ export function createDecision(options: {
     title: clean(options.title),
     status: 'accepted',
     date,
+    ...(options.actor ? { by: options.actor } : {}),
     tags: options.tags ?? [],
     aliases: [],
     summary: clean(options.summary).slice(0, 160),
@@ -684,17 +721,15 @@ export function renderProjectCatalog(memory: LoadedProjectMemory): string {
     topics: memory.topics
       .filter((t) => t.status === 'active')
       .map((t) => {
-        const replaced = supersededIds(t.entries);
-        const live = t.entries.filter((e) => !replaced.has(e.id)).length;
         return {
           id: t.slug,
           path: t.relPath,
-          entries: live,
+          entries: liveEntries(t.entries).length,
           tags: t.tags,
           summary: t.summary.slice(0, 160),
         };
       }),
-    decisions: memory.decisions
+    decisions: liveDecisions(memory.decisions)
       .filter((d) => d.status === 'accepted' || d.status === 'active')
       .map((d) => ({
         id: d.id,
@@ -726,7 +761,8 @@ export function refreshProjectCatalog(vaultDir: string, project: string): string
 /**
  * Compacts an append-only topic file (the only controlled exception to append-only):
  * removes superseded lines, keeps prose lines, and moves the ids a removed line superseded onto
- * the surviving line so cross-device union-merge never resurrects deleted lines.
+ * the surviving line so cross-device union-merge never resurrects deleted lines. The line that took a
+ * fact back stays for the same reason.
  */
 export function compactTopic(options: {
   vaultDir: string;
@@ -774,7 +810,7 @@ export function compactTopic(options: {
     keepVersions(options, [{ relPath, content: fs.readFileSync(fileAbs) }]);
     atomicWriteFileSync(fileAbs, formatMarkdownWithFrontmatter(nextFm, nextLines.join('\n')));
   }
-  return { relPath, removed, kept: surviving.length };
+  return { relPath, removed, kept: liveEntries(surviving).length };
 }
 
 /** Lossless append-only CRDT-like union-merge for topic Markdown files across devices (Drive/Git sync). */

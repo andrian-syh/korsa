@@ -4,7 +4,7 @@ import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
 import { resolvePlaneBPaths } from '../core/paths.js';
 import { KORSA_VERSION } from '../core/version.js';
-import { buildSessionContext, secretWriteReason } from './hook-core.js';
+import { buildSessionContext, vaultWriteReason } from './hook-core.js';
 import {
   createBundleWriter,
   CURATOR,
@@ -25,8 +25,11 @@ export interface ClaudeHookPayload {
   cwd?: string;
   stop_hook_active?: boolean;
   tool_name?: string;
-  tool_input?: { file_path?: string; content?: string; new_string?: string };
+  tool_input?: { file_path?: string; content?: string; path?: string; action?: string };
 }
+
+/** Matches the tool of a project server and of the plugin server, which has a longer prefix. */
+const FILE_CHANGE_TOOL = 'mcp__.*korsa_file_change';
 
 const SESSION_MARKER_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -54,10 +57,11 @@ export function evaluateClaudeHook(
 
   if (event === 'PreToolUse') {
     const input = payload.tool_input ?? {};
-    const reason = secretWriteReason(
-      { paths: [input.file_path ?? ''], texts: [input.content, input.new_string], cwd: payload.cwd },
-      ctx.vaultDir,
-    );
+    // Asks also when the tool is on the allow list, because these files steer every later session.
+    if (payload.tool_name?.endsWith('korsa_file_change')) {
+      return decide('ask', `Korsa: let the agent ${input.action === 'delete' ? 'delete' : 'save'} "${input.path ?? ''}"? Every later session follows this file.`);
+    }
+    const reason = vaultWriteReason([input.file_path ?? ''], ctx.vaultDir, payload.cwd);
     return reason ? decide('deny', reason) : null;
   }
 
@@ -96,7 +100,7 @@ export function buildClaudeCodePlugin(options: PluginOptions): PluginResult {
     version: KORSA_VERSION,
     author: { name: 'korsa' },
     ...PLUGIN_META,
-    // onFailure on the secret guard needs 2.1.295.
+    // onFailure on the vault guard needs 2.1.295.
     engines: { 'claude-code': '>=2.1.295' },
     userConfig: {
       stopNudge: {
@@ -145,7 +149,7 @@ export function buildClaudeCodePlugin(options: PluginOptions): PluginResult {
           hooks: [hook('SessionStart', { statusMessage: 'Checking Korsa handoff and vault state' })],
         },
       ],
-      PreToolUse: [{ matcher: 'Write|Edit', hooks: [hook('PreToolUse', { onFailure: 'block' })] }],
+      PreToolUse: [{ matcher: `Write|Edit|${FILE_CHANGE_TOOL}`, hooks: [hook('PreToolUse', { onFailure: 'block' })] }],
       Stop: [{ hooks: [hook('Stop')] }],
     },
   });
@@ -154,7 +158,7 @@ export function buildClaudeCodePlugin(options: PluginOptions): PluginResult {
     module: 'claude-code.js',
     evaluator: 'evaluateClaudeHook',
     context: ctx,
-    onError: { PreToolUse: decide('ask', 'Korsa secret scanner failed; check this vault write manually.') },
+    onError: { PreToolUse: decide('ask', 'Korsa vault guard failed; check this write yourself.') },
   }));
 
   emit('skills/korsa-memory/SKILL.md', renderMemorySkill());

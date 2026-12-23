@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { countLines, DEFAULT_LINT_LIMITS } from './budget.js';
-import { loadProjectMemory, supersededIds, type LoadedProjectMemory } from './memory.js';
+import { liveEntries, loadProjectMemory, type LoadedProjectMemory } from './memory.js';
 import type { CanonicalIR, Diagnostic } from './types.js';
 
 export const CORE_INVARIANTS_MAX_BYTES = 4_000;
@@ -154,8 +154,7 @@ export function lintVault(
   for (const skill of ir.skills) checkLinksInText(skill.body, skill.sourcePath);
 
   for (const topic of memory.topics) {
-    const replaced = supersededIds(topic.entries);
-    const liveEntries = topic.entries.filter((e) => !replaced.has(e.id));
+    const live = liveEntries(topic.entries);
     const bytes = fs.statSync(topic.sourcePath).size;
 
     for (const id of topic.idCollisions) {
@@ -168,17 +167,27 @@ export function lintVault(
       });
     }
 
-    if (bytes > limits.topicMaxBytes || liveEntries.length > limits.topicMaxLiveEntries) {
+    if (topic.unreadLines > 0) {
+      diagnostics.push({
+        severity: 'warn',
+        code: 'TOPIC_LINE_UNREAD',
+        harness: 'core',
+        path: topic.relPath,
+        message: `Topic "${topic.slug}" has ${topic.unreadLines} line(s) without an id, which no agent sees; add each fact with \`korsa mem add\` and delete the line`,
+      });
+    }
+
+    if (bytes > limits.topicMaxBytes || live.length > limits.topicMaxLiveEntries) {
       diagnostics.push({
         severity: 'warn',
         code: 'TOPIC_OVER_BUDGET',
         harness: 'core',
         path: topic.relPath,
-        message: `Topic "${topic.slug}" has ${bytes} B and ${liveEntries.length} live entries (budget: ${limits.topicMaxBytes} B / ${limits.topicMaxLiveEntries} entries); split or compact`,
+        message: `Topic "${topic.slug}" has ${bytes} B and ${live.length} live entries (budget: ${limits.topicMaxBytes} B / ${limits.topicMaxLiveEntries} entries); split or compact`,
       });
     }
 
-    for (const entry of liveEntries) {
+    for (const entry of live) {
       checkLinksInText(entry.text, `${topic.relPath}#${entry.id}`);
       const hit = DEVICE_PATH_RE.exec(entry.text);
       if (hit) {

@@ -17,7 +17,7 @@ A fact in a topic is one line:
 - [id:a1b2c3][ts:2026-01-31T09:00:00Z][by:cli:laptop][supersedes:d4e5f6] Tokens expire after an hour.
 ```
 
-The `id` is the start of the SHA-256 hash of the text. `supersedes` names the entries that this one replaces, and is left out when there are none. A log in `recall/` holds one JSON object per line with `id`, `timestamp`, `device`, `harness`, `kind`, `topics`, and `text`.
+The `id` is the start of the SHA-256 hash of the text. `supersedes` names the entries that this one replaces, and is left out when there are none. A line with `retracts` instead takes those entries back: its text is the reason and not a fact, and its `id` is the hash of the named ids and the text. It stays when a topic is compacted, so another device cannot bring the fact back. A line without an `id` is no fact, and `korsa check` warns about it. A log in `recall/` holds one JSON object per line with `id`, `timestamp`, `device`, `harness`, `kind`, `topics`, and `text`.
 
 ## Exports
 

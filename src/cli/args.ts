@@ -63,6 +63,8 @@ const VALUE_FLAGS = new Set([
   'port',
   'connect',
   'data-dir',
+  'base',
+  'from',
 ]);
 
 const SHORT_MAP: Record<string, string> = {

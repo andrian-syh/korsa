@@ -375,7 +375,7 @@
     /* Buttons fill the row in equal halves, so their edges meet those of the cards. */
     :is(.actions, .page-head, .hero, .notice) > .btn { flex: 1 1 40%; min-inline-size: fit-content; padding-inline: var(--space-4); }
     .card-head > .btn { padding-inline: var(--space-4); }
-    :is(.page-head, .detail-head) > .actions { flex: 1 1 100%; }
+    :is(.page-head, .detail-head, .row-action) > .actions { flex: 1 1 100%; }
     .nav a { flex-direction: row; gap: 0.375rem; min-block-size: 44px; }
     .nav .count { position: static; margin-inline-start: 0; }
   }

@@ -288,7 +288,7 @@ test('Audit: adapters isolate --global private scope, merge cursor/agy configs, 
     const blown = expandAntigravityGlobs(['{a,b}/{c,d}/{e,f}/{g,h}/{i,j}/{k,l}/{m,n}/{o,p}/{q,r}/{s,t}.ts']);
     assert.ok(blown.length <= 256);
 
-    // PreToolUse secret guards catch relative Plane A paths (and mixed-case on Windows).
+    // PreToolUse vault guards catch relative Plane A paths (and mixed-case on Windows).
     const fakeKey = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');
     const agyDeny = evaluateAntigravityHook(
       'PreToolUse',

@@ -33,6 +33,7 @@ export function cmdMem(args: ParsedArgs): number {
         'Usage:',
         '  korsa mem add --topic <slug> "<text>" [--tags a,b] [--shared] [--supersedes id]',
         '  korsa mem patch --topic <slug> --supersedes <id> "<replacement text>"',
+        '  korsa mem retract --topic <slug> --supersedes <id> "<reason>"',
         '  korsa mem compact --topic <slug> [--shared]',
         '  korsa mem decide <slug> --title "..." --summary "..." --context "..." --decision "..."',
         '  korsa mem handoff "<objective>" [--branch main] [--status active|paused|completed] [--next a,b]',
@@ -44,14 +45,14 @@ export function cmdMem(args: ParsedArgs): number {
 
   const { vaultDir, homeDir, project, device, harness, actor } = resolveMemContext(args.flags);
 
-  if (sub === 'add' || sub === 'patch') {
+  if (sub === 'add' || sub === 'patch' || sub === 'retract') {
     const topic = stringFlag(args.flags, 'topic');
     if (!topic) throw new Error(`korsa mem ${sub} requires --topic <slug>`);
     const text = args.positional.slice(1).join(' ').trim();
     if (!text) throw new Error(`korsa mem ${sub} requires non-empty text`);
     const supersedes = csvFlag(args.flags, 'supersedes');
-    if (sub === 'patch' && supersedes.length === 0) {
-      throw new Error('korsa mem patch requires --supersedes <6-hex-id>');
+    if (sub !== 'add' && supersedes.length === 0) {
+      throw new Error(`korsa mem ${sub} requires --supersedes <6-hex-id>`);
     }
     const res = addTopicEntry({
       vaultDir,
@@ -65,6 +66,7 @@ export function cmdMem(args: ParsedArgs): number {
       tags: csvFlag(args.flags, 'tags'),
       aliases: csvFlag(args.flags, 'aliases'),
       supersedes,
+      retract: sub === 'retract',
     });
     refreshProjectCatalog(vaultDir, project);
     if (asJson) {
@@ -101,6 +103,7 @@ export function cmdMem(args: ParsedArgs): number {
       optionsConsidered: csvFlag(args.flags, 'options'),
       consequences: csvFlag(args.flags, 'consequences'),
       supersedes: csvFlag(args.flags, 'supersedes'),
+      actor,
       tags: csvFlag(args.flags, 'tags'),
       scope: boolFlag(args.flags, 'shared') ? 'shared' : 'project',
     });
@@ -174,5 +177,5 @@ export function cmdMem(args: ParsedArgs): number {
     return 0;
   }
 
-  throw new Error(`Unknown mem subcommand "${sub}". Expected: add | patch | compact | decide | handoff | log`);
+  throw new Error(`Unknown mem subcommand "${sub}". Expected: add | patch | retract | compact | decide | handoff | log`);
 }

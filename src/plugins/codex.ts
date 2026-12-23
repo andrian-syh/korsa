@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { resolvePlaneBPaths } from '../core/paths.js';
 import { KORSA_VERSION } from '../core/version.js';
-import { buildSessionContext, patchTargets, secretWriteReason } from './hook-core.js';
+import { buildSessionContext, patchTargets, vaultWriteReason } from './hook-core.js';
 import {
   createBundleWriter,
   mcpServerArgs,
@@ -37,7 +37,7 @@ export function evaluateCodexHook(
   }
   if (event === 'PreToolUse') {
     const patch = typeof payload.tool_input?.command === 'string' ? payload.tool_input.command : '';
-    const reason = secretWriteReason({ paths: patchTargets(patch), texts: [patch], cwd: payload.cwd }, ctx.vaultDir);
+    const reason = vaultWriteReason(patchTargets(patch), ctx.vaultDir, payload.cwd);
     return reason ? deny(reason) : null;
   }
   return null;
@@ -111,7 +111,7 @@ export function buildCodexPlugin(options: PluginOptions): PluginResult {
     module: 'codex.js',
     evaluator: 'evaluateCodexHook',
     context: ctx,
-    onError: { PreToolUse: deny('Korsa secret scanner failed; retry, or check the write manually.') },
+    onError: { PreToolUse: deny('Korsa vault guard failed; retry, or ask the person to make the change.') },
   }));
   emit('skills/korsa-memory/SKILL.md', renderMemorySkill());
 

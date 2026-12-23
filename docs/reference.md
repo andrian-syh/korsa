@@ -55,6 +55,7 @@ These options apply to all five unless noted:
 | :--- | :--- |
 | `korsa mem add --topic <slug> "<fact>"` | Adds one fact. `--tags a,b`, `--shared` for all projects, `--supersedes <id>`. For a new topic: `--title`, `--summary`, `--aliases a,b` |
 | `korsa mem patch --topic <slug> --supersedes <id> "<fact>"` | Adds a correction and marks the old entry as superseded |
+| `korsa mem retract --topic <slug> --supersedes <id> "<reason>"` | Takes a wrong fact back without a new one |
 | `korsa mem compact --topic <slug>` | Removes superseded entries |
 | `korsa mem decide <slug> --context "..." --decision "..."` | Records a numbered decision. `--title`, `--summary`, `--options`, `--consequences`, `--supersedes`, `--tags`, `--shared` |
 | `korsa mem handoff "<objective>"` | Replaces the handoff of this device. `--next a,b`, `--files a,b`, `--blockers a,b`, `--branch`, `--status active\|paused\|completed` |
@@ -63,7 +64,7 @@ These options apply to all five unless noted:
 | `korsa recall --refs a,b` | Prints exact entries, such as `auth#a1b2c3` |
 | `korsa mcp` | Runs the MCP server on stdio. Agents start it themselves |
 
-The `mem` commands and `mcp` sign what they write with `--harness`, `--device-id`, and, for `mem`, `--by`.
+The `mem` commands and `mcp` sign what they write with `--harness`, `--device-id`, and, for `mem`, `--by`. Without `--harness`, `mcp` signs with the name the agent gave when it connected.
 
 ## Files
 
@@ -71,13 +72,15 @@ Each command works on one device and takes a path inside the vault, such as `sha
 
 | Command | What it does |
 | :--- | :--- |
+| `korsa file read <path>` | Prints a file. `--json` adds the `sha256` that `--base` takes |
+| `korsa file write <path>` | Saves the text from stdin or `--from <file>`. `--base <sha256>` is required to replace a file, and the save is refused when the file changed since |
 | `korsa file new <rule\|skill\|agent> <name> --description "..."` | Creates the file in the current project. `--shared` for every project |
 | `korsa file rename <path> <new-name>` | Renames a rule, skill, agent, or topic, and lists the files that still link to the old name |
-| `korsa file delete <path>` | Deletes a file. A `SKILL.md` takes its whole folder with it |
+| `korsa file delete <path>` | Deletes a file. A `SKILL.md` takes its whole folder with it. `--base <sha256>` refuses when the file changed since |
 | `korsa file history [path]` | Lists the earlier versions of a file, or without a path the deleted files |
 | `korsa file restore <path> [version]` | Brings back a deleted file or an earlier version. Default: the newest |
 
-korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an import, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
+korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an agent through `korsa_file_change`, an import, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
 
 ## Import and export
 

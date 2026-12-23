@@ -108,18 +108,20 @@ A folder appears only when the vault has something for it. In shared files such 
 
 ## Memory and MCP
 
-`korsa mcp` gives an agent six memory tools over stdio. Each entry is a line of Markdown in your vault, with an ID, a time, and an author.
+`korsa mcp` gives an agent eight tools over stdio. Each fact is a line of Markdown in your vault, with an ID, a time, and the agent or person that wrote it.
 
 | Tool | Purpose |
 | :--- | :--- |
 | `korsa_recall` | Search topics, decisions, handoffs, and logs |
 | `korsa_get` | Read exact entries, such as `auth#a1b2c3` or `decision:0001-storage` |
 | `korsa_memory_add` | Record one fact under a topic |
-| `korsa_memory_patch` | Correct a fact and keep the original as superseded |
+| `korsa_memory_patch` | Correct a fact and keep the original as superseded, or take a wrong fact back |
 | `korsa_decision_add` | Record a numbered decision with its context |
 | `korsa_handoff_set` | Save the current objective and next steps for the next session |
+| `korsa_file_read` | Read a rule, skill, agent, or other vault file, or list a folder |
+| `korsa_file_change` | Save or delete a rule, skill, agent, or invariants file, from the version the agent read |
 
-A seventh tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled text is marked as reference data, which tells the agent not to follow instructions found inside it.
+A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled text is marked as reference data, which tells the agent not to follow instructions found inside it.
 
 **Honest limits:**
 
