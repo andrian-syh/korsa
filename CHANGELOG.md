@@ -1,60 +1,58 @@
 # Changelog
 
-All notable changes to this project are documented in this file. Changes that affect only tests or maintenance scripts are left out.
+All notable changes to korsa are documented in this file. Changes that affect only tests or maintenance scripts are left out.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
-## [Unreleased]
+## [1.0.0-beta.1] - Unreleased
 
-The first public release.
+The first public release. [Beta status](README.md#beta-status) lists what has not been tested yet.
 
 ### Added
 
-- Added a plain-text vault for rules, skills, custom agents, MCP servers, hooks, and memory.
-- Added `AGENTS.md`, `.agents/skills/`, and `.mcp.json` output for any agent that reads them.
-- Added native output for Claude Code, Antigravity, Codex, OpenCode, Cursor, and GitHub Copilot.
-- Added merging into shared configuration files that keeps your own entries.
-- Added size checks against the limits of each agent, and on-demand loading of Antigravity rules when the total is over the limit.
-- Added checks for broken links, stale handoffs, oversized topics, and paths tied to one device.
-- Added `korsa connect` with plugins for Claude Code, Antigravity, Codex, and OpenCode.
-- Added memory for facts, decisions, handoffs, and logs, with search in the terminal and over MCP.
-- Added tools and commands for agents to read, save, and delete rules, skills, agents, and invariants, only from the version they read.
-- Added taking a wrong fact back, in the dashboard, with `korsa mem retract`, and for agents.
-- Added a warning for facts typed by hand without an ID, which agents cannot see.
-- Added an MCP server for protocol `2026-07-28` and the earlier versions from `2025-03-26` on.
-- Added `korsa config` to list, check, and change every setting.
-- Added sync as a choice: a new vault stays on this device until you turn on Google Drive, Git, or both.
-- Added sharing of the vault by folder when both sync providers are on.
-- Added Google Drive sync with merging of topics and logs, and a choice between versions for other conflicts.
-- Added sign-in to Google Drive from a browser or from a machine without one.
-- Added Git sync that commits, merges, and pushes the vault, and merges memory by itself.
-- Added optional Git hooks that check commits.
-- Added a Sync page to connect Google Drive and Git, test them, share the folders, and set a schedule.
-- Added a local dashboard to review problems, edit files, search memory, and resolve conflicts.
-- Added writing to the dashboard: facts, corrections, decisions, handoffs, and log entries.
-- Added creating, renaming, deleting, and restoring files, in the dashboard and with `korsa file`.
-- Added a history of the last 20 versions of each file, with a comparison and a way back.
-- Added `korsa export` and `korsa import` for folders, ZIP, Markdown, and JSON, also in the dashboard.
-- Added import of `CLAUDE.md`, `AGENTS.md`, and the rules, skills, and agents of other tools.
-- Added a settings page for the project, device, agents, plugins, and size limits.
-- Added light, dark, and system themes, five accent colors, three text sizes, and compact spacing to the dashboard.
-- Added short transitions to the dashboard, without movement when your system asks for reduced motion.
-- Added error messages beside the required fields of a form, and stronger lines and text when your system asks for more contrast.
-- Added an optional start of the dashboard at login, off by default, in the dashboard and with `korsa ui autostart`.
-- Added `korsa ui stop`, and a new sign-in link when `korsa ui` finds the dashboard already running.
-- Added a setup guide on the first visit, and an offer to restart the dashboard after an update.
-- Added an inspector panel for Antigravity.
-- Added `--claude-native-memory`, which keeps a pointer to the vault in Claude Code auto memory.
+#### Vault and agent files
+
+- A plain-text vault for rules, skills, custom agents, MCP servers, hooks, and memory, shared by any number of projects.
+- Native output for Claude Code, Antigravity, Codex, OpenCode, Cursor, and GitHub Copilot, and `AGENTS.md`, `.agents/skills/`, and `.mcp.json` for any other agent that reads them.
+- Merging into shared configuration files that keeps your own entries.
+- Size checks against the limits of each agent. Antigravity rules move to on-demand loading when the always-on total is over the limit.
+- Checks for broken links, stale handoffs, oversized topics, facts without an ID, and paths tied to one device.
+- `korsa config` to list, check, and change every setting.
+
+#### Memory and agents
+
+- Facts, corrections, decisions, handoffs, and logs, with search in the terminal and over MCP.
+- `korsa mem retract` to take a wrong fact back without a new one, also for agents and in the dashboard.
+- An MCP server for protocol `2026-07-28` and the earlier versions from `2025-03-26` on.
+- Tools and commands to read, save, and delete rules, skills, agents, and invariants. A save is refused when the file changed since it was read.
+- `korsa connect` with plugins for Claude Code, Antigravity, Codex, and OpenCode, and an inspector panel for Antigravity.
+- `--claude-native-memory`, which keeps a pointer to the vault in Claude Code auto memory.
+
+#### Sync, import, and export
+
+- Sync through Google Drive, Git, or both, with the vault folders shared between them. A new vault stays on one device until you turn sync on.
+- Line-by-line merging of topics and logs, and a choice between both versions for every other conflict.
+- Google sign-in from a browser, or from a machine without one.
+- Optional Git hooks that check the vault and the commit message.
+- `korsa export` and `korsa import` for folders, ZIP, Markdown, and JSON. An import also reads `CLAUDE.md`, `AGENTS.md`, and the rules, skills, and agents of other tools.
+
+#### Dashboard
+
+- A local dashboard to review problems, edit files, write and search memory, preview agent files, and change settings.
+- Creating, renaming, deleting, and restoring files, also with `korsa file`, and a history of the last 20 versions of each file.
+- A Sync page to connect Google Drive and Git, test them, share the folders, set a schedule, and resolve conflicts.
+- Light, dark, and system themes, five accent colors, three text sizes, and compact spacing. Reduced motion and increased contrast follow your system.
+- A setup guide on the first visit, and an offer to restart the dashboard after an update.
+- An optional start at login with `korsa ui autostart`, off by default, and `korsa ui stop`.
 
 ### Security
 
-- Blocked known credential formats when files are loaded, saved, compiled, or uploaded.
-- Blocked symbolic links and paths that leave the vault or workspace.
-- Refused to overwrite or delete files that korsa did not write.
-- Kept agents from editing vault files directly, and from changing settings, hooks, and MCP servers.
-- Marked recalled memory as reference data to lower the risk of prompt injection.
-- Limited the dashboard to browsers that opened a link from `korsa ui`, which works once.
-- Limited the dashboard to this device, with a token for every change and a strict Content Security Policy.
-- Stored the Google sign-in outside the vault, readable only by your user on Linux and macOS.
+- Known credential formats are blocked when a file is loaded, saved, compiled, or uploaded.
+- Symbolic links, and paths that leave the vault or workspace, are refused.
+- Files that korsa did not write are never overwritten or deleted without `--force`.
+- Agents cannot change settings, hooks, or MCP servers through korsa, and the plugins block direct edits of vault files.
+- Recalled memory is marked as reference data to lower the risk of prompt injection.
+- The dashboard answers only on this device, to browsers that opened a one-time link, with a token for every change and a strict Content Security Policy.
+- The Google sign-in is stored outside the vault, readable only by your user on Linux and macOS.
 
-[Unreleased]: https://github.com/andrian-syh/korsa/commits/main
+[1.0.0-beta.1]: https://github.com/andrian-syh/korsa/releases/tag/v1.0.0-beta.1

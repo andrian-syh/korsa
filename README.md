@@ -6,7 +6,7 @@
 
 One plain-text source for the rules, skills, and memory that your AI coding agents read.
 
-[![npm](https://img.shields.io/npm/v/korsa?color=CB3837&label=npm)](https://www.npmjs.com/package/korsa)
+[![npm](https://img.shields.io/npm/v/korsa/beta?color=CB3837&label=npm)](https://www.npmjs.com/package/korsa)
 [![CI](https://github.com/andrian-syh/korsa/actions/workflows/ci.yml/badge.svg)](https://github.com/andrian-syh/korsa/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/andrian-syh/korsa?color=blue)](LICENSE)
 
@@ -19,7 +19,7 @@ One plain-text source for the rules, skills, and memory that your AI coding agen
 </tr>
 </table>
 
-**[Before and after](#before-and-after) &middot; [Install](#install) &middot; [Agent support](#agent-support) &middot; [Memory and MCP](#memory-and-mcp) &middot; [Dashboard](#dashboard) &middot; [Commands](#commands) &middot; [Privacy and security](#privacy-and-security)**
+**[Before and after](#before-and-after) &middot; [Beta status](#beta-status) &middot; [Install](#install) &middot; [Agent support](#agent-support) &middot; [Memory and MCP](#memory-and-mcp) &middot; [Dashboard](#dashboard) &middot; [Commands](#commands) &middot; [Privacy and security](#privacy-and-security)**
 
 </div>
 
@@ -62,12 +62,28 @@ Validate auth headers before reading the body.
 
 You edit the rule once, in `projects/app/rules/api-security.md`. `korsa sync` writes it in the format each agent expects.
 
+## Beta status
+
+korsa is in beta. The features planned for 1.0.0 are in place, and it now needs use on more systems than its author has. A beta can still change the vault format, a command, or an MCP tool; the [changelog](CHANGELOG.md) gives the steps when one does.
+
+These parts have not been tried in real use yet:
+
+| Area | Tested so far | Not tried yet |
+| :--- | :--- | :--- |
+| Operating systems | Used on Windows | Daily use on macOS and Linux |
+| Google Drive sync | Against a simulated Drive server | Two devices on a real account |
+| Git sync | Against local repositories | A hosted server such as GitHub |
+| Agent plugins | Manifests checked with the Claude Code and Antigravity CLIs, and loading with the OpenCode CLI | The Codex plugin in Codex, and in live sessions, whether each agent asks before it changes a rule |
+| Dashboard | Chrome, in desktop and phone sizes | Firefox, Safari, phones, and screen readers |
+
+Before you turn on sync or update, save a copy of the vault with `korsa export backup.zip`. If something breaks, or if one of these areas works for you, [open an issue](https://github.com/andrian-syh/korsa/issues/new/choose).
+
 ## Install
 
 Prerequisite: Node.js 20 or later (`node --version`). This creates a vault, makes it the default for this device, and writes the agent files into it:
 
 ```bash
-npm install -g korsa
+npm install -g korsa@beta
 korsa init ./my-vault --project app
 korsa setup --vault ./my-vault --yes
 korsa sync
@@ -123,12 +139,13 @@ A folder appears only when the vault has something for it. In shared files such 
 
 A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled text is marked as reference data, which tells the agent not to follow instructions found inside it.
 
-**Honest limits:**
+**Known limits:**
 
-- Search matches words, tags, and aliases. It does not understand synonyms.
-- Google Drive sync needs your own OAuth client ID. Its tests run against a simulated Drive server.
+- Search matches whole words, tags, and aliases. It does not know synonyms or word forms, so `token` does not find a fact that says only `tokens`.
+- Google Drive sync needs your own OAuth client ID.
 - Rules with `trigger: always_on` do not reach Codex, Cursor, or Copilot. `korsa check` warns about them; put such text in `invariants.md`.
 - Codex cannot enforce a read-only agent. korsa passes the restriction on as an instruction.
+- The guard in the plugins covers the edit tools of an agent. It does not see a vault file changed through a shell command. Cursor and Copilot have no plugin, so they have no guard.
 
 ## Dashboard
 

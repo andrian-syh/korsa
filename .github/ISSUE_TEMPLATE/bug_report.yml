@@ -1,0 +1,60 @@
+name: Bug report
+description: Something korsa did wrong, or something it should have refused to do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove credentials, private memory, and personal paths from everything you paste. Report a security problem [privately](https://github.com/andrian-syh/korsa/security/advisories/new) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a new vault (`korsa init`) if you can. Include the commands you ran.
+    validations:
+      required: true
+  - type: dropdown
+    id: data
+    attributes:
+      label: Did you lose or damage any data?
+      options:
+        - "No"
+        - Yes, in the vault
+        - Yes, in a file korsa did not write
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Generated agent files (sync, check)
+        - Memory or MCP server
+        - Agent plugin
+        - Google Drive sync
+        - Git sync
+        - Dashboard
+        - Import or export
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Versions
+      description: The output of `korsa --version` and `node --version`, your operating system, and the agent with its version.
+      placeholder: korsa 1.0.0-beta.1, Node.js 22.12.0, macOS 15, Claude Code 2.1.295
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or error message
+      render: text

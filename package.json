@@ -1,12 +1,12 @@
 {
   "name": "korsa",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.1",
   "description": "One plain-text source for the rules, skills, and memory that your AI coding agents read.",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/andrian-syh/korsa.git"
+    "url": "git+https://github.com/andrian-syh/korsa.git"
   },
   "homepage": "https://github.com/andrian-syh/korsa#readme",
   "bugs": {
@@ -28,7 +28,7 @@
     "node": ">=20.0.0"
   },
   "bin": {
-    "korsa": "./dist/cli.js"
+    "korsa": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -42,7 +42,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-ui.mjs dist",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && tsc -p tsconfig.test.json && node scripts/copy-ui.mjs dist-test/src && cd dist-test && node --test"
+    "test": "npm run build && tsc -p tsconfig.test.json && node scripts/copy-ui.mjs dist-test/src && cd dist-test && node --test",
+    "prepublishOnly": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && npm run typecheck && npm test"
   },
   "dependencies": {
     "smol-toml": "^1.9.1",

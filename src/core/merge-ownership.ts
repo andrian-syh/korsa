@@ -82,7 +82,7 @@ export function reconcileMergedWrites(
     const abs = absTargetPath(options.workspaceDir, write);
     const onDisk = fs.existsSync(abs) ? parseDoc(fs.readFileSync(abs, 'utf8'), abs) : {};
     const previousSlots = new Set((previous?.managed ?? []).map(slotOf));
-    // Locks from 1.0.0 did not record ownership, so trust that Korsa wrote its current values.
+    // Early locks did not record ownership, so trust that Korsa wrote its current values.
     const legacyLock = previous?.merged === true && previous.managed === undefined;
     const declared = write.owned.map(({ at, value, item }): ManagedEntry => ({
       at,

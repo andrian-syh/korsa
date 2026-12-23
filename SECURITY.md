@@ -1,13 +1,15 @@
 # Security and privacy
 
-This document describes the code in this repository. A published npm release can be older than `main`, so check the version you install when an exact build matters.
+What korsa reads, stores, and sends, how it limits agents, and how to report a vulnerability. This describes the code in the same commit or package, so read the copy that came with your version.
 
 ## Supported versions
 
 | Version | Security fixes |
 | :--- | :--- |
-| `1.x` | Yes |
-| Earlier builds | No. Upgrade to `1.x`. |
+| The newest `1.0.0` beta | Yes |
+| Earlier betas | No. Install `korsa@beta`. |
+
+No one outside the project has audited korsa. The approval prompts of the agent plugins have not been confirmed in live sessions yet; [Beta status](README.md#beta-status) lists every untested area.
 
 Targets for private reports:
 
@@ -15,7 +17,7 @@ Targets for private reports:
 - First assessment within 7 days.
 - A fix or mitigation for a confirmed critical issue within 30 days, followed by a GitHub security advisory.
 
-A small team maintains korsa. These are targets, not a service agreement.
+korsa is maintained by a small project without paid support. These are targets, not a service agreement.
 
 ## Report a vulnerability
 
@@ -67,11 +69,22 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 - `korsa cloud logout` revokes the token at Google and deletes the file.
 - Uninstalling korsa leaves these folders and your vaults in place. `korsa doctor` prints their exact location.
 
+## What an agent can change
+
+| Content | Through korsa |
+| :--- | :--- |
+| Memory | Added, corrected, and taken back without approval. Earlier entries stay until you compact the topic |
+| Rules, skills, agents, and invariants | Changed with `korsa_file_change`, from the version the agent read |
+| `korsa.yaml`, hooks, and MCP servers | Refused |
+
+`korsa_file_change` is marked as destructive, so that the application of the agent can ask you first. The Claude Code and OpenCode plugins are set to ask every time. OpenCode with `--auto`, and any application set to approve everything, does not ask.
+
+The plugins also block direct edits of vault files with the edit tools of an agent. They do not see a write through a shell command, and an agent without a plugin has no such guard. A change made through korsa keeps the earlier version in the history; a write around it does not.
+
 ## Policy gates and least privilege
 
 - **Secret scanner:** 19 patterns cover common API keys, access tokens, private keys, and passwords in URLs. A match stops the load, save, or upload. The scanner recognizes known formats only, so an unusual secret can pass.
 - **Private text in memory:** `korsa mem` and the MCP tools replace `<private>...</private>` with `[REDACTED]` before they write. Files you edit yourself are not changed.
-- **Agents and vault files:** an agent adds to memory on its own. It changes rules, skills, agents, and invariants with `korsa_file_change`, which is marked as destructive so that the agent's application can ask you first; the Claude Code and OpenCode plugins always ask, unless OpenCode runs with `--auto`. Memory files, `korsa.yaml`, hooks, and MCP servers are refused. The plugins also block direct edits of vault files with the edit tools of an agent. They do not see a write through a shell command, and an application set to approve everything does not ask. Earlier versions stay in the history either way for changes made through korsa.
 - **Google access:** korsa asks for the `drive.file` scope, which covers only files it created, or for `drive.appdata` when `storage.providers.gdrive.space` is `appDataFolder`.
 - **Git:** a sync scans the files it commits, every unpublished commit before it pushes, and vault files that arrive. korsa refuses a remote address with a password, never stores Git credentials, and never forces a push. It writes no link from a repository.
 - **Google client:** the client secret and the tokens stay in `gdrive-auth.json`. The dashboard learns only that they exist.

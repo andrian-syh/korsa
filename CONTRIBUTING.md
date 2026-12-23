@@ -1,70 +1,63 @@
 # Contributing to korsa
 
-Maintenance status: Maintained.
+korsa is in beta, and reports from real use help most right now. Pull requests from people and from coding agents are welcome too.
 
-Contributions from people and coding agents are welcome. Keep each change small enough to review, cover it with tests, and keep existing vaults working.
+## Report a problem
 
-## Authorship and provenance
+Open a [bug report](https://github.com/andrian-syh/korsa/issues/new?template=bug_report.yml). Reports about the untested areas in [Beta status](README.md#beta-status) are the most useful, also when everything worked. Remove credentials and private memory from what you paste.
 
-State one category in every pull request description:
+Report a vulnerability [privately](SECURITY.md#report-a-vulnerability), never in an issue.
 
-- **Human-authored**: a person wrote the code and prose. Autocomplete, formatting, and small lookups do not change this category.
-- **Hybrid**: a person and one or more coding agents both made substantive changes or design decisions.
-- **Autonomous agent-authored**: a coding agent wrote the main implementation and tests, and a person specified the task and reviewed the diff.
+## Before you start
 
-For the last two, name the agent and model if you know them, say what the agent changed and what a person checked, and list the checks that did not run. Output reviewed only by the agent that wrote it is not human-verified. The person who opens the pull request answers for every line in it.
+Open an issue first when you want to:
 
-## Scope and reviewability
+- add an adapter, a plugin, or an MCP tool,
+- change `korsa.yaml`, the vault layout, or the export format,
+- change the metadata korsa stores in Google Drive.
 
-Open an issue before you add an adapter or an MCP tool, change the `korsa.yaml` or vault file formats, or change the metadata korsa stores in Google Drive. Leave unrelated formatting and refactoring out of the pull request.
+Everything else can go straight to a pull request. Keep it small enough to review, and leave out unrelated formatting and refactoring.
 
-Describe four things:
+## Set up
 
-1. What changed and why. Link the official documentation for any claim about an agent's limits or file formats.
-2. The behavior before and after.
-3. Effects on safety, compatibility, and the size of generated files.
-4. The commands you ran and their results.
-
-Write commit subjects as [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/), at most 50 characters, with the body wrapped at 72. Leave out AI co-author trailers.
-
-## Safety and side effects
-
-These boundaries hold for every change:
-
-- Runtime dependencies stay at `yaml` and `smol-toml`. Native addons and install scripts are not accepted.
-- korsa never writes or follows a symbolic link.
-- Every path that loads, saves, or uploads a vault file runs the secret scanner in `src/core/secrets.ts`.
-- A file, hook, or configuration value that korsa did not write is merged around or refused by name. It is never overwritten or deleted.
-- A guard hook that fails must deny or ask. It must not let the tool call through.
-- Memory returned to an agent goes through `spotlightWrap` in `src/core/recall.ts`.
-- `korsa ui` listens on `127.0.0.1` only and keeps its Content Security Policy, its browser key, its `Host`, `Origin`, and token checks, and the rollback of invalid saves.
-- Source files, fixtures, and documents contain no personal paths, device names, or live credentials.
-
-## Code standards
-
-[Architecture](docs/architecture.md) shows where each kind of code belongs. Before you write a helper, look for an existing one there.
-
-- Give each agent one adapter in `src/adapters/` and one plugin builder in `src/plugins/`. Code that two agents need goes into a shared module.
-- Keep output identical on Windows, macOS, and Linux: LF line endings, `compareAscii` for sorting, and no timestamps in generated files.
-- Reproduce a bug in a test before you fix it, and keep the test.
-- Check an adapter or plugin change against the real agent CLI in a separate home folder. A test of the file format does not prove that the agent loads the file.
-- Read [Dashboard design](docs/DESIGN.md) before you change `src/ui/web/`.
-
-## Compatibility and breaking changes
-
-The vault format, the command-line options, and the MCP tool schemas follow Semantic Versioning. A breaking change needs an issue, migration steps in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md).
-
-Add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) for each change that users can notice.
-
-## Development setup and verification
+You need Node.js 20 or later and Git 2.38 or later.
 
 ```bash
 git clone https://github.com/andrian-syh/korsa.git
 cd korsa
 npm ci
+npm test
 ```
 
-Run these before you open a pull request. Each must exit `0`:
+To try your build on a vault, run `node dist/cli.js ui --vault <dir>`. Use a copy of a vault, not your only one.
+
+[Architecture](docs/architecture.md) shows where each kind of code belongs. Read [Dashboard design](docs/DESIGN.md) before you change `src/ui/web/`.
+
+## Code standards
+
+- Look for an existing helper before you write one. Code that two agents need goes into a shared module.
+- Give each agent one adapter in `src/adapters/` and, when it has a plugin, one builder in `src/plugins/`.
+- Keep output identical on Windows, macOS, and Linux: LF line endings, `compareAscii` for sorting, and no timestamps in generated files.
+- Reproduce a bug in a test before you fix it, and keep the test.
+- Check an adapter or plugin change against the real agent CLI in a separate home folder. A test of the file format does not prove that the agent loads the file.
+
+## Safety rules
+
+A change that breaks one of these is not merged:
+
+- Runtime dependencies stay at `yaml` and `smol-toml`. Native addons and install scripts are not accepted.
+- korsa never writes or follows a symbolic link.
+- Every path that loads, saves, or uploads a vault file runs the secret scanner in `src/core/secrets.ts`.
+- A file, hook, or configuration value that korsa did not write is merged around or refused by name. Only `--force` replaces it.
+- An agent changes a vault file only after `assertAgentMayChange`, from the version it read.
+- A guard hook that fails must deny or ask. It must not let the tool call through.
+- Memory returned to an agent goes through `spotlightWrap` in `src/core/recall.ts`.
+- `korsa ui` listens on `127.0.0.1` only and keeps its Content Security Policy, its browser key, its `Host`, `Origin`, and token checks, and the rollback of invalid saves.
+- Source files, fixtures, and documents contain no personal paths, device names, or live credentials.
+
+## Open a pull request
+
+Each of these commands must exit `0`:
 
 ```bash
 npm run typecheck
@@ -72,11 +65,41 @@ npm test
 npm pack --dry-run --json
 ```
 
-`npm test` builds the project first. The `npm pack` list must not contain `src/`, `tests/`, or `dist-test/`. To try the dashboard on a real vault, run `node dist/cli.js ui --vault <dir>`.
+The `npm pack` list must not contain `src/`, `tests/`, or `dist-test/`.
 
-## Pull request checklist
+In the description, cover:
 
-- The authorship category is stated, and a person reviewed the full diff.
-- The three commands above exit `0`, and skipped checks are listed as skipped.
-- [CHANGELOG.md](CHANGELOG.md) describes the change if users can notice it.
-- [README.md](README.md), [INSTALL.md](INSTALL.md), [SECURITY.md](SECURITY.md), and `docs/` match the new behavior.
+1. What changed and why. Link the official documentation for any claim about an agent's limits or file formats.
+2. The behavior before and after.
+3. Effects on safety, compatibility, and the size of generated files.
+4. The commands you ran and their results, with skipped checks named as skipped.
+5. The authorship category below.
+
+Update the document that owns each fact you change: [INSTALL.md](INSTALL.md) for setup, the [reference](docs/reference.md) for commands and settings, [SECURITY.md](SECURITY.md) for data flow. Add a line to the newest unreleased section of [CHANGELOG.md](CHANGELOG.md) for each change that users can notice.
+
+Write commit subjects as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), at most 50 characters, with the body wrapped at 72. Leave out AI co-author trailers; the pull request states authorship instead.
+
+### Authorship
+
+- **Human-authored**: a person wrote the code and prose. Autocomplete, formatting, and small lookups do not change this category.
+- **Hybrid**: a person and one or more coding agents both made substantive changes or design decisions.
+- **Autonomous agent-authored**: a coding agent wrote the main implementation and tests, and a person specified the task and reviewed the diff.
+
+For the last two, name the agent and model if you know them, and say what the agent changed and what a person checked. A person must review the full diff before you open the pull request, and the person who opens it answers for every line.
+
+## Compatibility
+
+Versions follow Semantic Versioning. Until 1.0.0, a beta can break the vault format, the command-line options, or the MCP tool schemas. Every breaking change needs an issue, a **Breaking** entry with migration steps in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md). From 1.0.0 on, it also needs a new major version.
+
+## Release
+
+For maintainers. Betas are numbered `1.0.0-beta.1`, `1.0.0-beta.2`, and so on.
+
+1. Set the version in `package.json`, `package-lock.json`, and `src/core/version.ts`. A test fails when they differ.
+2. In [CHANGELOG.md](CHANGELOG.md), replace `Unreleased` in the heading with the date.
+3. Commit, push, and wait until CI passes on every system.
+4. From a clean checkout of that commit, tag it `v<version>`, push the tag, and run `npm ci` and `npm publish --tag beta`. It rebuilds `dist/` and repeats the checks. Stop if npm prints that it corrected `package.json`: it can drop the `korsa` command that way.
+5. Run `npm dist-tag ls korsa`. The `beta` tag must point to the new version.
+6. Create a GitHub release from the tag, marked as a pre-release, with the text of the changelog section.
+
+For 1.0.0, publish without `--tag beta`, and remove `@beta` from the install commands in the documents and in `src/`.

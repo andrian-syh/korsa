@@ -1,5 +1,7 @@
 # How to install
 
+korsa is in beta, so every command here installs the `beta` release. [Beta status](README.md#beta-status) lists what has not been tested yet.
+
 ## Prerequisites
 
 - **Node.js 20 or later** on `PATH` (`node --version`).
@@ -13,7 +15,7 @@ Start with [the CLI](#the-cli), then open the section for each agent you use.
 ### Install
 
 ```bash
-npm install -g korsa
+npm install -g korsa@beta
 korsa init ./my-vault --project app
 korsa setup --vault ./my-vault --yes
 ```
@@ -43,11 +45,17 @@ Check OK for "app" (15 files in sync).
 
 ### Update
 
+A beta can change the vault format. Save a copy of the vault, then install the newest beta:
+
 ```bash
-npm update -g korsa
+korsa export backup.zip
+npm install -g korsa@beta
+korsa --version
 ```
 
-Run `korsa sync` afterwards. For each installed plugin, run its `korsa connect` command again.
+Read the entries marked **Breaking** in the [changelog](CHANGELOG.md), then run `korsa sync`. For each installed plugin, run its `korsa connect` command again.
+
+To go back, install the earlier version by number, such as `npm install -g korsa@1.0.0-beta.1`, and import the copy into an empty folder with `korsa import backup.zip --vault <dir>`.
 
 ### Uninstall
 
@@ -274,6 +282,8 @@ korsa ui stop
 
 ## Sync between devices
 
+Sync has been tested against a simulated Drive server and local Git repositories only. Run `korsa export backup.zip` before you turn it on.
+
 Memory is always saved in the vault on this device. Sync is a separate choice and starts turned off. You can use Google Drive, Git, or both. With both on, each vault folder belongs to one of them; see [Settings](docs/reference.md#settings).
 
 The Sync page of `korsa ui` does everything below without a terminal. It tests the connection before it turns a provider on.
@@ -367,7 +377,7 @@ The same check in GitHub Actions:
 
 ```yaml
 - name: Check the korsa vault
-  run: npx korsa check --vault . --strict
+  run: npx --yes korsa@beta check --vault . --strict
 ```
 
 `--strict` treats warnings as errors.

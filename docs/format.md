@@ -76,4 +76,4 @@ An import holds at most 5,000 files, 8 MB for each file, and 32 MB in total afte
 
 ## Compatibility
 
-korsa reads exports of its own format and earlier ones. It refuses a newer format and asks for an update. The format number changes only when an older korsa could misread an export.
+korsa reads exports of its own format and earlier ones. It refuses a newer format and asks for an update. The format number changes only when an older korsa could misread an export. Until 1.0.0, a beta can change the layout of the vault itself, and the [changelog](../CHANGELOG.md) then gives the steps.

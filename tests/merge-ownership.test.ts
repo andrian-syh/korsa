@@ -101,7 +101,7 @@ test('Global sync removes a server it added to ~/.claude.json', async (t) => {
   assert.deepEqual(json('.claude.json', home), { userID: 'u', mcpServers: { mine: { command: 'm' } } });
 });
 
-test('Locks from 1.0.0 adopt current entries so later removals work', async (t) => {
+test('Locks without ownership adopt current entries so later removals work', async (t) => {
   const { workspace, put, json, cli, servers } = setup(t);
   servers('gone');
   await cli('sync');
