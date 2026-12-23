@@ -117,7 +117,7 @@ test('Agents without MCP tools do not inherit MCP servers on Antigravity, and un
 
 test('MCP placeholders and headers use the syntax each harness expands', async (t) => {
   const { compile } = setup(t, {
-    'projects/demo/mcp.yaml': [
+    'shared/mcp.yaml': [
       'servers:',
       '  api:',
       '    transport: http',
@@ -166,7 +166,7 @@ test('OpenCode config merge keeps user values and removes what the vault dropped
   assert.equal(await cli('sync'), 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(config, 'utf8')).instructions, ['mine.md', '.opencode/rules/always.md']);
   fs.unlinkSync(path.join(vault, 'projects/demo/rules/always.md'));
-  fs.unlinkSync(path.join(vault, 'shared/mcp.yaml'));
+  fs.unlinkSync(path.join(vault, 'projects/demo/mcp.yaml'));
   assert.equal(await cli('sync'), 0);
   const doc = JSON.parse(fs.readFileSync(config, 'utf8'));
   assert.deepEqual([doc.model, doc.instructions, doc.mcp.timeout, doc.mcp.servers], ['x/y', ['mine.md'], { startup: 1 }, {}]);
@@ -301,7 +301,7 @@ test('connect opencode merges into the user config and refuses to drop JSONC com
 
 test('MCP tools declare write hints, and app tools stay hidden from hosts without apps', () => {
   for (const harness of ['claude-code', 'codex', 'opencode']) {
-    const tools = getVisibleMcpTools({ harness });
+    const tools = getVisibleMcpTools({ vaultDir: os.tmpdir(), homeDir: os.tmpdir(), project: 'demo', device: 'd', harness });
     assert.equal(tools.length, 9, harness);
     for (const tool of tools) assert.ok('annotations' in tool, tool.name);
   }

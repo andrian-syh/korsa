@@ -77,6 +77,8 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 | Rules, skills, agents, and invariants | Changed with `korsa_file_change`, from the version the agent read |
 | `korsa.yaml`, hooks, and MCP servers | Refused |
 
+Through the tools, an agent reaches the files of the project it was connected to, those of the projects in `agentProjects`, and the files that all projects share. This prevents mix-ups and is no barrier: an agent that may read files or run commands on your computer can open the vault itself.
+
 `korsa_file_change` is marked as destructive, so that the application of the agent can ask you first. The Claude Code and OpenCode plugins are set to ask every time. OpenCode with `--auto`, and any application set to approve everything, does not ask.
 
 The plugins also block direct edits of vault files with the edit tools of an agent. They do not see a write through a shell command, and an agent without a plugin has no such guard. A change made through korsa keeps the earlier version in the history; a write around it does not.

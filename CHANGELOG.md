@@ -4,6 +4,22 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Added
+
+- Agents can choose the project for each memory call. Name the projects they may use with `korsa connect <agent> --projects a,b`, or as `agentProjects` on the Settings page.
+- `korsa_memory_add` accepts `aliases`, the other words a search finds a topic by.
+
+### Changed
+
+- **Breaking:** the tools of an agent refuse files and memory of projects that are not open to it. Before, `korsa_file_read` could read every project. To update, add the projects it needs with `korsa config set agentProjects a,b`.
+- A new vault declares its memory server in `projects/<project>/mcp.yaml`. In `shared/mcp.yaml` it sent the memory of every project to the first one. In an existing vault with several projects, move the `korsa` entry to each project with its own name.
+
+### Fixed
+
+- `korsa mem add` with `--tags` or `--aliases` adds them to a topic that already exists. Before, they were ignored.
+
 ## [1.0.0-beta.3] - 2026-12-23
 
 ### Changed

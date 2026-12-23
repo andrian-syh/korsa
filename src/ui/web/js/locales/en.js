@@ -425,6 +425,8 @@ export default {
   'settings.vault.name.help': 'Shown here and in Google Drive.',
   'settings.defaultProject': 'Project',
   'settings.defaultProject.help': 'The project this dashboard and every command use unless you name another. A new name starts an empty project.',
+  'settings.agentProjects': 'More projects for agents',
+  'settings.agentProjects.help': 'Names separated by commas. Agents on this device may read and write the memory of these projects, besides the one they are connected to. Start a new session afterwards.',
   'settings.deviceId': 'Device name',
   'settings.deviceId.help': 'Marks what this device writes to memory. Lowercase letters, digits, and hyphens. Empty uses the name of the computer.',
   'settings.author': 'Your name',

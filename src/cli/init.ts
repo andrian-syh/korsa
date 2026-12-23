@@ -189,12 +189,15 @@ export function initVault(options: InitOptions): InitResult {
         transport: 'stdio',
         command: 'korsa',
         args: ['mcp', '--project', project],
+        // Without this, `korsa sync --global` would leave out the server of the default project.
+        visibility: 'shared',
       },
     },
   };
   writeIfAllowed(
-    path.join(planeA.sharedDir, 'mcp.yaml'),
-    'shared/mcp.yaml',
+    // Not in shared/: the entry names its project, and every other project would then use the memory of this one.
+    path.join(planeA.projectsDir, project, 'mcp.yaml'),
+    `projects/${project}/mcp.yaml`,
     `${YAML.stringify(starterMcp, { lineWidth: 0 }).trimEnd()}\n`,
     options,
     result,

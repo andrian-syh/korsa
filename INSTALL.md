@@ -69,7 +69,15 @@ Your vault and the files korsa wrote stay on disk, and so do the settings and ca
 
 `korsa sync` writes the files an agent reads in a repository. `korsa connect` adds the memory tools for every repository on this device. With `--plugin` you also get a memory skill and a guard that sends an agent to these tools when it tries to edit a vault file directly. The sections below use the plugin.
 
-The new vault also declares the memory server in `shared/mcp.yaml`. Once every agent you use has the plugin, delete the `korsa` entry there, so the server is not registered twice.
+An agent works with one project of the vault, by default `defaultProject`. Pass `--project <name>` to connect it to another one. To let agents on this device choose among several, name the others once, then start a new session:
+
+```bash
+korsa connect claude-code --plugin --project app --projects website,notes
+```
+
+The list is the setting `agentProjects`, also on the Settings page. The tools of korsa refuse every other project.
+
+The new vault also declares the memory server in `projects/<project>/mcp.yaml`, and `korsa init --project <name>` does the same for each further project. Once every agent you use has the plugin, delete the `korsa` entry there, so the server is not registered twice.
 
 <details>
 <summary><strong>Claude Code</strong></summary>
@@ -396,7 +404,7 @@ The same check in GitHub Actions:
 - **`Refusing to prune hand-modified orphan`:** a file korsa no longer needs was edited by hand. Copy the edits into the vault, then run the command again with `--force`.
 - **`Refusing to overwrite corrupt config`:** the named configuration file is not valid JSON or TOML. Fix the syntax error and try again.
 - **`Blocked literal secret in ...`:** the file contains a credential. Replace it with a reference such as `${API_KEY}`, and revoke the credential if it was shared.
-- **The korsa server appears twice or does not start:** `shared/mcp.yaml` declares the same server as the plugin. Delete the `korsa` entry there and run `korsa sync`.
+- **The korsa server appears twice or does not start:** `projects/<project>/mcp.yaml`, or `shared/mcp.yaml` in a vault made before 1.0.0-beta.4, declares the same server as the plugin. Delete the `korsa` entry there and run `korsa sync`.
 - **Antigravity does not list the korsa server:** Antigravity does not read workspace MCP files on every surface. Run `korsa connect antigravity --plugin`.
 - **`Missing Google Drive OAuth Client ID`:** pass `--client-id`, or set `KORSA_GDRIVE_CLIENT_ID`.
 - **`invalid_grant` during Drive sync:** the sign-in expired or was revoked. Sign in again. A Google app with the status Testing ends each sign-in after 7 days.

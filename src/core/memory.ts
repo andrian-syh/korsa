@@ -457,17 +457,19 @@ export const addTopicEntry = locked(function addEntry(options: {
 
   const line = renderTopicLine({ id, timestamp, by: safeActor, supersedes, retracts, text: cleanText });
 
+  const cleanScalar = (v: string) => redactPrivate(normalizeLf(v)).replace(/\s+/g, ' ').trim();
+  const names = { tags: options.tags ?? [], aliases: options.aliases ?? [] };
+
   if (!fs.existsSync(fileAbs)) {
     if (supersedes.length > 0) throw new Error(`Topic "${slug}" does not exist, so it has no fact ${supersedes.join(', ')}`);
-    const cleanScalar = (v: string) => redactPrivate(normalizeLf(v)).replace(/\s+/g, ' ').trim();
     const fm: Record<string, unknown> = {
       id: slug,
       type: 'topic',
       title: options.title?.trim() ? cleanScalar(options.title) : slug,
       status: 'active',
       updated: timestamp.slice(0, 10),
-      tags: (options.tags ?? []).map(cleanScalar).filter(Boolean),
-      aliases: (options.aliases ?? []).map(cleanScalar).filter(Boolean),
+      tags: names.tags.map(cleanScalar).filter(Boolean),
+      aliases: names.aliases.map(cleanScalar).filter(Boolean),
       summary: clip(options.summary?.trim() ? cleanScalar(options.summary) : `Reference facts for ${slug}.`, 160),
     };
     const rendered = formatMarkdownWithFrontmatter(fm, line);
@@ -485,8 +487,24 @@ export const addTopicEntry = locked(function addEntry(options: {
 
   assertNoSymlinkEscape(vaultRoot, fileAbs, relPath);
   const existingRaw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
-  const { body } = parseFrontmatter(existingRaw, { strict: true, label: relPath });
+  const { data, body } = parseFrontmatter(existingRaw, { strict: true, label: relPath });
   const { entries } = parseTopicBody(body);
+  /** Adds the words this topic does not have yet, and then writes the whole file. A fact alone is only appended. */
+  const save = (newLine?: string) => {
+    const added = Object.entries(names).flatMap(([field, words]) => {
+      const present = toStringList(data[field]);
+      const lower = new Set(present.map((w) => w.toLowerCase()));
+      const fresh = words.map(cleanScalar).filter((w) => w && !lower.has(w.toLowerCase()) && lower.add(w.toLowerCase()));
+      return fresh.length > 0 ? [[field, [...present, ...fresh]] as const] : [];
+    });
+    if (added.length > 0) {
+      const rendered = formatMarkdownWithFrontmatter({ ...data, ...Object.fromEntries(added) }, newLine ? `${body.trimEnd()}\n${newLine}` : body);
+      assertNoSecrets(rendered, relPath);
+      atomicWriteFileSync(fileAbs, rendered);
+    } else if (newLine) {
+      fs.appendFileSync(fileAbs, `${existingRaw.endsWith('\n') ? '' : '\n'}${newLine}\n`);
+    }
+  };
 
   // A mistyped id would leave the old fact in place beside its correction.
   const replaced = supersededIds(entries);
@@ -505,6 +523,7 @@ export const addTopicEntry = locked(function addEntry(options: {
     if (supersedes.length > 0) {
       throw new Error(`Topic "${slug}" already contains this exact text as [id:${id}]; reword to supersede`);
     }
+    save();
     return { action: 'unchanged', id, relPath };
   }
 
@@ -514,8 +533,7 @@ export const addTopicEntry = locked(function addEntry(options: {
   }
 
   const similarTo = retracts ? undefined : findSimilarEntry(entries, cleanText, new Set(supersedes));
-  const sep = existingRaw.endsWith('\n') ? '' : '\n';
-  fs.appendFileSync(fileAbs, `${sep}${line}\n`);
+  save(line);
   return {
     action: 'appended',
     id,

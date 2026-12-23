@@ -151,7 +151,7 @@ export function render({ settings, connectable, autostart: login }, _route, app)
     h('div', { class: 'settings' },
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.appearance')), Object.keys(LOOK).map((key) => look(byKey.get(key), app))),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.general')), GENERAL.map((key) => field(byKey.get(key), app)), autostart(login, app)),
-      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), plugins(connectable, app)),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), field(byKey.get('agentProjects'), app), plugins(connectable, app)),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.limits')), h('p', { class: 'muted card-note' }, t('settings.limitsText')),
         h('details', { class: 'disclosure', id: 'limits', open: limitsOpen, ontoggle: (event) => { limitsOpen = event.target.open; } },
           h('summary', {}, icon('chevron'), t('settings.limitsShow', { count: limits.length })),

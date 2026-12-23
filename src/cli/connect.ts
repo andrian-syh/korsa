@@ -8,13 +8,14 @@ import { isTemporaryInstall } from '../core/autostart.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
 import { validateKebabSlug } from '../core/paths.js';
+import { changeSetting } from '../core/settings-store.js';
 import { losesTomlLayout, renderToml } from '../core/toml.js';
 import { buildAntigravityPlugin } from '../plugins/antigravity.js';
 import { buildClaudeCodePlugin } from '../plugins/claude-code.js';
 import { buildCodexPlugin } from '../plugins/codex.js';
 import { buildOpenCodePlugin } from '../plugins/opencode.js';
 import type { PluginOptions, PluginResult } from '../plugins/shared.js';
-import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
+import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
 
 export interface ConnectResult {
   harness: string;
@@ -173,6 +174,9 @@ export function cmdConnect(args: ParsedArgs): number {
   const vaultDir = path.resolve(stringFlag(args.flags, 'vault') ?? machine.defaultVaultDir ?? process.cwd());
   const config = loadVaultConfig(vaultDir);
   const project = stringFlag(args.flags, 'project') ?? config.defaultProject;
+  const projects = csvFlag(args.flags, 'projects');
+  const missing = projects.filter((name) => !fs.existsSync(path.join(vaultDir, 'projects', validateKebabSlug(name, 'project'))));
+  if (missing.length > 0) throw new Error(`The vault has no project ${missing.join(', ')}`);
 
   const res = connectHarnessMcp({
     harness,
@@ -182,10 +186,12 @@ export function cmdConnect(args: ParsedArgs): number {
     plugin: boolFlag(args.flags, 'plugin'),
     outDir: stringFlag(args.flags, 'out'),
   });
+  if (projects.length > 0) changeSetting({ vaultDir, homeDir }, 'agentProjects', projects.join(','));
   if (boolFlag(args.flags, 'json')) {
     console.log(JSON.stringify(res, null, 2));
   } else {
     console.log(`Connected "${res.harness}" -> ${res.configPath} (${res.status})`);
+    if (projects.length > 0) console.log(`Agents on this device may use: ${[...new Set([project, ...projects])].join(', ')}`);
     if (res.backupPath) console.log(`Backup saved at ${res.backupPath}`);
     if (res.nextSteps) console.log(['Next:', ...res.nextSteps.map((s) => `  ${s}`)].join('\n'));
     for (const w of res.warnings ?? []) console.warn(`WARN: ${w}`);

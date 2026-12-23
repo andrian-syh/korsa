@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
@@ -20,10 +22,12 @@ import {
   unitsByRef,
   type RecallKind,
 } from '../core/recall.js';
+import { KEBAB_SLUG_RE, resolvePlaneAPaths } from '../core/paths.js';
 import { assertNoSecrets } from '../core/secrets.js';
+import { getSetting } from '../core/settings-store.js';
 import { planSync } from '../core/sync-plan.js';
 import { readVaultDoc, VaultDocError } from '../core/vault-doc.js';
-import { assertAgentMayChange, assertNoSettings, deleteVaultItem, requireBase, writeVaultFile } from '../core/vault-files.js';
+import { assertAgentMayChange, assertNoSettings, deleteVaultItem, projectOfPath, requireBase, writeVaultFile } from '../core/vault-files.js';
 import { KORSA_VERSION } from '../core/version.js';
 import { resolveConflict } from '../sync/provider.js';
 import { loadConflicts } from '../sync/sync-store.js';
@@ -122,6 +126,7 @@ export const MCP_TOOLS = [
         title: { type: 'string' },
         summary: { type: 'string' },
         tags: { type: 'array', items: { type: 'string' } },
+        aliases: { type: 'array', items: { type: 'string' }, description: 'Other words a search should find this topic by, such as synonyms or words of another language' },
         shared: { type: 'boolean', description: 'Write to shared/topics instead of project topics' },
       },
       required: ['topic', 'text'],
@@ -296,12 +301,46 @@ function resolveProjectFromMeta(params: Record<string, unknown> | undefined, fal
   return fallback;
 }
 
+/** The projects an agent may use: the one it was connected to, and those the person added. Read each time, so a change needs no restart. */
+function openProjects(ctx: Pick<McpRuntimeContext, 'vaultDir' | 'project' | 'homeDir'>): string[] {
+  let added: unknown;
+  try {
+    added = getSetting(ctx, 'agentProjects').value;
+  } catch {
+    // Settings that cannot be read open nothing.
+  }
+  const { projectsDir } = resolvePlaneAPaths(ctx.vaultDir);
+  const names = typeof added === 'string' ? added.split(',').map((s) => s.trim()).filter((s) => KEBAB_SLUG_RE.test(s) && fs.existsSync(path.join(projectsDir, s))) : [];
+  return [...new Set([ctx.project, ...names])];
+}
+
+function assertOpenProject(ctx: McpRuntimeContext, project: string): string {
+  const open = openProjects(ctx);
+  if (open.includes(project)) return project;
+  throw new VaultDocError('outside-vault', `Project "${project}" is not open to agents. Open: ${open.join(', ')}. The person can add one with "korsa config set agentProjects <a,b>"`);
+}
+
+/** Files outside projects/ belong to every project. */
+function assertOpenPath(ctx: McpRuntimeContext, relPath: string): void {
+  const owner = projectOfPath(relPath);
+  if (owner !== null) assertOpenProject(ctx, owner);
+}
+
+/** Vault files without those of projects that are closed to agents. */
+function openFiles(ctx: McpRuntimeContext) {
+  const open = openProjects(ctx);
+  return listPlaneAFiles(ctx.vaultDir).filter(({ relPath }) => {
+    const owner = projectOfPath(relPath);
+    return owner === null || open.includes(owner);
+  });
+}
+
 const MAX_LISTED_FILES = 200;
 
 /** A folder, or everything, as a list. Null when the path names no folder. */
-function listFolder(vaultDir: string, folder: string): string | null {
+function listFolder(ctx: McpRuntimeContext, folder: string): string | null {
   const prefix = folder.replace(/\/+$/, '');
-  const files = listPlaneAFiles(vaultDir).filter((f) => !prefix || f.relPath.startsWith(`${prefix}/`));
+  const files = openFiles(ctx).filter((f) => !prefix || f.relPath.startsWith(`${prefix}/`));
   if (prefix && files.length === 0) return null;
   const lines = files.slice(0, MAX_LISTED_FILES).map((f) => `${f.relPath} (${f.bytes} B)`);
   if (files.length > MAX_LISTED_FILES) lines.push(`${files.length - MAX_LISTED_FILES} more. Pass a folder to see them.`);
@@ -362,7 +401,7 @@ async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
     diagnostics: compiled.allDiagnostics,
     conflictsCount: conflicts.length,
     conflicts: conflicts.map((c) => ({ relPath: c.relPath, reason: c.reason, detectedAt: c.detectedAt })),
-    files: listPlaneAFiles(ctx.vaultDir),
+    files: openFiles(ctx),
   };
 }
 
@@ -370,8 +409,22 @@ async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
 const HARNESSES_WITHOUT_APPS = new Set(['claude-code', 'codex', 'opencode', 'cursor', 'copilot']);
 const rendersMcpApps = (harness: string) => !HARNESSES_WITHOUT_APPS.has(harness);
 
-export function getVisibleMcpTools(ctx: Pick<McpRuntimeContext, 'harness'>) {
-  return rendersMcpApps(ctx.harness) ? MCP_TOOLS : MCP_TOOLS.filter((t) => !t.name.startsWith('korsa_app_'));
+/** Tools that read or write the memory of one project. */
+const PROJECT_TOOLS = new Set(['korsa_recall', 'korsa_get', 'korsa_memory_add', 'korsa_memory_patch', 'korsa_decision_add', 'korsa_handoff_set']);
+
+interface VisibleTool {
+  name: string;
+  inputSchema: ArgumentSchema;
+  [field: string]: unknown;
+}
+
+/** Offers a choice of project only when there is one, because every field costs the model tokens. */
+export function getVisibleMcpTools(ctx: McpRuntimeContext): VisibleTool[] {
+  const visible = (rendersMcpApps(ctx.harness) ? MCP_TOOLS : MCP_TOOLS.filter((t) => !t.name.startsWith('korsa_app_'))) as readonly VisibleTool[];
+  const open = openProjects(ctx);
+  if (open.length === 1) return [...visible];
+  const project = { type: 'string', enum: open, description: `Project the work belongs to. Default: ${ctx.project}` };
+  return visible.map((t) => (PROJECT_TOOLS.has(t.name) ? { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, project } } } : t));
 }
 
 /** Methods whose 2026-07-28 results must carry `ttlMs` and `cacheScope`. */
@@ -433,7 +486,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
     isNotification ? null : { jsonrpc: '2.0', id, error: { code, message } };
 
   try {
-    const project = resolveProjectFromMeta(req.params, ctx.project);
+    const requested = req.method === 'tools/call' ? (req.params?.arguments as { project?: unknown } | null | undefined)?.project : undefined;
+    const project = assertOpenProject(ctx, typeof requested === 'string' && requested.trim() ? requested.trim() : resolveProjectFromMeta(req.params, ctx.project));
 
     if (req.method === 'initialize') {
       const client = (req.params?.clientInfo as { name?: unknown } | undefined)?.name;
@@ -507,7 +561,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       if (!catalogMatch) {
         return err(-32602, `Unknown resource URI: ${uri}`);
       }
-      const memory = loadProjectMemory(ctx.vaultDir, catalogMatch[1]);
+      const memory = loadProjectMemory(ctx.vaultDir, assertOpenProject(ctx, catalogMatch[1]));
       return ok({
         contents: [
           {
@@ -581,6 +635,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           title: typeof args.title === 'string' ? args.title : undefined,
           summary: typeof args.summary === 'string' ? args.summary : undefined,
           tags: asStringArray(args.tags),
+          aliases: asStringArray(args.aliases),
         });
         refreshProjectCatalog(ctx.vaultDir, project);
         return ok({ content: [{ type: 'text', text: JSON.stringify(res) }], structuredContent: res });
@@ -654,7 +709,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
 
       if (toolName === 'korsa_file_read') {
         const relPath = typeof args.path === 'string' ? args.path.trim() : '';
-        const listed = listFolder(ctx.vaultDir, relPath);
+        if (relPath) assertOpenPath(ctx, relPath);
+        const listed = listFolder(ctx, relPath);
         if (listed !== null) return ok({ content: [{ type: 'text', text: listed || 'The vault holds no files.' }] });
         const doc = readVaultDoc(ctx.vaultDir, relPath);
         assertNoSecrets(doc.content, doc.path);
@@ -666,6 +722,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         const baseSha256 = typeof args.baseSha256 === 'string' ? args.baseSha256 : undefined;
         if (!relPath || (args.action !== 'save' && args.action !== 'delete')) return err(-32602, 'Expected path and action ("save" | "delete")');
         assertAgentMayChange(relPath);
+        assertOpenPath(ctx, relPath);
         const write = { vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, validate: vaultValidator({ ...ctx, project }, relPath) };
         if (args.action === 'delete') {
           requireBase(ctx.vaultDir, relPath, baseSha256);
@@ -678,8 +735,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       }
 
       if (toolName === 'korsa_inspector' || toolName === 'korsa_app_overview') {
-        const targetProject = typeof args.project === 'string' && args.project.trim() ? args.project.trim() : project;
-        const overview = await buildInspectorOverview(ctx, targetProject);
+        const overview = await buildInspectorOverview(ctx, project);
         const budgetLine = ctx.harness === 'claude-code'
           ? `Claude Code agents: ${overview.metrics.claudeAgentTokens ?? 0} tok`
           : `Antigravity always-on: ${overview.metrics.antigravityAggregateTokens ?? 0} tok`;
@@ -694,6 +750,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
 
       if (toolName === 'korsa_app_doc_read') {
         if (typeof args.path !== 'string') return err(-32602, 'Expected string "path"');
+        assertOpenPath(ctx, args.path);
         const doc = readVaultDoc(ctx.vaultDir, args.path);
         assertNoSecrets(doc.content, doc.path);
         const data = { path: doc.path, content: doc.content, sha256: doc.sha256, fileUri: pathToFileURL(doc.absPath).href };
@@ -706,6 +763,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         }
         // An application can offer this tool to the model, so it gets no more rights than korsa_file_change.
         assertAgentMayChange(args.path);
+        assertOpenPath(ctx, args.path);
         const saved = await writeVaultFile(
           { vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, validate: vaultValidator({ ...ctx, project }, args.path) },
           { relPath: args.path, content: args.content, baseSha256: typeof args.baseSha256 === 'string' ? args.baseSha256 : undefined },
@@ -736,6 +794,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         if (!relPath || !keep) return err(-32602, 'Expected relPath and keep ("local" | "remote")');
         // A remote version of hooks or settings would run on this device, so an agent cannot accept one.
         assertNoSettings(relPath);
+        assertOpenPath(ctx, relPath);
         const resolved = await resolveConflict({ vaultDir: ctx.vaultDir, device: ctx.device, homeDir: ctx.homeDir }, relPath, keep);
         return ok({ content: [{ type: 'text', text: JSON.stringify(resolved) }], structuredContent: resolved });
       }

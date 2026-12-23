@@ -33,7 +33,7 @@ Usage:
   korsa import <file|folder> ... [--replace] [--dry-run]
   korsa recall <query> [--limit n] [--max-tokens n] [--branch <name>] [--compact] [--refs a,b]
   korsa mcp
-  korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--out <dir>]
+  korsa connect <antigravity|claude-code|codex|opencode> [--plugin] [--projects a,b] [--out <dir>]
   korsa cloud <login|logout|status|sync|conflicts|resolve> ...
   korsa git <connect|status|sync|install-hooks|check-commit> ...
   korsa ui [--port 4377] [--no-open]

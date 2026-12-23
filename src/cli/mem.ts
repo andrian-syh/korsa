@@ -31,7 +31,7 @@ export function cmdMem(args: ParsedArgs): number {
     console.log(
       [
         'Usage:',
-        '  korsa mem add --topic <slug> "<text>" [--tags a,b] [--shared] [--supersedes id]',
+        '  korsa mem add --topic <slug> "<text>" [--tags a,b] [--aliases a,b] [--shared] [--supersedes id]',
         '  korsa mem patch --topic <slug> --supersedes <id> "<replacement text>"',
         '  korsa mem retract --topic <slug> --supersedes <id> "<reason>"',
         '  korsa mem compact --topic <slug> [--shared]',

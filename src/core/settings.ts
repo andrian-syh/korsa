@@ -47,6 +47,7 @@ export interface Setting {
 export const HARNESS_IDS = ['claude-code', 'antigravity', 'codex', 'opencode', 'cursor', 'copilot'] as const;
 
 const SLUG: SettingType = { kind: 'text', pattern: KEBAB_SLUG_RE, hint: 'lowercase letters, digits, and hyphens' };
+const SLUG_LIST = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\s*,\s*[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
 const REF: SettingType = { kind: 'text', pattern: /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/, hint: 'a Git name such as "main"' };
 
 const vault = (key: string, type: SettingType, description: string, value?: SettingValue): Setting =>
@@ -96,6 +97,8 @@ export const SETTINGS: readonly Setting[] = [
   device('deviceId', SLUG, 'Name of this device in memory and sync'),
   device('author', { kind: 'text' }, 'Your name'),
   device('defaultVaultDir', { kind: 'text' }, 'Vault used when a command names none'),
+
+  device('agentProjects', { kind: 'text', pattern: SLUG_LIST, hint: 'project names separated by commas' }, 'More projects that agents may use, besides the one they are connected to'),
 
   device('autoSyncMinutes', { kind: 'integer', min: 0 }, 'Minutes between syncs while the dashboard runs. 0 turns automatic sync off', 0),
 

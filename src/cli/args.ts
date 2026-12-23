@@ -26,6 +26,7 @@ const VALUE_FLAGS = new Set([
   'vault',
   'workspace',
   'project',
+  'projects',
   'target',
   'targets',
   'scope',

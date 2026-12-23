@@ -20,7 +20,7 @@ Commands exit `0` on success and `1` on an error or a failed check.
 | :--- | :--- |
 | `korsa init [dir]` | Creates a vault. `--sync gdrive,git` to turn on sync, `--project`, `--name`, `--targets a,b`, `--force` to rewrite the starter files, never `korsa.yaml` |
 | `korsa setup` | Saves the device name, author, and default vault. `--device-id`, `--by`, `--sync gdrive,git\|none`, `--connect a,b`, `--yes` to skip the questions |
-| `korsa connect <agent>` | Adds the MCP server to an agent: `claude-code`, `antigravity`, `codex`, or `opencode`. `--plugin` installs the plugin, `--out <dir>` changes its folder |
+| `korsa connect <agent>` | Adds the MCP server to an agent: `claude-code`, `antigravity`, `codex`, or `opencode`. `--plugin` installs the plugin, `--out <dir>` changes its folder. `--project` is the project the agent uses by default, and `--projects a,b` saves in `agentProjects` which others it may use |
 | `korsa config list` | Shows every setting, its value, and what it does |
 | `korsa config get <key>` | Prints one value |
 | `korsa config set <key> <value>` | Changes one. Lists use commas; switches take `on` or `off` |
@@ -53,7 +53,7 @@ These options apply to all five unless noted:
 
 | Command | What it does |
 | :--- | :--- |
-| `korsa mem add --topic <slug> "<fact>"` | Adds one fact. `--tags a,b`, `--shared` for all projects, `--supersedes <id>`. For a new topic: `--title`, `--summary`, `--aliases a,b` |
+| `korsa mem add --topic <slug> "<fact>"` | Adds one fact. `--tags a,b`, `--shared` for all projects, `--supersedes <id>`. `--aliases a,b` for other words to find the topic by. For a new topic: `--title`, `--summary` |
 | `korsa mem patch --topic <slug> --supersedes <id> "<fact>"` | Adds a correction and marks the old entry as superseded |
 | `korsa mem retract --topic <slug> --supersedes <id> "<reason>"` | Takes a wrong fact back without a new one |
 | `korsa mem compact --topic <slug>` | Removes superseded entries |
@@ -186,7 +186,7 @@ These live in `korsa.yaml` and travel with the vault:
 
 The sync mode follows from the providers: none keeps the vault on this device, one syncs every folder, and two share the vault by folder. No file has two owners, and `korsa.yaml` belongs to the owner of `core`. Memory is saved locally in every mode and has no switch.
 
-These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, `autoSyncMinutes` (how often a running dashboard syncs, `0` for never), and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`. `ui.guide` shows the setup guide on the Overview page; `korsa config unset ui.guide` brings it back.
+These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, `agentProjects` (more projects that agents may use, separated by commas), `autoSyncMinutes` (how often a running dashboard syncs, `0` for never), and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`. `ui.guide` shows the setup guide on the Overview page; `korsa config unset ui.guide` brings it back.
 
 ## Size limits
 

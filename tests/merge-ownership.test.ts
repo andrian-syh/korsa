@@ -19,7 +19,7 @@ function setup(t: TestContext) {
   const cli = (cmd: string, ...extra: string[]) =>
     runCli([cmd, '--vault', vault, '--workspace', workspace, '--home', home, ...extra]);
   const servers = (...ids: string[]) =>
-    put(vault, 'projects/demo/mcp.yaml', `servers:\n${ids.map((id) => `  ${id}:\n    transport: stdio\n    command: ${id}\n    env: { B: "1", A: "2" }\n`).join('')}`);
+    put(vault, 'shared/mcp.yaml', `servers:\n${ids.map((id) => `  ${id}:\n    transport: stdio\n    command: ${id}\n    env: { B: "1", A: "2" }\n`).join('')}`);
   return { vault, workspace, home, put, json, cli, servers };
 }
 
@@ -96,7 +96,7 @@ test('Global sync removes a server it added to ~/.claude.json', async (t) => {
   put(home, '.claude.json', JSON.stringify({ userID: 'u', mcpServers: { mine: { command: 'm' } } }));
   assert.equal(await cli('sync', '--global', '--target', 'claude-code'), 0);
   assert.ok(json('.claude.json', home).mcpServers.korsa);
-  fs.unlinkSync(path.join(vault, 'shared/mcp.yaml'));
+  fs.unlinkSync(path.join(vault, 'projects/demo/mcp.yaml'));
   assert.equal(await cli('sync', '--global', '--target', 'claude-code'), 0);
   assert.deepEqual(json('.claude.json', home), { userID: 'u', mcpServers: { mine: { command: 'm' } } });
 });
@@ -128,7 +128,7 @@ test('Codex config keeps the commented original as .bak across later syncs', asy
 test('.mcp.json omits servers whose harnesses all have their own MCP file', async (t) => {
   const { vault, put, json, cli } = setup(t);
   const server = (id: string, harnesses: string) => `  ${id}:\n    transport: stdio\n    command: x\n    harnesses: ${harnesses}\n`;
-  put(vault, 'projects/demo/mcp.yaml', `servers:\n${server('codex-only', '[codex]')}${server('claude-only', '[claude-code]')}${server('tier-two', '[windsurf]')}`);
+  put(vault, 'shared/mcp.yaml', `servers:\n${server('codex-only', '[codex]')}${server('claude-only', '[claude-code]')}${server('tier-two', '[windsurf]')}`);
   await cli('sync');
   assert.deepEqual(Object.keys(json('.mcp.json').mcpServers), ['claude-only', 'korsa', 'tier-two']);
   assert.deepEqual(Object.keys(json('.cursor/mcp.json').mcpServers), ['korsa']);

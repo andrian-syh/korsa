@@ -32,6 +32,9 @@ export const isRemovable = (relPath: string) => relPath !== 'korsa.yaml' && !isD
 /** The name without case and look-alike letters: macOS opens `hooks.yaml` under a name with a long s (U+017F). */
 const foldedName = (relPath: string) => validatePortableRelPath(relPath).normalize('NFKC').toLowerCase();
 
+/** The project that owns a path, or null for a path outside projects/. */
+export const projectOfPath = (relPath: string): string | null => /^projects\/([^/]+)/.exec(foldedName(relPath))?.[1] ?? null;
+
 /**
  * Throws when an agent must not change the file itself. Memory has its own tools, which keep every
  * line, and an agent that could write settings or commands could give itself more rights.
