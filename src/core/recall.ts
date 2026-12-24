@@ -28,6 +28,8 @@ export interface RecallOptions {
   maxTokens?: number;
   branch?: string;
   kinds?: RecallKind[];
+  /** Also finds words that only start with a query word, for a search that runs while a person types. */
+  prefix?: boolean;
 }
 
 const K1 = 1.2;
@@ -103,28 +105,23 @@ export function buildRecallUnits(memory: LoadedProjectMemory): RecallUnit[] {
 }
 
 export function recall(units: readonly RecallUnit[], query: string, options: RecallOptions = {}): RecallHit[] {
-  const { limit = 5, maxTokens = 2000, branch, kinds } = options;
+  const { limit = 5, maxTokens = 2000, branch, kinds, prefix = false } = options;
   const terms = [...new Set(tokenize(query))];
   if (terms.length === 0) return [];
 
   const pool = kinds ? units.filter((u) => kinds.includes(u.kind)) : units;
   const docs = pool.map((u) => tokenize(u.searchText));
   const avgLen = docs.reduce((sum, d) => sum + d.length, 0) / Math.max(1, docs.length);
-  const df = new Map<string, number>();
-  for (const d of docs) {
-    for (const t of new Set(d)) df.set(t, (df.get(t) ?? 0) + 1);
-  }
+  const counts = docs.map((d) => terms.map((term) => d.filter((t) => (prefix ? t.startsWith(term) : t === term)).length));
+  const df = terms.map((_, i) => counts.filter((c) => c[i] > 0).length);
 
   const scored: RecallHit[] = [];
   pool.forEach((unit, idx) => {
     const doc = docs[idx];
-    const tf = new Map<string, number>();
-    for (const t of doc) tf.set(t, (tf.get(t) ?? 0) + 1);
     let score = 0;
-    for (const term of terms) {
-      const f = tf.get(term);
+    for (const [i, f] of counts[idx].entries()) {
       if (!f) continue;
-      const n = df.get(term) ?? 0;
+      const n = df[i];
       const idf = Math.log(1 + (pool.length - n + 0.5) / (n + 0.5));
       score += idf * ((f * (K1 + 1)) / (f + K1 * (1 - B + (B * doc.length) / avgLen)));
     }

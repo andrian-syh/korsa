@@ -4,6 +4,20 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Changed
+
+- The search on the Memory page finds a word by its start, so results appear while you type.
+
+### Fixed
+
+- Topics, rules, skills, and agents open as fast as other files. Before, korsa read the whole vault for each one.
+- A rename or delete no longer names files of other projects that link to a topic with the same name.
+- The search on the Memory page shows all of its 20 results. Before, long results could push others out without a word.
+- A file opened from another page is always visible in the list on the Files page, also when a filter was left there.
+- A new vault no longer starts with a warning about a link in its own `memory-hygiene` skill.
+
 ## [1.0.0-beta.4] - 2026-12-23
 
 ### Added

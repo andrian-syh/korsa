@@ -203,7 +203,7 @@ export default {
   'memory.log.decision': 'Decision',
   'memory.log.todo': 'To do',
   'memory.none': 'Nothing matches “{query}”',
-  'memory.noneText': 'Try fewer or different words. Search matches whole words, not parts of them.',
+  'memory.noneText': 'Try fewer or different words. Search finds the start of a word, not its middle.',
   'memory.kind.topic': 'Fact',
   'memory.kind.decision': 'Decision',
   'memory.kind.working': 'Handoff',

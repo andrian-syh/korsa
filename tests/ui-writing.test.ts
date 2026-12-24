@@ -8,6 +8,7 @@ import { initVault } from '../src/cli/init.js';
 import { keepVersions, listDeleted, listVersions, MAX_VERSIONS, readVersion } from '../src/core/history.js';
 import { addTopicEntry, loadProjectMemory, parseHandoffBody } from '../src/core/memory.js';
 import { resolvePlaneBPaths } from '../src/core/paths.js';
+import { buildRecallUnits, recall } from '../src/core/recall.js';
 import { startUiServer } from '../src/ui/server.js';
 import { signIn } from './helpers/sign-in.js';
 
@@ -143,6 +144,33 @@ test('Files are created, renamed, deleted, and restored with their history', asy
   assert.equal((await post('/api/files/restore', { path: 'core/profile.md', version: versions[0].id })).status, 200);
   assert.equal(read('core/profile.md'), 'Follow rule `api-style`.\n');
   assert.equal(readVersion(ctx, 'core/profile.md', listVersions(ctx, 'core/profile.md')[0].id)?.toString(), 'second\n');
+});
+
+test('Links come from files that can mean the item, and opening a file does not look for them', async (t) => {
+  const { vault, home, put } = setup(t);
+  const { get } = await openUi(t, vault, home);
+  const topic = (project: string) => `projects/${project}/topics/traps.md`;
+  for (const project of ['demo', 'other']) {
+    addTopicEntry({ vaultDir: vault, project, topic: 'traps', text: `Trap of ${project}`, actor: 'a' });
+    put(`projects/${project}/invariants.md`, 'Read topic `traps`.\n');
+  }
+  put('core/profile.md', 'See `traps#a1b2c3`.\n');
+  const links = async (p: string) => (await get(`/api/links?path=${p}`)).data.linkedFrom;
+  assert.deepEqual(await links(topic('demo')), ['core/profile.md', 'projects/demo/invariants.md']);
+  assert.deepEqual(await links(topic('other')), ['core/profile.md', 'projects/other/invariants.md']);
+  assert.deepEqual(await links('core/profile.md'), []);
+  assert.ok(!('linkedFrom' in (await get(`/api/doc?path=${topic('demo')}`)).data));
+});
+
+test('The memory search finds the start of a word and leaves out no result', async (t) => {
+  const { vault, home } = setup(t);
+  const { get } = await openUi(t, vault, home);
+  for (const n of [1, 2, 3, 4]) addTopicEntry({ vaultDir: vault, project: 'demo', topic: 'items', text: `Inventory ${n} ${`word${n} `.repeat(900)}`, actor: 'a' });
+  const hits = async (q: string) => ((await get(`/api/recall?limit=20&q=${q}`)).data.hits as unknown as unknown[]).length;
+  assert.deepEqual([await hits('invent'), await hits('inventory'), await hits('ventory')], [4, 4, 0]);
+  // Agents and the command line still match whole words.
+  const units = buildRecallUnits(loadProjectMemory(vault, 'demo'));
+  assert.deepEqual([recall(units, 'invent').length, recall(units, 'inventory').length > 0], [0, true]);
 });
 
 test('Two broken files can be repaired one after the other', async (t) => {

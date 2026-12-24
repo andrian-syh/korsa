@@ -1,5 +1,6 @@
 // Create, rename, delete, and restore vault items. The command line and the dashboard both call these.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
 import { listDeleted, listVersions, moveHistory, readVersion } from './history.js';
@@ -83,15 +84,20 @@ function requireBytes(vaultDir: string, relPath: string): Buffer {
   return bytes;
 }
 
-/** Files that link to an item, so a rename or delete can name what it breaks. */
+/** Files that link to an item, so a rename or delete can name what it breaks. A project never reads the files of another one. */
 export function findLinks(vaultDir: string, relPath: string): string[] {
   const item = itemOf(relPath);
   if (!item) return [];
   const own = new Set(filesOf(vaultDir, relPath));
   const link = `${item.kind} \`${item.slug}\``;
+  const owner = projectOfPath(relPath);
   return listPlaneAFiles(vaultDir).filter((f) => {
     if (own.has(f.relPath) || f.bytes > MAX_DOC_BYTES || isDerivedCatalogRelPath(f.relPath) || !isTextFile(f.relPath)) return false;
-    const text = readVaultBytes(vaultDir, f.relPath)?.toString('utf8') ?? '';
+    const reader = projectOfPath(f.relPath);
+    if (owner && reader && owner !== reader) return false;
+    // The listing holds only real files of the vault, so the checks of readVaultBytes would only cost time.
+    const abs = path.join(vaultDir, f.relPath);
+    const text = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
     if (text.includes(link) || (item.kind === 'topic' && text.includes(`\`${item.slug}#`))) return true;
     if (item.kind !== 'skill' || itemOf(f.relPath)?.kind !== 'agent') return false;
     const { skills } = parseFrontmatter(text).data;

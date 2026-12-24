@@ -3,6 +3,7 @@ import { t } from './i18n.js';
 
 const closedGroups = new Set();
 const filters = new Map();
+const lastActive = new Map();
 
 /**
  * Filterable list of links in collapsible groups.
@@ -43,6 +44,14 @@ export function fileList({ id, label, groups, activePath }) {
     }
     count.textContent = needle ? t('list.count', { shown, total: rows.length }) : '';
   };
+  if (activePath && activePath !== lastActive.get(id)) {
+    // A file opened from another page must not stay hidden behind an old filter or in a closed group.
+    if (!activePath.toLowerCase().includes((filters.get(id) ?? '').trim().toLowerCase())) filters.delete(id);
+    const holder = groups.find((g) => g.items.some((item) => item.path === activePath));
+    if (holder) closedGroups.delete(`${id}:${holder.name}`);
+  }
+  lastActive.set(id, activePath);
+
   const input = h('input', { class: 'input', type: 'search', id: `${id}-filter`, name: 'filter', placeholder: t('list.filter'), 'aria-label': label, autocomplete: 'off', spellcheck: 'false', oninput: apply });
   input.value = filters.get(id) ?? '';
   apply();

@@ -17,7 +17,7 @@ export const MEMORY_GUIDE = [
   '## Memory',
   '',
   '1. Search before you add. Correct the entry that exists instead of adding a second one.',
-  '2. Write one fact per entry, in a sentence that makes sense alone. Leave out credentials and paths of one device. Give a topic `aliases` for other words people search by.',
+  '2. Write one fact per entry, in a sentence that makes sense alone. Leave out credentials and paths of one device. Put other words people search for a topic by in its `aliases`.',
   '3. Record a choice with its reason as a decision. Name the decision it replaces.',
   '4. When the tools offer `project`, or the vault has several, name the project the work belongs to (`--project <slug>` in a command). Ask when it is unclear.',
   '5. Update the handoff before a session of several steps ends.',

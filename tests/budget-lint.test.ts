@@ -126,3 +126,10 @@ test('lintVault catches device paths, deep skill references, and stale working h
     fs.rmSync(vault, { recursive: true, force: true });
   }
 });
+
+test('A new vault has no broken links', (t) => {
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-new-'));
+  t.after(() => fs.rmSync(vault, { recursive: true, force: true }));
+  initVault({ vaultDir: vault, project: 'demo' });
+  assert.deepEqual(lintVault(loadCanonicalIR({ vaultDir: vault, project: 'demo' })).filter((d) => d.code === 'LINK_UNRESOLVED'), []);
+});

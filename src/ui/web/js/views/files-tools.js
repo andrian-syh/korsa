@@ -15,7 +15,7 @@ const viewLink = (path, view, params = {}) => `${link('files', path)}?${new URLS
 export async function loadTool({ path, params }) {
   const view = params.get('view');
   if (!path) return view === 'deleted' ? { view, ...(await get('/api/files/deleted')) } : ['new', 'import', 'export'].includes(view) ? { view, params } : null;
-  if (view === 'rename') return { view };
+  if (view === 'rename') return { view, ...(await get('/api/links', { path })) };
   if (view !== 'history') return null;
   const { versions } = await get('/api/history', { path });
   const chosen = versions.find((v) => v.id === params.get('version')) ?? versions[0];
@@ -48,13 +48,13 @@ function newItem(app) {
   }))];
 }
 
-function rename(doc, app) {
+function rename(doc, { linkedFrom: links }, app) {
   const back = link('files', doc.path);
   const heading = head(t('files.renameTitle', { name: doc.item?.slug ?? doc.path }), back, t('files.backToFile'));
   if (!doc.item) return [heading, empty(t('files.fixedName'), t('files.fixedNameText'))];
   if (getDraft(doc.path)) return [heading, empty(t('files.saveFirst'), t('files.saveFirstText'), h('a', { class: 'btn', href: back }, t('files.backToFile')))];
   return [heading, h('div', { class: 'detail-scroll' },
-    doc.linkedFrom.length > 0 && notice('warn', t('files.linkedRename', { files: listOf(doc.linkedFrom) })),
+    links.length > 0 && notice('warn', t('files.linkedRename', { files: listOf(links) })),
     form({
       nested: true, id: `rename-${doc.path}`, label: t('files.rename'), cancel: back,
       fields: [{ name: 'name', label: t('files.newName'), help: t('files.nameHelp'), value: doc.item.slug }],
@@ -116,13 +116,15 @@ function deleted(files, app) {
 const pane = (title, content) => [head(title, link('files'), t('files.all')), h('div', { class: 'detail-scroll' }, content)];
 
 export function renderTool(tool, doc, files, app) {
-  return { new: () => newItem(app), import: () => pane(t('files.import'), importView(app)), export: () => pane(t('files.export'), exportForm(files, tool.params, app)), deleted: () => deleted(tool.files, app), rename: () => rename(doc, app), history: () => history(doc, tool, app) }[tool.view]();
+  return { new: () => newItem(app), import: () => pane(t('files.import'), importView(app)), export: () => pane(t('files.export'), exportForm(files, tool.params, app)), deleted: () => deleted(tool.files, app), rename: () => rename(doc, tool, app), history: () => history(doc, tool, app) }[tool.view]();
 }
 
 async function remove(doc, app) {
+  // Without the list the question still stands, and the answer to the delete names the links.
+  const { linkedFrom: links } = await get('/api/links', { path: doc.path }).catch(() => ({ linkedFrom: [] }));
   const parts = [
     t(doc.item?.kind === 'skill' ? 'files.deleteSkillText' : 'files.deleteText', { path: doc.path }),
-    doc.linkedFrom?.length ? t('files.linkedDelete', { files: listOf(doc.linkedFrom) }) : '',
+    links.length ? t('files.linkedDelete', { files: listOf(links) }) : '',
     getDraft(doc.path) ? t('files.deleteDraft') : '',
   ];
   if (!(await confirmAction({ title: t('files.deleteTitle'), body: parts.filter(Boolean).join(' '), confirmLabel: t('files.delete'), cancelLabel: t('common.cancel') }))) return;
@@ -141,7 +143,7 @@ async function remove(doc, app) {
 export const fileActions = (doc, app) => h('div', { class: 'file-tools' },
   !doc.error && h('a', { href: viewLink(doc.path, 'history') }, t('files.history')),
   doc.item && h('a', { href: viewLink(doc.path, 'rename') }, t('files.rename')),
-  doc.removable && h('button', { type: 'button', class: 'link-button', onclick: () => remove(doc, app) }, t('files.delete')));
+  doc.removable && actionButton(t('files.delete'), t('files.delete'), () => remove(doc, app), { class: 'link-button' }));
 
 export const pageActions = () => h('div', { class: 'actions' },
   h('a', { class: 'btn', href: `${link('files')}?view=deleted` }, t('files.deleted')),

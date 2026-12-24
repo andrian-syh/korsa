@@ -295,10 +295,12 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         readOnly: isDerivedCatalogRelPath(doc.path),
         removable: isRemovable(doc.path),
         item: itemOf(doc.path),
-        linkedFrom: findLinks(ctx.vaultDir, doc.path),
       },
     };
   },
+
+  // Reads the whole vault, so only the pages that show links ask for it.
+  'GET /api/links': (ctx, { query }) => ({ body: { linkedFrom: findLinks(ctx.vaultDir, query.get('path') ?? '') } }),
 
   'PUT /api/doc': async (ctx, { body, ifMatch }) => {
     const { path: relPath, content } = body;
@@ -433,7 +435,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     const q = (query.get('q') ?? '').trim();
     const project = projectOf(ctx);
     const limit = Math.min(20, Math.max(1, Number(query.get('limit') ?? '5') || 5));
-    const hits = q ? recall(buildRecallUnits(loadProjectMemory(ctx.vaultDir, project)), q, { limit }) : [];
+    const hits = q ? recall(buildRecallUnits(loadProjectMemory(ctx.vaultDir, project)), q, { limit, maxTokens: Infinity, prefix: true }) : [];
     return { body: { project, query: q, hits } };
   },
 
