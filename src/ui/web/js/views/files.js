@@ -10,7 +10,7 @@ const savedAt = new Map();
 
 export async function load(route) {
   const { path } = route;
-  const [{ files }, doc, tool] = await Promise.all([
+  const [library, doc, tool] = await Promise.all([
     get('/api/library'),
     // A file that cannot open must not take the list away with it.
     path ? get('/api/doc', { path }).catch((err) => {
@@ -19,7 +19,7 @@ export async function load(route) {
     }) : null,
     loadTool(route),
   ]);
-  return { files, doc, tool };
+  return { library, doc, tool };
 }
 
 /** Groups follow the vault: settings, then everything global, per project, shared, and skills. */
@@ -138,12 +138,12 @@ function detail(doc, app) {
   ];
 }
 
-export function render({ files, doc, tool }, _route, app) {
-  const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, files, app) : detail(doc, app);
+export function render({ library, doc, tool }, _route, app) {
+  const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, library, app) : detail(doc, app);
   return h('div', {},
     pageHead(t('nav.files'), t('files.text'), pageActions()),
     h('div', { class: `split ${doc || tool ? 'has-selection' : ''}` },
-      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(files), activePath: doc?.path }),
+      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(library.files), activePath: doc?.path }),
       h('section', { class: 'card detail', 'aria-label': t('files.selected') }, shown)));
 }
 

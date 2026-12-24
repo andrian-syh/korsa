@@ -119,7 +119,7 @@ test('Reduced motion stops everything that moves, from one place', () => {
 test('Every message key in the client exists, and every message is used', async () => {
   const messages = ((await import(pathToFileURL(path.join(WEB_DIR, 'js', 'locales', 'en.js')).href)) as { default: Record<string, unknown> }).default;
   const code = urls('.js').filter((u) => !u.includes('/locales/')).map(text).join('\n');
-  const literal = new Set([...code.matchAll(/'([a-z]+(?:\.[A-Za-z-]+)+)'/g)].map((m) => m[1]).filter((k) => /^(nav|common|shell|error|compile|overview|severity|meter|badge|list|memory|files|output|sync|mode|agent|settings|form|scope|guide|update)\./.test(k)));
+  const literal = new Set([...code.matchAll(/'([a-z]+(?:\.[A-Za-z-]+)+)'/g)].map((m) => m[1]).filter((k) => /^(nav|common|shell|error|compile|overview|severity|meter|badge|list|memory|files|output|sync|mode|agent|settings|form|scope|guide|update|project)\./.test(k)));
   for (const key of literal) assert.ok(key in messages, `missing message ${key}`);
   // `prefix.${name}` keys are built from data, so a message counts as used when a template can produce it.
   const templates = [...code.matchAll(/`([a-z]+\.[^`]*\$\{[^`]*)`/g)].map((m) => new RegExp(`^${m[1].split(/\$\{[^}]*\}/).map((s) => s.replaceAll('.', '\\.')).join('.+')}$`));

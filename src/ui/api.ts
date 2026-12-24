@@ -14,10 +14,11 @@ import {
   refreshProjectCatalog, supersededIds, liveEntries, writeWorkingHandoff,
 } from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
-import { isDerivedCatalogRelPath, listPlaneAFiles } from '../core/plane-a.js';
+import { isDerivedCatalogRelPath, listPlaneAFiles, listProjects } from '../core/plane-a.js';
 import { buildRecallUnits, recall } from '../core/recall.js';
 import { changeSetting, getSetting, listSettings } from '../core/settings-store.js';
 import type { SettingValue } from '../core/settings.js';
+import { compareAscii } from '../core/sort.js';
 import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
 import { KORSA_VERSION } from '../core/version.js';
 import type { DriftReport, KorsaVaultConfig, SyncProviderId } from '../core/types.js';
@@ -144,6 +145,29 @@ const unquoteEtag = (value: string | undefined) => value?.replace(/^"|"$/g, '');
 
 const projectOf = (ctx: ApiContext) => ctx.project ?? loadVaultConfig(ctx.vaultDir).defaultProject;
 
+/** Every project a person can look at. The default one may have no files yet. */
+const projectsOf = (ctx: ApiContext) => [...new Set([...listProjects(ctx.vaultDir), projectOf(ctx)])].sort(compareAscii);
+
+/** The project a page shows. A bookmark can name one that is gone, and then it shows the default. */
+function shownProject(ctx: ApiContext, query: URLSearchParams): string {
+  const name = query.get('project');
+  return name && projectsOf(ctx).includes(name) ? name : projectOf(ctx);
+}
+
+/** The project a change goes to. A wrong name is refused, so that nothing lands in another project. */
+function namedProject(ctx: ApiContext, body: Record<string, unknown>): string {
+  return body.project === undefined ? projectOf(ctx) : oneOf(body, 'project', projectsOf(ctx));
+}
+
+/** Projects for the Files page, which must open even when korsa.yaml cannot be read. */
+function libraryProjects(ctx: ApiContext): { project: string | null; projects: string[] } {
+  try {
+    return { project: projectOf(ctx), projects: projectsOf(ctx) };
+  } catch {
+    return { project: null, projects: listProjects(ctx.vaultDir) };
+  }
+}
+
 function text(body: Record<string, unknown>, name: string): string {
   const value = body[name];
   if (typeof value !== 'string' || !value.trim()) throw new ApiError(400, 'bad-request', `Expected text in "${name}"`);
@@ -178,8 +202,8 @@ async function changeFiles<T>(ctx: ApiContext, relPath: string, run: (write: Vau
 }
 
 /** Runs one memory operation in the queue, as `korsa mem` does. */
-async function changeMemory<T>(ctx: ApiContext, run: (base: { vaultDir: string; homeDir: string; project: string }) => T): Promise<ApiResponse> {
-  const project = projectOf(ctx);
+async function changeMemory<T>(ctx: ApiContext, input: Record<string, unknown>, run: (base: { vaultDir: string; homeDir: string; project: string }) => T): Promise<ApiResponse> {
+  const project = namedProject(ctx, input);
   const body = await ctx.enqueue(async () => {
     const result = run({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, project });
     refreshProjectCatalog(ctx.vaultDir, project);
@@ -281,7 +305,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   },
 
   'GET /api/library': (ctx) => ({
-    body: { files: listPlaneAFiles(ctx.vaultDir).map((f) => ({ ...f, readOnly: isDerivedCatalogRelPath(f.relPath) })) },
+    body: { files: listPlaneAFiles(ctx.vaultDir).map((f) => ({ ...f, readOnly: isDerivedCatalogRelPath(f.relPath) })), ...libraryProjects(ctx) },
   }),
 
   'GET /api/doc': (ctx, { query }) => {
@@ -321,7 +345,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
 
   'POST /api/files': (ctx, { body }) => {
     const kind = oneOf(body, 'kind', NEW_ITEM_KINDS);
-    const project = kind === 'skill' || oneOf(body, 'scope', SCOPES) === 'shared' ? undefined : projectOf(ctx);
+    const project = kind === 'skill' || oneOf(body, 'scope', SCOPES) === 'shared' ? undefined : namedProject(ctx, body);
     return changeFiles(ctx, '', (write) => createVaultItem(write, { kind, slug: text(body, 'slug'), description: text(body, 'description'), project }));
   },
 
@@ -348,14 +372,14 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   'GET /api/export': (ctx, { query }) => {
     const params = Object.fromEntries(query);
     const shape = oneOf(params, 'shape', EXPORT_SHAPES);
-    const exported = collectExport({ vaultDir: ctx.vaultDir, scope: oneOf(params, 'scope', EXPORT_SCOPES), project: projectOf(ctx), paths: query.getAll('path') });
+    const exported = collectExport({ vaultDir: ctx.vaultDir, scope: oneOf(params, 'scope', EXPORT_SCOPES), project: namedProject(ctx, params), paths: query.getAll('path') });
     return { body: null, download: { name: exportName(exported, shape), content: packExport(exported, shape) } };
   },
 
   'POST /api/import': async (ctx, { body }) => {
     const files = Array.isArray(body.files) ? (body.files as Array<Record<string, unknown>>) : [];
     if (files.length === 0) throw new ApiError(400, 'bad-request', 'Expected { files: [{ path, base64 }] }');
-    const project = projectOf(ctx);
+    const project = namedProject(ctx, body);
     const options = {
       uploads: files.map((f) => ({ path: text(f, 'path'), content: Buffer.from(typeof f.base64 === 'string' ? f.base64 : '', 'base64') })),
       project,
@@ -369,13 +393,14 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     return { body: result };
   },
 
-  'GET /api/memory': (ctx) => {
-    const { project, topics, decisions, working, recall: logs } = loadProjectMemory(ctx.vaultDir, projectOf(ctx));
+  'GET /api/memory': (ctx, { query }) => {
+    const { project, topics, decisions, working, recall: logs } = loadProjectMemory(ctx.vaultDir, shownProject(ctx, query));
     const { device } = ctx;
     const mine = working.find((w) => w.device === device);
     return {
       body: {
         project,
+        projects: projectsOf(ctx),
         device,
         topics: topics.map((t) => {
           const replaced = supersededIds(t.entries);
@@ -394,24 +419,24 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   },
 
   'POST /api/memory/fact': (ctx, { body }) =>
-    changeMemory(ctx, (base) => addTopicEntry({
+    changeMemory(ctx, body, (base) => addTopicEntry({
       ...base, topic: text(body, 'topic'), text: text(body, 'text'), scope: oneOf(body, 'scope', SCOPES),
       title: body.title === undefined ? undefined : text(body, 'title'),
       supersedes: list(body, 'supersedes'), retract: body.retract === true, actor: `${UI_HARNESS}:${ctx.device}`,
     })),
 
   'POST /api/memory/compact': (ctx, { body }) =>
-    changeMemory(ctx, (base) => compactTopic({ ...base, topic: text(body, 'topic'), scope: oneOf(body, 'scope', SCOPES) })),
+    changeMemory(ctx, body, (base) => compactTopic({ ...base, topic: text(body, 'topic'), scope: oneOf(body, 'scope', SCOPES) })),
 
   'POST /api/memory/decision': (ctx, { body }) =>
-    changeMemory(ctx, (base) => createDecision({
+    changeMemory(ctx, body, (base) => createDecision({
       ...base, slug: text(body, 'slug'), title: text(body, 'title'), summary: text(body, 'title'), context: text(body, 'context'),
       decision: text(body, 'decision'), optionsConsidered: list(body, 'options'), consequences: list(body, 'consequences'),
       supersedes: list(body, 'supersedes'), scope: oneOf(body, 'scope', SCOPES), actor: `${UI_HARNESS}:${ctx.device}`,
     })),
 
   'POST /api/memory/handoff': (ctx, { body, ifMatch }) =>
-    changeMemory(ctx, (base) => {
+    changeMemory(ctx, body, (base) => {
       const { device } = ctx;
       // An agent on this device may have replaced the handoff while the form was open.
       const current = readVaultBytes(ctx.vaultDir, `projects/${base.project}/working/${device}.md`);
@@ -427,13 +452,13 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     }),
 
   'POST /api/memory/log': (ctx, { body }) =>
-    changeMemory(ctx, (base) => appendRecallLog({
+    changeMemory(ctx, body, (base) => appendRecallLog({
       ...base, device: ctx.device, harness: UI_HARNESS, text: text(body, 'text'), kind: oneOf(body, 'kind', ['fact', 'gotcha', 'decision', 'todo']),
     })),
 
   'GET /api/recall': (ctx, { query }) => {
     const q = (query.get('q') ?? '').trim();
-    const project = projectOf(ctx);
+    const project = shownProject(ctx, query);
     const limit = Math.min(20, Math.max(1, Number(query.get('limit') ?? '5') || 5));
     const hits = q ? recall(buildRecallUnits(loadProjectMemory(ctx.vaultDir, project)), q, { limit, maxTokens: Infinity, prefix: true }) : [];
     return { body: { project, query: q, hits } };

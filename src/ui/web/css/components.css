@@ -161,7 +161,8 @@
   /* With a mouse the list matches the page. Touch devices and Firefox keep their own list. */
   @media (pointer: fine) {
     @supports (appearance: base-select) {
-      select.input { display: flex; align-items: center; appearance: base-select; }
+      /* The text ends before the arrow. */
+      select.input { display: flex; align-items: center; appearance: base-select; overflow: clip; overflow-clip-margin: content-box; }
       select.input::picker-icon { display: none; }
       select.input::picker(select) {
         appearance: base-select;

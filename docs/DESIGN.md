@@ -15,6 +15,7 @@ The look is plain and modern: one sans-serif typeface, calm surfaces, and one ac
 | `src/ui/web/js/main.js` | Router, refresh, and the `VIEWS` table |
 | `src/ui/web/js/views/` | One module for each screen |
 | `src/ui/web/js/form.js` | Every form: labels, drafts, errors, and submit |
+| `src/ui/web/js/project.js` | The project whose memory is shown |
 | `src/ui/web/js/i18n.js`, `js/locales/` | Translations. No other module holds text for the user |
 | `src/ui/api.ts` | The `API_ROUTES` table behind the screens |
 | `src/ui/mcp-app.ts` | The Antigravity inspector. It follows the host theme and falls back to the same colors |
@@ -110,7 +111,8 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 - **A way back.** Saving, restoring, and deleting keep the earlier version on this device, and the message says where to find it.
 - **Settings save at once.** The outcome appears beside the field, and an empty field returns to its default.
 - **Messages stay.** Results and errors appear in the page until dismissed. Nothing disappears on a timer.
-- **Every screen has a URL.** A file, a search, and a view can be bookmarked and survive a reload.
+- **Every screen has a URL.** A file, a search, and a view can be bookmarked and survive a reload. A link to memory names its project.
+- **Looking is not choosing.** The project on the Memory page belongs to the browser. Only Settings changes the default project, which agents and commands use.
 - **A broken vault still opens.** Files keeps working when `korsa.yaml` cannot be read, so the mistake can be fixed there.
 
 ## Add a screen

@@ -245,6 +245,31 @@ test('The dashboard writes memory exactly as korsa mem does', async (t) => {
   assert.equal(loadProjectMemory(vault, 'second').topics.length, 1);
 });
 
+test('The dashboard shows and writes the memory of the project it names', async (t) => {
+  const { vault, home, file, put } = setup(t);
+  const { get, post } = await openUi(t, vault, home);
+  addTopicEntry({ vaultDir: vault, project: 'other', topic: 'notes', text: 'Zebra of other', actor: 'a' });
+  const other = (await get('/api/memory?project=other')).data as unknown as { project: string; projects: string[]; topics: unknown[] };
+  assert.deepEqual([other.project, other.projects, other.topics.length], ['other', ['demo', 'other'], 1]);
+  // A bookmark of a project that is gone shows the default.
+  for (const query of ['', '?project=gone', '?project=..']) assert.equal((await get(`/api/memory${query}`)).data.project, 'demo', query);
+  assert.equal(((await get('/api/recall?q=zebra&project=other')).data.hits as unknown as unknown[]).length, 1);
+  assert.equal(((await get('/api/recall?q=zebra')).data.hits as unknown as unknown[]).length, 0);
+
+  const fact = { topic: 'new', text: 'Written here', scope: 'project' };
+  assert.equal((await post('/api/memory/fact', { ...fact, project: 'other' })).status, 200);
+  assert.ok(fs.existsSync(file('projects/other/topics/new.md')) && !fs.existsSync(file('projects/demo/topics/new.md')));
+  // A wrong name must not write anywhere.
+  for (const project of ['gone', '../x', '', 5, null]) assert.equal((await post('/api/memory/fact', { ...fact, project })).status, 400, String(project));
+  assert.equal((await post('/api/files', { kind: 'rule', scope: 'project', project: 'other', slug: 'mine', description: 'x' })).data.path, 'projects/other/rules/mine.md');
+  // The overview and agent files stay with the default project.
+  assert.equal((await get('/api/overview?project=other')).data.project, 'demo');
+
+  put('korsa.yaml', 'version: [');
+  const library = await get('/api/library');
+  assert.deepEqual([library.status, library.data.project, library.data.projects], [200, null, ['demo', 'other']]);
+});
+
 test('A plugin installs from the dashboard with its next steps', async (t) => {
   const { vault, home } = setup(t);
   const { get, post } = await openUi(t, vault, home);

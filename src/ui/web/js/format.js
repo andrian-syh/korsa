@@ -1,6 +1,7 @@
 // Names, numbers, and links the way a user reads them.
 
 import { has, locale, number, t } from './i18n.js';
+import { chosenProject } from './project.js';
 
 /** Product names are not translated. */
 const PRODUCTS = {
@@ -29,6 +30,8 @@ export const listOf = (items) => new Intl.ListFormat(locale, { type: 'conjunctio
 
 export const isVaultPath = (p) => p === 'korsa.yaml' || /^(core|projects|shared|skills)\//.test(p ?? '');
 
-/** Hash link to a view, with an optional file path: link('files', 'core/profile.md'). */
-export const link = (view, path = '') =>
-  `#/${view}${path ? `/${path.split('/').map(encodeURIComponent).join('/')}` : ''}`;
+/** Hash link to a view, with an optional file path: link('files', 'core/profile.md'). A link to memory names its project. */
+export function link(view, path = '', params = {}) {
+  const query = new URLSearchParams(view === 'memory' && chosenProject() ? { project: chosenProject(), ...params } : params);
+  return `#/${view}${path ? `/${path.split('/').map(encodeURIComponent).join('/')}` : ''}${query.size ? `?${query}` : ''}`;
+}

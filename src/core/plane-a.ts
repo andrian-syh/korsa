@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { toPosixRelPath } from './paths.js';
+import { KEBAB_SLUG_RE, toPosixRelPath } from './paths.js';
 import { compareAscii } from './sort.js';
 import { VAULT_TIERS } from './sync-plan.js';
 
@@ -67,6 +67,13 @@ export function isAlias(vaultDir: string, abs: string): boolean {
   if (process.platform !== 'win32') return false;
   const root = path.resolve(vaultDir);
   return path.relative(root, abs).toLowerCase() !== path.relative(trueName(root), trueName(abs)).toLowerCase();
+}
+
+/** The projects that have a folder in the vault. */
+export function listProjects(vaultDir: string): string[] {
+  const dir = path.join(vaultDir, 'projects');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && KEBAB_SLUG_RE.test(e.name)).map((e) => e.name).sort(compareAscii);
 }
 
 export function listPlaneAFiles(vaultDir: string): Array<{ relPath: string; bytes: number; updatedAt: string }> {

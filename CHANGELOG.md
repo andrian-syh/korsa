@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The Memory page shows the memory of any project. Before, it showed only the default one. The choice does not change the project that agents and commands use.
+- A new file, an export, and an import on the Files page name the project they are for.
+
 ### Changed
 
 - The search on the Memory page finds a word by its start, so results appear while you type.

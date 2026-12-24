@@ -5,26 +5,31 @@ import { actionButton, h, icon, notice } from '../dom.js';
 import { form } from '../form.js';
 import { bytes, link } from '../format.js';
 import { errorText, t } from '../i18n.js';
+import { firstProject, projectSelect } from '../project.js';
 
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 const SKIPPED_FOLDER = /(^|\/)(node_modules|\.git)\//;
 const SCOPES = ['vault', 'project', 'memory', 'files'];
 const SHAPES = ['zip', 'md', 'json'];
 
-/** The import being looked at: { files, plan, replace, error }. It survives a refresh of the page. */
+/** The import being looked at: { files, project, plan, replace, error }. It survives a refresh of the page. */
 let pending = null;
+/** Where files without a project go. Undefined until the user chooses, and then the project of the Memory page. */
+let target;
 
-export function exportForm(files, params, app) {
+export function exportForm(library, params, app) {
+  const { files, projects } = library;
   const wanted = SCOPES.includes(params.get('scope')) ? params.get('scope') : 'vault';
   return form({
     nested: true, id: `export-${wanted}`, transient: true, label: t('files.export.save'), cancel: link('files'),
     fields: [
       { name: 'scope', label: t('files.export.scope'), value: wanted, options: SCOPES.map((value) => ({ value, label: t(`files.export.scope.${value}`) })) },
+      { name: 'project', label: t('project.label'), value: firstProject(library), options: projects.map((value) => ({ value, label: value })), when: ({ scope }) => scope === 'project' || scope === 'memory' },
       { name: 'files', label: t('files.export.files'), checks: files.filter((f) => !f.readOnly).map((f) => f.relPath), when: ({ scope }) => scope === 'files' },
       { name: 'shape', label: t('files.export.shape'), help: t('files.export.shapeHelp'), options: SHAPES.map((value) => ({ value, label: t(`files.export.shape.${value}`) })) },
     ],
-    submit: async ({ scope, shape, files: chosen }, done) => {
-      const name = await download('/api/export', [['scope', scope], ['shape', shape], ...(scope === 'files' ? chosen.split('\n').filter(Boolean).map((p) => ['path', p]) : [])]);
+    submit: async ({ scope, shape, project, files: chosen }, done) => {
+      const name = await download('/api/export', [['scope', scope], ['shape', shape], ...(scope === 'project' || scope === 'memory' ? [['project', project]] : []), ...(scope === 'files' ? chosen.split('\n').filter(Boolean).map((p) => ['path', p]) : [])]);
       done();
       app.notify('ok', t('files.export.saved', { name }));
     },
@@ -60,23 +65,24 @@ async function filesOfDrop(dataTransfer) {
   return out;
 }
 
-async function preview(picked, app) {
+async function preview(picked, project, app) {
   const chosen = picked.filter(({ path }) => !SKIPPED_FOLDER.test(path));
   if (chosen.length === 0) return;
   try {
     const total = chosen.reduce((sum, { file }) => sum + file.size, 0);
     if (total > MAX_IMPORT_BYTES) throw new Error(t('files.import.tooLarge', { size: bytes(total), max: bytes(MAX_IMPORT_BYTES) }));
     const files = await Promise.all(chosen.map(async ({ path, file }) => ({ path, base64: await readBase64(file) })));
-    pending = { files, plan: await mutate('POST', '/api/import', { files }), replace: new Set() };
+    pending = { files, project, plan: await mutate('POST', '/api/import', { files, project }), replace: new Set() };
   } catch (err) {
     pending = { error: errorText(err) };
   }
   await app.redraw();
 }
 
-function picker(app) {
+function picker(library, app) {
+  const project = () => (library.projects.includes(target) ? target : firstProject(library));
   const input = (attrs) => h('input', { type: 'file', hidden: true, tabindex: '-1', 'aria-hidden': 'true', ...attrs, onchange: (event) =>
-    preview([...event.target.files].map((file) => ({ path: file.webkitRelativePath || file.name, file })), app) });
+    preview([...event.target.files].map((file) => ({ path: file.webkitRelativePath || file.name, file })), project(), app) });
   const files = input({ id: 'import-files', multiple: true, accept: '.zip,.md,.mdc,.json' });
   const folder = input({ id: 'import-folder', webkitdirectory: true });
   const zone = h('div', {
@@ -86,7 +92,7 @@ function picker(app) {
     ondrop: async (event) => {
       event.preventDefault();
       zone.classList.remove('is-over');
-      await preview(await filesOfDrop(event.dataTransfer), app);
+      await preview(await filesOfDrop(event.dataTransfer), project(), app);
     },
   },
   h('p', {}, t('files.import.drop')),
@@ -96,6 +102,8 @@ function picker(app) {
   files, folder);
   return [
     pending?.error && notice('error', pending.error),
+    library.projects.length > 1 && h('div', { class: 'field' }, h('label', { for: 'import-project' }, t('files.import.project')),
+      projectSelect({ id: 'import-project', projects: library.projects, value: project(), onchoose: (name) => { target = name; } })),
     zone,
     h('p', { class: 'muted' }, t('files.import.accepts')),
     h('p', { class: 'muted' }, t('files.import.trust')),
@@ -122,11 +130,11 @@ function planRow(row, repaint) {
 }
 
 function planView(app) {
-  const { files, plan: { rows, ignored }, replace } = pending;
+  const { files, project, plan: { rows, ignored }, replace } = pending;
   const of = (action) => rows.filter((r) => r.action === action);
   const run = actionButton('', t('files.import.busy'), async () => {
     try {
-      const { written } = await mutate('POST', '/api/import', { files, replace: [...replace], apply: true });
+      const { written } = await mutate('POST', '/api/import', { files, project, replace: [...replace], apply: true });
       pending = null;
       await app.go(link('files'));
       app.notify('ok', t('files.import.done', { count: written.length }), app.syncButton(t('files.updateNow'), { class: 'btn' }));
@@ -155,7 +163,7 @@ function planView(app) {
   ];
 }
 
-export const importView = (app) => h('div', { class: 'import' }, pending?.plan ? planView(app) : picker(app));
+export const importView = (library, app) => h('div', { class: 'import' }, pending?.plan ? planView(app) : picker(library, app));
 
 // A file dropped beside the box would replace the dashboard with that file.
 for (const type of ['dragover', 'drop']) addEventListener(type, (event) => event.preventDefault());

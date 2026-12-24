@@ -10,18 +10,18 @@ export const topicLink = (topic) => link('memory', `topic/${topic.scope}/${topic
 
 const NEW_TOPIC = 'new';
 
-const scopeField = () => ({
-  name: 'scope', label: t('scope.label'), options: ['project', 'shared'].map((value) => ({ value, label: t(`scope.${value}`) })),
+const scopeField = (project) => ({
+  name: 'scope', label: t('scope.label'), options: ['project', 'shared'].map((value) => ({ value, label: t(`scope.${value}`, { project }) })),
 });
 
 /** An existing topic, or the name and scope of a new one. */
-function topicFields(topics) {
+function topicFields(topics, project) {
   const isNew = ({ topic }) => topic === undefined || topic === NEW_TOPIC;
   const choices = topics.map((x) => ({ value: x.path, label: x.scope === 'shared' ? t('memory.sharedTopic', { title: x.title }) : x.title }));
   return [
     ...(topics.length ? [{ name: 'topic', label: t('memory.topic'), options: [{ value: '', label: t('memory.chooseTopic') }, ...choices, { value: NEW_TOPIC, label: t('memory.newTopic') }] }] : []),
     { name: 'title', label: t('memory.topicName'), help: t('memory.topicHelp'), when: isNew },
-    { ...scopeField(), when: isNew },
+    { ...scopeField(project), when: isNew },
   ];
 }
 
@@ -31,19 +31,19 @@ function named(topics, params) {
   return { known, old: known?.facts.find((f) => f.id === params.get('replaces')) };
 }
 
-const factGone = () => empty(t('memory.factGone'), t('memory.factGoneText'), h('a', { class: 'btn', href: link('memory') }, t('memory.back')));
+const factGone = (project) => empty(t('memory.factGone'), t('memory.factGoneText'), h('a', { class: 'btn', href: link('memory') }, t('memory.back', { project })));
 
-function retract({ topics }, params, app) {
+function retract({ topics, project }, params, app) {
   const { known, old } = named(topics, params);
-  if (!old) return factGone();
+  if (!old) return factGone(project);
   return [
     pageHead(t('memory.retractTitle'), t('memory.retractText')),
     notice('info', rich('memory.correcting', { text: old.text })),
     form({
-      id: `retract-${old.id}`, label: t('memory.retractTitle'), cancel: topicLink(known),
+      id: `retract-${project}-${old.id}`, label: t('memory.retractTitle'), cancel: topicLink(known),
       fields: [{ name: 'text', label: t('memory.reason'), help: t('memory.reasonHelp'), multiline: true }],
       submit: async ({ text }, done) => {
-        await mutate('POST', '/api/memory/fact', { topic: known.slug, scope: known.scope, text, supersedes: [old.id], retract: true });
+        await mutate('POST', '/api/memory/fact', { project, topic: known.slug, scope: known.scope, text, supersedes: [old.id], retract: true });
         done();
         await app.go(topicLink(known));
         app.notify('ok', t('memory.retracted'));
@@ -52,23 +52,23 @@ function retract({ topics }, params, app) {
   ];
 }
 
-function fact({ topics }, params, app) {
+function fact({ topics, project }, params, app) {
   const { known, old } = named(topics, params);
-  if (params.has('replaces') && !old) return factGone();
+  if (params.has('replaces') && !old) return factGone(project);
   return [
     old ? pageHead(t('memory.correct'), t('memory.correctText')) : pageHead(t('memory.addFact'), t('memory.addFactText')),
     old && notice('info', rich('memory.correcting', { text: old.text })),
     form({
-      id: `fact-${old?.id ?? known?.path ?? 'new'}`,
+      id: `fact-${project}-${old?.id ?? known?.path ?? 'new'}`,
       label: t(old ? 'memory.correctSave' : 'memory.addFact'),
       cancel: known ? topicLink(known) : link('memory'),
       fields: [
-        ...(known ? [] : topicFields(topics)),
+        ...(known ? [] : topicFields(topics, project)),
         { name: 'text', label: t('memory.fact'), help: t('memory.factHelp'), multiline: true, value: old?.text },
       ],
       submit: async (values, done) => {
         const target = known ?? topics.find((x) => x.path === values.topic) ?? { slug: slugify(values.title), scope: values.scope, title: values.title };
-        const saved = await mutate('POST', '/api/memory/fact', { topic: target.slug, scope: target.scope, title: target.title, text: values.text, supersedes: old ? [old.id] : [] });
+        const saved = await mutate('POST', '/api/memory/fact', { project, topic: target.slug, scope: target.scope, title: target.title, text: values.text, supersedes: old ? [old.id] : [] });
         done();
         const similar = topics.find((x) => x.slug === target.slug && x.scope === target.scope)?.facts.find((f) => f.id === saved.similarTo?.id);
         await app.go(topicLink(target));
@@ -80,11 +80,11 @@ function fact({ topics }, params, app) {
   ];
 }
 
-function decision({ decisions }, _params, app) {
+function decision({ decisions, project }, _params, app) {
   return [
     pageHead(t('memory.addDecision'), t('memory.addDecisionText')),
     form({
-      id: 'decision', label: t('memory.addDecision'), cancel: link('memory'),
+      id: `decision-${project}`, label: t('memory.addDecision'), cancel: link('memory'),
       fields: [
         { name: 'title', label: t('memory.title') },
         { name: 'context', label: t('memory.context'), help: t('memory.contextHelp'), multiline: true },
@@ -92,11 +92,11 @@ function decision({ decisions }, _params, app) {
         { name: 'options', label: t('memory.options'), help: t('form.lines'), multiline: true, optional: true },
         { name: 'consequences', label: t('memory.consequences'), help: t('form.lines'), multiline: true, optional: true },
         ...(decisions.length ? [{ name: 'replaces', label: t('memory.replaces'), optional: true, options: [{ value: '', label: t('memory.replacesNone') }, ...decisions.map((d) => ({ value: d.id, label: d.id }))] }] : []),
-        scopeField(),
+        scopeField(project),
       ],
       submit: async ({ options, consequences, replaces, ...values }, done) => {
         const saved = await mutate('POST', '/api/memory/decision', {
-          ...values, slug: slugify(values.title), options: linesOf(options), consequences: linesOf(consequences), supersedes: replaces ? [replaces] : [],
+          project, ...values, slug: slugify(values.title), options: linesOf(options), consequences: linesOf(consequences), supersedes: replaces ? [replaces] : [],
         });
         done();
         await app.go(link('files', saved.relPath));
@@ -106,11 +106,11 @@ function decision({ decisions }, _params, app) {
   ];
 }
 
-function handoff({ handoff: now, device }, _params, app) {
+function handoff({ handoff: now, device, project }, _params, app) {
   return [
     pageHead(t('memory.editHandoff'), t('memory.editHandoffText', { device })),
     form({
-      id: 'handoff', base: now?.sha256 ?? 'none', label: t('memory.saveHandoff'), cancel: link('memory'),
+      id: `handoff-${project}`, base: now?.sha256 ?? 'none', label: t('memory.saveHandoff'), cancel: link('memory'),
       fields: [
         { name: 'objective', label: t('memory.objective'), multiline: true, value: now?.objective },
         { name: 'nextSteps', label: t('memory.nextSteps'), help: t('form.lines'), multiline: true, optional: true, value: now?.nextSteps.join('\n') },
@@ -121,7 +121,7 @@ function handoff({ handoff: now, device }, _params, app) {
       ],
       submit: async (values, done, base) => {
         const lists = Object.fromEntries(['nextSteps', 'activeFiles', 'blockers'].map((name) => [name, linesOf(values[name])]));
-        const saved = await mutate('POST', '/api/memory/handoff', { ...values, ...lists }, { ifMatch: base });
+        const saved = await mutate('POST', '/api/memory/handoff', { project, ...values, ...lists }, { ifMatch: base });
         done(saved.sha256);
         await app.go(link('memory'));
         app.notify('ok', t('memory.saved'));
@@ -130,17 +130,17 @@ function handoff({ handoff: now, device }, _params, app) {
   ];
 }
 
-function log(_data, _params, app) {
+function log({ project }, _params, app) {
   return [
     pageHead(t('memory.addLog'), t('memory.addLogText')),
     form({
-      id: 'log', label: t('memory.addLog'), cancel: link('memory'),
+      id: `log-${project}`, label: t('memory.addLog'), cancel: link('memory'),
       fields: [
         { name: 'kind', label: t('memory.logKind'), options: ['fact', 'gotcha', 'decision', 'todo'].map((value) => ({ value, label: t(`memory.log.${value}`) })) },
         { name: 'text', label: t('memory.logEntry'), multiline: true },
       ],
       submit: async (values, done) => {
-        await mutate('POST', '/api/memory/log', values);
+        await mutate('POST', '/api/memory/log', { project, ...values });
         done();
         await app.go(link('memory'));
         app.notify('ok', t('memory.saved'));
@@ -153,5 +153,5 @@ const FORMS = { fact, retract, decision, handoff, log };
 
 export function renderForm(name, data, params, app) {
   if (!Object.hasOwn(FORMS, name)) return null;
-  return h('div', {}, h('a', { class: 'up-link', href: link('memory') }, icon('back'), t('memory.back')), FORMS[name](data, params, app));
+  return h('div', {}, h('a', { class: 'up-link', href: link('memory') }, icon('back'), t('memory.back', { project: data.project })), FORMS[name](data, params, app));
 }

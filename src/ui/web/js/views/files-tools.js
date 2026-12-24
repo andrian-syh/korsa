@@ -7,6 +7,7 @@ import { dropDraft, getDraft } from '../drafts.js';
 import { form, slugify } from '../form.js';
 import { bytes, dateTime, link, listOf } from '../format.js';
 import { errorText, rich, t } from '../i18n.js';
+import { firstProject } from '../project.js';
 import { exportForm, importView } from './files-transfer.js';
 
 const viewLink = (path, view, params = {}) => `${link('files', path)}?${new URLSearchParams({ view, ...params })}`;
@@ -30,17 +31,18 @@ function reportLinks(app, text, linkedFrom) {
   app.notify(linkedFrom.length ? 'warn' : 'ok', [text, linkedFrom.length ? ` ${t('files.stillLinked', { files: listOf(linkedFrom) })}` : ''].flat());
 }
 
-function newItem(app) {
+function newItem(library, app) {
   return [head(t('files.new'), link('files'), t('files.all')), h('div', { class: 'detail-scroll' }, form({
     nested: true, id: 'new-file', label: t('files.create'), cancel: link('files'),
     fields: [
       { name: 'kind', label: t('files.kind'), options: ['rule', 'skill', 'agent'].map((value) => ({ value, label: t(`files.kind.${value}`) })) },
       { name: 'name', label: t('files.name'), help: t('files.nameHelp') },
       { name: 'description', label: t('files.description'), help: t('files.descriptionHelp'), multiline: true },
-      { name: 'scope', label: t('scope.label'), help: t('files.scopeHelp'), options: ['project', 'shared'].map((value) => ({ value, label: t(`scope.${value}`) })) },
+      { name: 'scope', label: t('scope.label'), help: t('files.scopeHelp'), value: `project/${firstProject(library)}`, options: [...library.projects.map((name) => ({ value: `project/${name}`, label: t('scope.project', { project: name }) })), { value: 'shared', label: t('scope.shared') }] },
     ],
-    submit: async ({ name, ...values }, done) => {
-      const { path } = await mutate('POST', '/api/files', { ...values, slug: slugify(name) });
+    submit: async ({ name, scope: chosen, ...values }, done) => {
+      const [scope, owner] = chosen.split('/');
+      const { path } = await mutate('POST', '/api/files', { ...values, scope, project: owner, slug: slugify(name) });
       done();
       await app.go(link('files', path));
       app.notify('ok', t('files.created', { path }));
@@ -115,8 +117,8 @@ function deleted(files, app) {
 
 const pane = (title, content) => [head(title, link('files'), t('files.all')), h('div', { class: 'detail-scroll' }, content)];
 
-export function renderTool(tool, doc, files, app) {
-  return { new: () => newItem(app), import: () => pane(t('files.import'), importView(app)), export: () => pane(t('files.export'), exportForm(files, tool.params, app)), deleted: () => deleted(tool.files, app), rename: () => rename(doc, tool, app), history: () => history(doc, tool, app) }[tool.view]();
+export function renderTool(tool, doc, library, app) {
+  return { new: () => newItem(library, app), import: () => pane(t('files.import'), importView(library, app)), export: () => pane(t('files.export'), exportForm(library, tool.params, app)), deleted: () => deleted(tool.files, app), rename: () => rename(doc, tool, app), history: () => history(doc, tool, app) }[tool.view]();
 }
 
 async function remove(doc, app) {
