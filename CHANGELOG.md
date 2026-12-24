@@ -4,7 +4,7 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
-## [Unreleased]
+## [1.0.0-beta.6] - 2026-12-24
 
 ### Added
 
@@ -201,6 +201,7 @@ The first public release. [Beta status](README.md#beta-status) lists what has no
 - The dashboard answers only on this device, to browsers that opened a one-time link, with a token for every change and a strict Content Security Policy.
 - The Google sign-in is stored outside the vault, readable only by your user on Linux and macOS.
 
+[1.0.0-beta.6]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.5...v1.0.0-beta.6
 [1.0.0-beta.5]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.4...v1.0.0-beta.5
 [1.0.0-beta.4]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.3...v1.0.0-beta.4
 [1.0.0-beta.3]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.2...v1.0.0-beta.3
