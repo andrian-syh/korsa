@@ -43,7 +43,7 @@ An error in steps 1 to 5 stops the run before step 6.
 
 ## Ownership of files
 
-`korsa.lock.json` records the hash of each file korsa wrote and each value it added to a shared file. That record answers three questions:
+`korsa.lock.json` records the project, the hash of each file korsa wrote, and each value it added to a shared file. That record answers three questions:
 
 - **May korsa overwrite this file?** Only if the record lists it, or the user passes `--force`. A run that fails halfway still records what it wrote.
 - **May korsa delete it?** Only if it still has the recorded hash.

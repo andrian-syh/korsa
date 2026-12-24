@@ -124,6 +124,7 @@ export async function cmdSync(args: ParsedArgs): Promise<number> {
     pruneOrphans: opts.pruneOrphans,
     force: opts.force,
     activeHarnesses: compiled.activeHarnesses,
+    project: compiled.ir.project,
   });
 
   const claudeNativeMemory = boolFlag(args.flags, 'claude-native-memory')

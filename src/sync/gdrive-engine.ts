@@ -282,8 +282,11 @@ async function isAnotherPlace(client: GoogleDriveClient, vaultId: string, prev: 
 }
 
 /** Whether the last sync ran in another folder. A copy of the vault can be older than that sync, and its files would then look like new edits. */
-const isAnotherFolder = (state: DriveSyncState, vaultDir: string): boolean =>
-  state.vaultDir !== undefined && path.relative(state.vaultDir, vaultDir) !== '';
+function isAnotherFolder(state: DriveSyncState, vaultDir: string): boolean {
+  if (state.vaultDir === undefined || path.relative(state.vaultDir, vaultDir) === '') return false;
+  // One folder can be written in two ways, such as with other capitals on macOS.
+  return !fs.existsSync(state.vaultDir) || fs.realpathSync.native(state.vaultDir) !== fs.realpathSync.native(vaultDir);
+}
 
 const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
   !isDerivedCatalogRelPath(relPath) && ownsVaultPath(plan, 'gdrive', relPath);

@@ -112,6 +112,7 @@ export function readLockFile(lockPath: string): KorsaLockFile {
   }
   return {
     version: 1,
+    ...(typeof parsed.project === 'string' ? { project: parsed.project } : {}),
     entries: parsed.entries && typeof parsed.entries === 'object' ? parsed.entries : {},
   };
 }
@@ -155,6 +156,8 @@ export async function applyPlannedWrites(
     pruneOrphans?: boolean;
     force?: boolean;
     activeHarnesses?: readonly string[];
+    /** Recorded, so that nothing later writes the files of another project over these by mistake. */
+    project?: string;
   },
 ): Promise<WriteResult> {
   const scope: CompileScope = options?.scope ?? 'project';
@@ -217,7 +220,7 @@ export async function applyPlannedWrites(
 
   const saveLock = (entries: Record<string, LockEntry>) => {
     const sorted = Object.fromEntries(Object.keys(entries).sort(compareAscii).map((key) => [key, entries[key]]));
-    atomicWriteFileSync(lockPath, `${JSON.stringify({ version: 1, entries: sorted }, null, 2)}\n`);
+    atomicWriteFileSync(lockPath, `${JSON.stringify({ version: 1, ...(options?.project ? { project: options.project } : {}), entries: sorted }, null, 2)}\n`);
   };
 
   try {

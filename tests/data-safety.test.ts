@@ -389,8 +389,8 @@ test('A write waits for the vault lock, and a lock left by a crash does not bloc
 test('A slow writer keeps the vault lock, and a dead one loses it at once', async (t) => {
   const vault = makeVault(t);
   const lock = path.join(vault, VAULT_LOCK_FILE);
-  const ownedBy = (pid: number, ageMs: number) => {
-    fs.writeFileSync(lock, JSON.stringify({ host: os.hostname(), pid, id: 'x' }));
+  const ownedBy = (pid: number, ageMs: number, platform: string = process.platform) => {
+    fs.writeFileSync(lock, JSON.stringify({ host: os.hostname(), platform, pid, id: 'x' }));
     const at = new Date(Date.now() - ageMs);
     fs.utimesSync(lock, at, at);
   };
@@ -407,13 +407,20 @@ test('A slow writer keeps the vault lock, and a dead one loses it at once', asyn
 
   const gone = spawn(process.execPath, ['-e', '']);
   await new Promise((resolve) => gone.on('exit', resolve));
+  // Linux inside Windows shares the name of the computer, and its processes cannot be seen from here.
+  ownedBy(gone.pid!, 0, 'other');
+  const patient = inProcesses(1, vault, "m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'patient' });");
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.deepEqual(texts(), ['waited']);
+  fs.rmSync(lock);
+  await patient;
   for (const [pid, age] of [[gone.pid!, 0], [process.pid, 3_600_000]]) {
     ownedBy(pid, age);
     const start = Date.now();
     addTopicEntry({ vaultDir: vault, project: 'demo', topic: 't', actor: 'a', text: `after ${age}` });
     assert.ok(Date.now() - start < 5_000);
   }
-  assert.equal(texts().length, 3);
+  assert.equal(texts().length, 4);
   assert.ok(!fs.existsSync(lock));
 });
 

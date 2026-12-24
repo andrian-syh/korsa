@@ -246,11 +246,15 @@ test('SEP-1865 MCP App ui://korsa/inspector.html and app-only hidden tools work 
     const call = (name: string, more = {}) => handleMcpRequest({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name, arguments: {} } }, { ...ctx, ...more });
     const drift = async (more = {}) => ((await call('korsa_app_overview', more))!.result as { structuredContent: { driftOk: boolean | null } }).structuredContent.driftOk;
     assert.equal(await drift({ workspaceDir: work }), null);
-    assert.match((await call('korsa_app_sync', { workspaceDir: work }))!.error!.message, /korsa sync --workspace/);
+    assert.match((await call('korsa_app_sync', { workspaceDir: work }))!.error!.message, /korsa sync --project demo --workspace/);
     assert.deepEqual([fs.readdirSync(work), fs.existsSync(path.join(vault, 'AGENTS.md'))], [[], false]);
 
     assert.equal(await runCli(['sync', '--vault', vault, '--workspace', work, '--home', home]), 0);
     assert.deepEqual([await drift({ workspaceDir: work }), await drift()], [true, null]);
+    // The folder holds the files of demo, so the panel of another project leaves it alone.
+    initVault({ vaultDir: vault, project: 'other' });
+    assert.equal(await drift({ workspaceDir: work, project: 'other' }), null);
+    assert.ok((await call('korsa_app_sync', { workspaceDir: work, project: 'other' }))!.error);
     fs.appendFileSync(path.join(vault, 'core', 'invariants.md'), '\n- One more rule.\n');
     assert.equal(await drift({ workspaceDir: work }), false);
     assert.ok(!(await call('korsa_app_sync', { workspaceDir: work }))!.error);

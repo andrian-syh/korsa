@@ -22,7 +22,6 @@ export function fileList({ id, label, groups, activePath, hint = t('list.filter'
 
   const build = (group, parent) => {
     const key = `${parent}/${group.name}`;
-    const inner = (group.groups ?? []).map((g) => build(g, key)).filter(Boolean);
     const own = group.items.map((item) => {
       const row = h('li', {}, h('a', { href: item.href, 'aria-current': item.path === activePath ? 'true' : null },
         h('span', { class: 'file-name' }, item.name),
@@ -31,6 +30,8 @@ export function fileList({ id, label, groups, activePath, hint = t('list.filter'
       rows.push({ row, item, text: textOf(item) });
       return { row, item };
     });
+    // After the own rows, because `rows` keeps the order of the page.
+    const inner = (group.groups ?? []).map((g) => build(g, key)).filter(Boolean);
     const all = [...own, ...inner.flatMap((g) => g.all)];
     if (all.length === 0) return null;
     const isOpen = () => toggled.get(key) ?? !group.closed;

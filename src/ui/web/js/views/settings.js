@@ -98,9 +98,13 @@ function checkboxes({ key, options, value }, app, { labelOf, toValue = (chosen) 
 export const targets = (setting, app) => checkboxes(setting, app, { labelOf: harnessName });
 
 /** The setting is text with commas, because the command line writes it too. */
-const openProjects = ({ key, value }, projects, app) => checkboxes(
-  { key, options: projects, value: (value ?? '').split(',').map((name) => name.trim()) }, app,
-  { labelOf: (name) => name, toValue: (chosen) => chosen.join(',') || null, look: 'checks' });
+function openProjects({ key, value }, projects, app) {
+  const open = (value ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  // The setting belongs to the device, so it can name projects of another vault, which stay.
+  const elsewhere = open.filter((name) => !projects.includes(name));
+  return checkboxes({ key, options: projects, value: open }, app,
+    { labelOf: (name) => name, toValue: (chosen) => [...chosen, ...elsewhere].join(',') || null, look: 'checks' });
+}
 
 export function autostart({ enabled, available, problems }, app) {
   const key = 'autostart';

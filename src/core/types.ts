@@ -321,6 +321,8 @@ export interface LockEntry {
 
 export interface KorsaLockFile {
   version: 1;
+  /** Project the files were built from. Missing in a file from before 1.0.0-beta.5. */
+  project?: string;
   entries: Record<string, LockEntry>;
 }
 

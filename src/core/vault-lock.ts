@@ -9,7 +9,7 @@ export const VAULT_LOCK_FILE = '.korsa.lock';
 /** Age at which a lock counts as left by a crash when nobody can tell whether its owner still runs, such as one from another computer. */
 const STALE_MS = 20_000;
 /** After a crash, the process number can belong to another program, so even a lock with a running owner ends. */
-const EXPIRES_MS = 600_000;
+const EXPIRES_MS = 120_000;
 const WAIT_MS = 30_000;
 /** Windows reports these while another process is deleting the file. */
 const BUSY_CODES = new Set(['EEXIST', 'EPERM', 'EBUSY', 'EACCES']);
@@ -55,8 +55,9 @@ export function isProcessAlive(pid: number): boolean {
 /** Whether the process that wrote this lock still runs, or null when this computer cannot know. */
 function isOwnerAlive(token: string | null): boolean | null {
   try {
-    const { host, pid } = JSON.parse(token ?? '') as { host?: string; pid?: number };
-    return host === os.hostname() && typeof pid === 'number' ? isProcessAlive(pid) : null;
+    const { host, platform, pid } = JSON.parse(token ?? '') as { host?: string; platform?: string; pid?: number };
+    // Linux inside Windows has the same name and process numbers of its own.
+    return host === os.hostname() && platform === process.platform && typeof pid === 'number' ? isProcessAlive(pid) : null;
   } catch {
     // Empty until its owner has written it, or from an earlier korsa.
     return null;
@@ -79,7 +80,7 @@ function isStale(file: string, token: string | null): boolean {
 export function withVaultLock<T>(vaultDir: string, section: () => T): T {
   const file = path.join(path.resolve(vaultDir), VAULT_LOCK_FILE);
   if (held.has(file)) return section();
-  const token = JSON.stringify({ host: os.hostname(), pid: process.pid, id: crypto.randomUUID() });
+  const token = JSON.stringify({ host: os.hostname(), platform: process.platform, pid: process.pid, id: crypto.randomUUID() });
   const deadline = Date.now() + WAIT_MS;
   for (;;) {
     try {

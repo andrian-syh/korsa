@@ -4,7 +4,7 @@ import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
 import { loadVaultConfig } from '../core/config.js';
-import { applyPlannedWrites, checkDrift, getLockFilePath } from '../core/fs-atomic.js';
+import { applyPlannedWrites, checkDrift, getLockFilePath, readLockFile } from '../core/fs-atomic.js';
 import {
   addTopicEntry,
   createDecision,
@@ -384,13 +384,17 @@ function asStringArray(val: unknown): string[] {
   return Array.isArray(val) ? val.map((v) => String(v).trim()).filter(Boolean) : [];
 }
 
-/** The folder whose agent files the panel is about: where the agent works, or the vault itself. Undefined when korsa wrote files in neither. */
-const workspaceOf = (ctx: McpRuntimeContext): string | undefined =>
-  [ctx.workspaceDir, ctx.vaultDir].find((dir) => dir !== undefined && fs.existsSync(getLockFilePath(dir, 'project')));
+/** The folder whose agent files the panel is about: where the agent works, or the vault itself. Undefined when korsa wrote files of this project in neither. */
+function workspaceOf(ctx: McpRuntimeContext, project: string): string | undefined {
+  return [ctx.workspaceDir, ctx.vaultDir].find((dir) => {
+    const lock = dir === undefined ? '' : getLockFilePath(dir, 'project');
+    return lock !== '' && fs.existsSync(lock) && (readLockFile(lock).project ?? project) === project;
+  });
+}
 
 async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
   const cfg = loadVaultConfig(ctx.vaultDir);
-  const workspaceDir = workspaceOf(ctx);
+  const workspaceDir = workspaceOf(ctx, project);
   const compiled = await runCompilePipeline({
     vaultDir: ctx.vaultDir,
     workspaceDir,
@@ -782,8 +786,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       }
 
       if (toolName === 'korsa_app_sync') {
-        const workspaceDir = workspaceOf(ctx);
-        if (!workspaceDir) return err(-32603, 'korsa does not know which folder to update. Run "korsa sync --workspace <folder>" once in a terminal');
+        const workspaceDir = workspaceOf(ctx, project);
+        if (!workspaceDir) return err(-32603, `korsa does not know which folder holds the agent files of "${project}". Run "korsa sync --project ${project} --workspace <folder>" once in a terminal`);
         const compiled = await runCompilePipeline({
           vaultDir: ctx.vaultDir,
           workspaceDir,
@@ -793,6 +797,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         });
         if (!compiled.ok) return err(-32603, 'Compile or budget errors blocked sync');
         const writeRes = await applyPlannedWrites(workspaceDir, compiled.writes, {
+          project,
           scope: 'project',
           homeDir: ctx.homeDir,
         });

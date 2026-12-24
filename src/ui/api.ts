@@ -585,7 +585,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
       if (!compiled.ok) {
         throw new ApiError(422, 'sync-blocked', 'Compile/budget errors blocked sync', { diagnostics: compiled.allDiagnostics });
       }
-      return applyPlannedWrites(ctx.workspaceDir, compiled.writes, { scope: 'project', homeDir: ctx.homeDir });
+      return applyPlannedWrites(ctx.workspaceDir, compiled.writes, { scope: 'project', homeDir: ctx.homeDir, project: compiled.ir.project });
     });
     ctx.broadcast('synced');
     const { written, skipped, pruned, backups } = result;
