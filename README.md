@@ -152,9 +152,10 @@ A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled t
 `korsa ui` opens a local dashboard. Open the link it prints once, and that browser keeps its access. `korsa ui autostart on` has it ready after every login.
 
 - See what needs attention and preview what each agent reads.
-- Create, edit, rename, delete, and restore vault files. A save that breaks the vault is rolled back, and the last 20 versions of a file stay on this device.
+- Find any vault file with `Ctrl+K`. Create, edit, rename, delete, and restore files. A save that breaks the vault is rolled back, and the last 20 versions of a file stay on this device.
 - Import and export a ZIP, a folder, or single files, with every change shown first.
-- Search memory, add and correct facts, and record decisions, handoffs, and log entries.
+- Search the memory of each project, add and correct facts, and record decisions, handoffs, and log entries.
+- Add projects, and choose which of them agents may use.
 - Connect Google Drive and Git, choose who syncs which folder, and compare both sides of a conflict.
 - Follow a short guide on the first visit, and skip any part of it.
 - Set the project, the agents and their plugins, the size limits, and the look.
@@ -169,6 +170,7 @@ korsa config list                # show every setting; change one with "korsa co
 korsa check                      # exit 1 when files are out of date or a limit is exceeded
 korsa budget                     # compare sizes with each agent's limits
 korsa doctor                     # check the configuration and list storage folders
+korsa file list [folder]         # show projects, folders, and files of the vault
 korsa mem add|patch|decide|...   # write memory from the terminal
 korsa recall "<query>"           # search memory
 korsa connect <agent>            # register the MCP server or install a plugin
