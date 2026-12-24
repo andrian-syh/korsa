@@ -13,6 +13,7 @@ import { enforceBudgets } from '../src/core/budget.js';
 import { defaultVaultConfig } from '../src/core/config.js';
 import { formatMarkdownWithFrontmatter } from '../src/core/frontmatter.js';
 import { atomicWriteFileSync } from '../src/core/fs-atomic.js';
+import { runCli } from '../src/cli.js';
 import { writeWorkingHandoff } from '../src/core/memory.js';
 import type { PlannedWrite } from '../src/core/types.js';
 import { MCP_APP_MIME, MCP_APP_URI } from '../src/ui/mcp-app.js';
@@ -239,13 +240,26 @@ test('SEP-1865 MCP App ui://korsa/inspector.html and app-only hidden tools work 
     assert.ok(badSave?.error);
     assert.equal(fs.readFileSync(path.join(vault, 'core', 'profile.md'), 'utf8'), orig);
 
-    // App-only sync compiles Plane A -> Plane C cleanly.
-    const syncRes = await handleMcpRequest(
-      { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'korsa_app_sync', arguments: {} } },
-      ctx,
-    );
-    assert.ok(syncRes && !syncRes.error);
-    assert.ok(fs.existsSync(path.join(vault, 'AGENTS.md')));
+    // The panel updates the folder that korsa already writes to, and never starts one by itself.
+    const work = path.join(home, 'work');
+    fs.mkdirSync(work, { recursive: true });
+    const call = (name: string, more = {}) => handleMcpRequest({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name, arguments: {} } }, { ...ctx, ...more });
+    const drift = async (more = {}) => ((await call('korsa_app_overview', more))!.result as { structuredContent: { driftOk: boolean | null } }).structuredContent.driftOk;
+    assert.equal(await drift({ workspaceDir: work }), null);
+    assert.match((await call('korsa_app_sync', { workspaceDir: work }))!.error!.message, /korsa sync --workspace/);
+    assert.deepEqual([fs.readdirSync(work), fs.existsSync(path.join(vault, 'AGENTS.md'))], [[], false]);
+
+    assert.equal(await runCli(['sync', '--vault', vault, '--workspace', work, '--home', home]), 0);
+    assert.deepEqual([await drift({ workspaceDir: work }), await drift()], [true, null]);
+    fs.appendFileSync(path.join(vault, 'core', 'invariants.md'), '\n- One more rule.\n');
+    assert.equal(await drift({ workspaceDir: work }), false);
+    assert.ok(!(await call('korsa_app_sync', { workspaceDir: work }))!.error);
+    assert.match(fs.readFileSync(path.join(work, 'AGENTS.md'), 'utf8'), /One more rule/);
+    assert.ok(!fs.existsSync(path.join(vault, 'AGENTS.md')));
+
+    const text = async (harness: string) => ((await call('korsa_inspector', { harness }))!.result as { content: Array<{ text: string }> }).content[0].text;
+    assert.match(await text('antigravity'), /Antigravity always-on: \d+ tok/);
+    assert.doesNotMatch(await text('codex'), /Antigravity|Claude/);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });

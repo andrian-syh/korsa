@@ -177,7 +177,7 @@ export function renderMcpAppHtml(): string {
     const grid = el('div', 'grid', null, [
       el('div', 'card', null, [el('div', 'muted', 'AGENTS.md'), el('div', 'metric', (m.rootAgentsLines || 0) + ' lines, ' + (m.rootAgentsBytes || 0) + ' B')]),
       el('div', 'card', null, [el('div', 'muted', 'Antigravity'), el('div', 'metric', (m.antigravityAggregateTokens || 0) + ' tokens')]),
-      el('div', 'card', null, [el('div', 'muted', 'Agent files'), el('div', 'metric ' + (overview.driftOk ? 'ok' : 'warn'), overview.driftOk ? 'Up to date' : 'Out of date')]),
+      el('div', 'card', null, [el('div', 'muted', 'Agent files'), el('div', 'metric ' + (overview.driftOk ? 'ok' : overview.driftOk === null ? 'muted' : 'warn'), overview.driftOk ? 'Up to date' : overview.driftOk === null ? 'Not known here' : 'Out of date')]),
       el('div', 'card', null, [el('div', 'muted', 'Conflicts'), el('div', 'metric ' + ((overview.conflictsCount || 0) > 0 ? 'warn' : 'ok'), String(overview.conflictsCount || 0))]),
     ]);
     const diags = el('div', 'card', null, [

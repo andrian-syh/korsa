@@ -4,7 +4,7 @@ import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
 import { loadVaultConfig } from '../core/config.js';
-import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
+import { applyPlannedWrites, checkDrift, getLockFilePath } from '../core/fs-atomic.js';
 import {
   addTopicEntry,
   createDecision,
@@ -19,6 +19,7 @@ import {
   formatRecallHits,
   recall,
   spotlightWrap,
+  missingRefs,
   unitsByRef,
   type RecallKind,
 } from '../core/recall.js';
@@ -54,6 +55,8 @@ export interface McpRuntimeContext {
   device: string;
   harness: string;
   homeDir?: string;
+  /** The folder the server was started in. Agents start it in the project they work on, or in a folder of their own. */
+  workspaceDir?: string;
   /** Name the client gave when it connected. It signs entries when the server was started without --harness. */
   clientName?: string;
 }
@@ -381,23 +384,28 @@ function asStringArray(val: unknown): string[] {
   return Array.isArray(val) ? val.map((v) => String(v).trim()).filter(Boolean) : [];
 }
 
+/** The folder whose agent files the panel is about: where the agent works, or the vault itself. Undefined when korsa wrote files in neither. */
+const workspaceOf = (ctx: McpRuntimeContext): string | undefined =>
+  [ctx.workspaceDir, ctx.vaultDir].find((dir) => dir !== undefined && fs.existsSync(getLockFilePath(dir, 'project')));
+
 async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
   const cfg = loadVaultConfig(ctx.vaultDir);
+  const workspaceDir = workspaceOf(ctx);
   const compiled = await runCompilePipeline({
     vaultDir: ctx.vaultDir,
-    workspaceDir: ctx.vaultDir,
+    workspaceDir,
     project,
     homeDir: ctx.homeDir,
     refreshCatalog: false,
   });
-  const drift = checkDrift(ctx.vaultDir, compiled.writes, { scope: 'project', homeDir: ctx.homeDir });
   const conflicts = loadConflicts(cfg.vault.id, ctx.homeDir);
   return {
     vaultId: cfg.vault.id,
     project: compiled.ir.project,
     syncMode: planSync(cfg.storage).mode,
     metrics: compiled.budget.metrics,
-    driftOk: drift.ok,
+    // Null when no folder is known to compare with.
+    driftOk: workspaceDir ? checkDrift(workspaceDir, compiled.writes, { scope: 'project', homeDir: ctx.homeDir }).ok : null,
     diagnostics: compiled.allDiagnostics,
     conflictsCount: conflicts.length,
     conflicts: conflicts.map((c) => ({ relPath: c.relPath, reason: c.reason, detectedAt: c.detectedAt })),
@@ -617,10 +625,11 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       if (toolName === 'korsa_get') {
         const refs = asStringArray(args.refs);
         const memory = loadProjectMemory(ctx.vaultDir, project);
-        const hits = unitsByRef(buildRecallUnits(memory), refs);
-        const formatted = hits.length > 0 ? formatRecallHits(hits, false) : 'No matching references found.';
+        const units = buildRecallUnits(memory);
+        const hits = unitsByRef(units, refs);
+        const lines = [...(hits.length > 0 ? [formatRecallHits(hits, false)] : []), ...missingRefs(memory, units, refs)];
         return ok({
-          content: [{ type: 'text', text: spotlightWrap(project, formatted) }],
+          content: [{ type: 'text', text: spotlightWrap(project, lines.join('\n') || 'No references were given.') }],
         });
       }
 
@@ -736,13 +745,13 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
 
       if (toolName === 'korsa_inspector' || toolName === 'korsa_app_overview') {
         const overview = await buildInspectorOverview(ctx, project);
-        const budgetLine = ctx.harness === 'claude-code'
-          ? `Claude Code agents: ${overview.metrics.claudeAgentTokens ?? 0} tok`
-          : `Antigravity always-on: ${overview.metrics.antigravityAggregateTokens ?? 0} tok`;
+        const { claudeAgentTokens = 0, antigravityAggregateTokens = 0 } = overview.metrics;
+        const budget = { 'claude-code': `Claude Code agents: ${claudeAgentTokens} tok | `, antigravity: `Antigravity always-on: ${antigravityAggregateTokens} tok | ` }[ctx.harness] ?? '';
+        const drift = overview.driftOk === null ? 'unknown, run "korsa sync --workspace <folder>" once' : overview.driftOk ? 'OK' : 'DRIFT';
         const textSummary = [
           `Korsa Vault ${overview.vaultId} (project: ${overview.project}, sync: ${overview.syncMode})`,
           `AGENTS.md: ${overview.metrics.rootAgentsLines ?? 0} lines / ${overview.metrics.rootAgentsBytes ?? 0} B`,
-          `${budgetLine} | Drift: ${overview.driftOk ? 'OK' : 'DRIFT'} | Conflicts: ${overview.conflictsCount}`,
+          `${budget}Drift: ${drift} | Conflicts: ${overview.conflictsCount}`,
         ].join('\n');
         const forUi = toolName === 'korsa_app_overview' || rendersMcpApps(ctx.harness);
         return ok({ content: [{ type: 'text', text: textSummary }], ...(forUi ? { structuredContent: overview } : {}) });
@@ -773,15 +782,17 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       }
 
       if (toolName === 'korsa_app_sync') {
+        const workspaceDir = workspaceOf(ctx);
+        if (!workspaceDir) return err(-32603, 'korsa does not know which folder to update. Run "korsa sync --workspace <folder>" once in a terminal');
         const compiled = await runCompilePipeline({
           vaultDir: ctx.vaultDir,
-          workspaceDir: ctx.vaultDir,
+          workspaceDir,
           project,
           homeDir: ctx.homeDir,
           refreshCatalog: true,
         });
         if (!compiled.ok) return err(-32603, 'Compile or budget errors blocked sync');
-        const writeRes = await applyPlannedWrites(ctx.vaultDir, compiled.writes, {
+        const writeRes = await applyPlannedWrites(workspaceDir, compiled.writes, {
           scope: 'project',
           homeDir: ctx.homeDir,
         });

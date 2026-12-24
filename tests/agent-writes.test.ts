@@ -10,7 +10,7 @@ import { listVersions } from '../src/core/history.js';
 import { lintVault } from '../src/core/lint.js';
 import { loadCanonicalIR } from '../src/core/loader.js';
 import { addTopicEntry, compactTopic, createDecision, liveEntries, loadProjectMemory, mergeMemoryFile, refreshProjectCatalog } from '../src/core/memory.js';
-import { buildRecallUnits, unitsByRef } from '../src/core/recall.js';
+import { buildRecallUnits, recall, stem, unitsByRef } from '../src/core/recall.js';
 import { handleMcpRequest, MCP_TOOLS, type McpRuntimeContext } from '../src/mcp/server.js';
 import { evaluateClaudeHook } from '../src/plugins/claude-code.js';
 
@@ -163,6 +163,59 @@ test('Project and shared decisions never share a number, and replacing one keeps
   decide('replacement', { supersedes: ['0001-storage'] });
   assert.ok(live().includes('shared/decisions/0001-storage.md'));
   assert.ok(!live().includes('projects/demo/decisions/0001-storage.md'));
+});
+
+test('A search finds the singular, the plural, numbers, and words of the topic summary', (t) => {
+  const { vaultDir } = setup(t);
+  const base = { vaultDir, project: 'demo', actor: 'a' };
+  const add = (topic: string, text: string, summary?: string) => addTopicEntry({ ...base, topic, text, summary });
+  add('db', 'Database migrations run before each deploy.');
+  add('db', 'Upgrade to version 2 is done.');
+  add('db', 'The jump to version 3 is blocked.');
+  add('auth', 'Tokens end after an hour.', 'Login session security');
+  add('batch', 'The process fixes three entries.');
+  const units = buildRecallUnits(loadProjectMemory(vaultDir, 'demo'));
+  const first = (query: string, options = {}) => recall(units, query, options)[0]?.text.split(' ').slice(0, 2).join(' ');
+  for (const [query, expected] of [
+    ['migration', 'Database migrations'], ['deploys', 'Database migrations'], ['databases', 'Database migrations'], ['token', 'Tokens end'],
+    ['version 2', 'Upgrade to'], ['version 3', 'The jump'], ['login session', 'Tokens end'], ['processes fix entry', 'The process'],
+  ]) assert.equal(first(query), expected, query);
+  add('exact', 'Ship the release notes with it, and check each of them twice.');
+  add('exact', 'Releases note.');
+  const again = buildRecallUnits(loadProjectMemory(vaultDir, 'demo'));
+  assert.match(recall(again, 'release notes')[0].text, /^Ship/, 'the exact words come before other forms');
+  // The summary that korsa fills in by itself matches nothing.
+  assert.equal(first('reference'), undefined);
+  // A word that is still being typed.
+  for (const typed of ['entr', 'entri', 'entrie', 'entries']) assert.equal(first(typed, { prefix: true }), 'The process', typed);
+
+  const same = [['cache', 'caches'], ['box', 'boxes'], ['key', 'keys'], ['policy', 'policies'], ['alias', 'aliases'], ['status', 'statuses'], ['class', 'classes'], ['schema', 'schemas']];
+  for (const [one, many] of same) assert.equal(stem(one), stem(many), one);
+  for (const [a, b] of [['plane', 'plan'], ['care', 'car'], ['note', 'not'], ['js', 'j'], ['css', 'cs']]) assert.notEqual(stem(a), stem(b), a);
+});
+
+test('A reference that finds nothing says what became of it', async (t) => {
+  const { vaultDir, homeDir, call } = setup(t);
+  const base = { vaultDir, project: 'demo', actor: 'a', topic: 'auth' };
+  const one = addTopicEntry({ ...base, text: 'An hour' }).id;
+  const two = addTopicEntry({ ...base, text: 'A day', supersedes: [one] }).id;
+  const three = addTopicEntry({ ...base, text: 'A week', supersedes: [two] }).id;
+  const wrong = addTopicEntry({ ...base, text: 'Never' }).id;
+  addTopicEntry({ ...base, text: 'Not true', supersedes: [wrong], retract: true });
+  const decide = (slug: string, supersedes: string[] = []) => createDecision({ vaultDir, project: 'demo', slug, title: slug, summary: 's', context: 'c', decision: 'd', supersedes }).id;
+  decide('next', [decide('first')]);
+
+  const refs = [`auth#${three}`, `auth#${one}`, `auth#${wrong}`, 'auth#ffffff', 'none#ffffff', 'decision:0001-first', 'working:none'];
+  const { text } = await call('korsa_get', { refs });
+  assert.match(text, /A week/);
+  for (const line of [
+    `auth#${one}: replaced by auth#${three}`, `auth#${wrong}: taken back, so it no longer holds`, 'auth#ffffff: not found, or no longer active',
+    'none#ffffff: not found, or no longer active', 'decision:0001-first: replaced by decision:0002-next', 'working:none: not found, or no longer active',
+  ]) assert.ok(text.includes(line), `${line}\n${text}`);
+  assert.doesNotMatch(text, /An hour|A day|Never/);
+  // A compacted topic still knows what replaced a fact.
+  compactTopic({ vaultDir, homeDir, project: 'demo', topic: 'auth' });
+  assert.ok((await call('korsa_get', { refs: [`auth#${one}`] })).text.includes(`replaced by auth#${three}`));
 });
 
 test('A fact typed by hand is reported, because no agent sees it', (t) => {

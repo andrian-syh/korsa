@@ -75,7 +75,7 @@ Several agents, the dashboard, and a sync can write to one vault at the same mom
 
 A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, and so is a fact taken back, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.
 
-Search uses BM25 over those files. There is no index to build or keep current.
+Search uses BM25 over those files. There is no index to build or keep current. `stem` in `src/core/recall.ts` gives the singular and the plural of a word one form, and an exact word counts double.
 
 ## Sync providers
 

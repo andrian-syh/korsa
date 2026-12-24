@@ -3,7 +3,7 @@
 
 import { estimateTokens } from './budget.js';
 import { clip } from './frontmatter.js';
-import { liveDecisions, liveEntries, type LoadedProjectMemory } from './memory.js';
+import { defaultSummary, liveDecisions, liveEntries, replacementsOf, type LoadedProjectMemory } from './memory.js';
 import { compareAscii } from './sort.js';
 
 export type RecallKind = 'topic' | 'decision' | 'working' | 'recall';
@@ -36,6 +36,8 @@ const K1 = 1.2;
 const B = 0.75;
 const SAME_BRANCH_BOOST = 1.5;
 const WORKING_WEIGHT = 0.5;
+/** A plural counts for less than the word itself, so an exact match still comes first. */
+const OTHER_FORM_WEIGHT = 0.5;
 const PREVIEW_CHARS = 140;
 const STOPWORDS = new Set(
   'a an and are as at be by for from has in is it its of on or that the this to was were will with not no'.split(' '),
@@ -43,7 +45,15 @@ const STOPWORDS = new Set(
 
 export function tokenize(text: string): string[] {
   // \p{M} keeps the vowel signs of scripts such as Devanagari and Thai inside their word.
-  return (text.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter((t) => t.length > 1 && !STOPWORDS.has(t));
+  return (text.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter((t) => (t.length > 1 || /\p{N}/u.test(t)) && !STOPWORDS.has(t));
+}
+
+/** One form for the singular and the plural of an English word. It only has to be the same for both, not a real word. */
+export function stem(word: string): string {
+  let out = word;
+  // "processes" and "process", "fixes" and "fix", "caches" and "cache". Short words keep their e: "plane" is not "plan".
+  while ((out.length > 3 && /[^s]s$|xe$/.test(out)) || (out.length > 5 && out.endsWith('e'))) out = out.slice(0, -1);
+  return out.replace(/y$/, 'i');
 }
 
 export function buildRecallUnits(memory: LoadedProjectMemory): RecallUnit[] {
@@ -51,7 +61,7 @@ export function buildRecallUnits(memory: LoadedProjectMemory): RecallUnit[] {
 
   for (const topic of memory.topics) {
     if (topic.status !== 'active') continue;
-    const metaBoost = [topic.slug, topic.title, ...topic.tags, ...topic.aliases].join(' ');
+    const metaBoost = [topic.slug, topic.title, topic.summary === defaultSummary(topic.slug) ? '' : topic.summary, ...topic.tags, ...topic.aliases].join(' ');
     for (const e of liveEntries(topic.entries)) {
       units.push({
         ref: `${topic.slug}#${e.id}`,
@@ -106,13 +116,16 @@ export function buildRecallUnits(memory: LoadedProjectMemory): RecallUnit[] {
 
 export function recall(units: readonly RecallUnit[], query: string, options: RecallOptions = {}): RecallHit[] {
   const { limit = 5, maxTokens = 2000, branch, kinds, prefix = false } = options;
-  const terms = [...new Set(tokenize(query))];
+  const terms = [...new Map(tokenize(query).map((word) => [stem(word), word] as const))];
   if (terms.length === 0) return [];
 
   const pool = kinds ? units.filter((u) => kinds.includes(u.kind)) : units;
   const docs = pool.map((u) => tokenize(u.searchText));
   const avgLen = docs.reduce((sum, d) => sum + d.length, 0) / Math.max(1, docs.length);
-  const counts = docs.map((d) => terms.map((term) => d.filter((t) => (prefix ? t.startsWith(term) : t === term)).length));
+  const stems = new Map(docs.flat().map((word) => [word, stem(word)]));
+  const matchOf = (found: string, [root, word]: readonly [string, string]) =>
+    found === word ? 1 : stems.get(found) === root || (prefix && found.startsWith(word)) ? OTHER_FORM_WEIGHT : 0;
+  const counts = docs.map((d) => terms.map((term) => d.reduce((sum, found) => sum + matchOf(found, term), 0)));
   const df = terms.map((_, i) => counts.filter((c) => c[i] > 0).length);
 
   const scored: RecallHit[] = [];
@@ -147,6 +160,20 @@ export function recall(units: readonly RecallUnit[], query: string, options: Rec
 
 export function unitsByRef(units: readonly RecallUnit[], refs: readonly string[]): RecallHit[] {
   return refs.flatMap((r) => units.filter((u) => u.ref === r.trim()).map((u) => ({ ...u, score: 0 })));
+}
+
+/** Says for each reference that finds nothing what became of it, so an agent does not go on with an old fact. */
+export function missingRefs(memory: LoadedProjectMemory, units: readonly RecallUnit[], refs: readonly string[]): string[] {
+  const known = new Set(units.map((u) => u.ref));
+  return refs.map((ref) => ref.trim()).filter((ref) => !known.has(ref)).map((ref) => {
+    const [slug, id] = ref.split('#');
+    const holders = id === undefined
+      ? [{ found: replacementsOf(ref.replace(/^decision:/, ''), memory.decisions, liveDecisions(memory.decisions)), prefix: 'decision:' }]
+      : memory.topics.filter((t) => t.slug === slug).map((t) => ({ found: replacementsOf(id, t.entries, liveEntries(t.entries)), prefix: `${slug}#` }));
+    const next = holders.flatMap(({ found, prefix }) => (found ?? []).map((item) => prefix + item.id));
+    if (next.length > 0) return `${ref}: replaced by ${next.join(', ')}`;
+    return holders.some(({ found }) => found === null) ? `${ref}: taken back, so it no longer holds` : `${ref}: not found, or no longer active`;
+  });
 }
 
 export function formatRecallHits(hits: readonly RecallHit[], compact = false): string {

@@ -141,7 +141,7 @@ A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled t
 
 **Known limits:**
 
-- Search matches whole words, tags, and aliases. It does not know synonyms or word forms, so `token` does not find a fact that says only `tokens`.
+- Search matches words, tags, and aliases, in the singular and the plural. It does not know synonyms or other word forms, so `expiry` does not find a fact that says only `expires`.
 - Google Drive sync needs your own OAuth client ID.
 - Rules with `trigger: always_on` do not reach Codex, Cursor, or Copilot. `korsa check` warns about them; put such text in `invariants.md`.
 - Codex cannot enforce a read-only agent. korsa passes the restriction on as an instruction.

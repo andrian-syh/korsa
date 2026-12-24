@@ -12,6 +12,8 @@ import { compareAscii } from './sort.js';
 import { withVaultLock } from './vault-lock.js';
 
 export const SIMILAR_ENTRY_THRESHOLD = 0.6;
+/** The summary of a topic that nobody described. It says nothing a search could use. */
+export const defaultSummary = (slug: string) => `Reference facts for ${slug}.`;
 export const DECISION_FILE_RE = /^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 
 const TOPIC_LINE_RE =
@@ -111,6 +113,26 @@ export function supersededIds(entries: ReadonlyArray<{ supersedes: readonly stri
 export function liveEntries(entries: readonly TopicEntry[]): TopicEntry[] {
   const replaced = supersededIds(entries);
   return entries.filter((e) => !replaced.has(e.id) && !e.retracts);
+}
+
+/**
+ * What holds now in place of the item `id`, by following each replacement of a replacement. `null` when it was
+ * taken back, and an empty list when nothing replaced it.
+ */
+export function replacementsOf<T extends { id: string; supersedes: readonly string[]; retracts?: boolean }>(id: string, items: readonly T[], live: readonly T[]): T[] | null {
+  const seen = new Set<T>();
+  const found: T[] = [];
+  const queue = [id];
+  for (const old of queue) {
+    for (const item of items) {
+      if (seen.has(item) || !item.supersedes.includes(old)) continue;
+      seen.add(item);
+      if (item.retracts) return null;
+      if (live.includes(item)) found.push(item);
+      else queue.push(item.id);
+    }
+  }
+  return found;
 }
 
 /** The decisions that hold now. A later decision can name the one it replaces. */
@@ -474,7 +496,7 @@ export const addTopicEntry = locked(function addEntry(options: {
       updated: timestamp.slice(0, 10),
       tags: names.tags.map(cleanScalar).filter(Boolean),
       aliases: names.aliases.map(cleanScalar).filter(Boolean),
-      summary: clip(options.summary?.trim() ? cleanScalar(options.summary) : `Reference facts for ${slug}.`, 160),
+      summary: clip(options.summary?.trim() ? cleanScalar(options.summary) : defaultSummary(slug), 160),
     };
     const rendered = formatMarkdownWithFrontmatter(fm, line);
     assertNoSecrets(rendered, relPath);

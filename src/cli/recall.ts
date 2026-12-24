@@ -2,7 +2,7 @@ import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { loadProjectMemory } from '../core/memory.js';
 import { defaultDeviceSlug, validateKebabSlug } from '../core/paths.js';
-import { buildRecallUnits, formatRecallHits, recall, spotlightWrap, unitsByRef } from '../core/recall.js';
+import { buildRecallUnits, formatRecallHits, missingRefs, recall, spotlightWrap, unitsByRef } from '../core/recall.js';
 import { startMcpStdioServer } from '../mcp/server.js';
 import { boolFlag, csvFlag, numberFlag, stringFlag, type ParsedArgs } from './args.js';
 import { projectFlag } from './project.js';
@@ -31,13 +31,14 @@ export function cmdRecall(args: ParsedArgs): number {
         branch: stringFlag(args.flags, 'branch'),
       });
 
+  const missing = missingRefs(memory, units, refs);
   if (boolFlag(args.flags, 'json')) {
-    console.log(JSON.stringify({ project, count: hits.length, hits }, null, 2));
+    console.log(JSON.stringify({ project, count: hits.length, hits, ...(refs.length > 0 ? { missing } : {}) }, null, 2));
     return 0;
   }
 
-  const formatted = hits.length > 0 ? formatRecallHits(hits, boolFlag(args.flags, 'compact')) : 'No matching memory entries.';
-  console.log(spotlightWrap(project, formatted));
+  const found = hits.length > 0 ? [formatRecallHits(hits, boolFlag(args.flags, 'compact'))] : [];
+  console.log(spotlightWrap(project, [...found, ...missing].join('\n') || 'No matching memory entries.'));
   return 0;
 }
 
@@ -50,5 +51,5 @@ export async function cmdMcp(args: ParsedArgs): Promise<number> {
   const device = defaultDeviceSlug(stringFlag(args.flags, 'device-id'), machine.deviceId);
   const harness = stringFlag(args.flags, 'harness') ?? 'mcp';
 
-  return startMcpStdioServer({ vaultDir, project, device, harness, homeDir });
+  return startMcpStdioServer({ vaultDir, project, device, harness, homeDir, workspaceDir: process.cwd() });
 }

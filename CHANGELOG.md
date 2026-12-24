@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Breaking:** a command with `--project` refuses a project that the vault does not have. Before, a typo started a new project and saved facts there. To add a project, run `korsa init <vault> --project <name>`.
+- A search finds the singular and the plural of an English word, single digits, and words of the topic summary. This holds for agents, the command line, and the dashboard.
+- `korsa_get` and `korsa recall --refs` say for each entry that no longer holds what replaced it. Before, they left it out without a word.
 - The Files page groups each project by rules, topics, decisions, and other folders. In a vault with several projects, a project starts closed.
 - The search on the Memory page finds a word by its start, so results appear while you type.
 
@@ -29,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Git sync no longer fails when only line ends changed, or when a new file was staged and then deleted.
 - `korsa import` creates the folder of `--vault`, so a backup can start a vault on another computer.
 - After an update of the agent files that failed halfway, the next one no longer refuses the files that korsa had written.
+- The korsa panel in Antigravity compares and updates the folder the agent works in. Before, it always used the vault, reported it as out of date, and wrote agent files into it. When korsa has written to neither folder, the panel says so.
 - A fact for a topic whose status is not `active` is refused with the reason. Before, it was saved where no agent could find it.
 - Topics, rules, skills, and agents open as fast as other files. Before, korsa read the whole vault for each one.
 - A rename or delete no longer names files of other projects that link to a topic with the same name.
