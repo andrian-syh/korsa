@@ -27,6 +27,13 @@ export function itemOf(relPath: string): VaultItem | null {
   return other ? { kind: KIND_OF_FOLDER[other[1] as keyof typeof KIND_OF_FOLDER], slug: other[2] } : null;
 }
 
+/** The title a person reads: the one in the frontmatter, or else the first heading. */
+export function titleOf(markdown: string): string | null {
+  const { data, body } = parseFrontmatter(markdown);
+  const title = typeof data.title === 'string' ? data.title : /^# +(.+)$/m.exec(body)?.[1];
+  return title?.replace(/\s+/g, ' ').trim() || null;
+}
+
 /** Whether korsa lets a person delete the file. */
 export const isRemovable = (relPath: string) => relPath !== 'korsa.yaml' && !isDerivedCatalogRelPath(relPath);
 

@@ -270,6 +270,19 @@ test('The dashboard shows and writes the memory of the project it names', async 
   assert.deepEqual([library.status, library.data.project, library.data.projects], [200, null, ['demo', 'other']]);
 });
 
+test('The file list has the title of each file and follows a change', async (t) => {
+  const { vault, home, put } = setup(t);
+  const { get } = await openUi(t, vault, home);
+  const titleIn = async (p: string) => ((await get('/api/library')).data.files as unknown as Array<{ relPath: string; title: string | null }>).find((f) => f.relPath === p)?.title;
+  put('core/a.md', '---\ntitle: From  the top\n---\n\n# Heading\n');
+  put('core/b.md', 'Text first.\n\n# Heading *here*\n');
+  put('core/c.md', '---\ntitle: [broken\n---\nNo heading\n');
+  put('core/d.md', '---\ntitle: 5\n---\n');
+  assert.deepEqual(await Promise.all(['core/a.md', 'core/b.md', 'core/c.md', 'core/d.md', 'korsa.yaml'].map(titleIn)), ['From the top', 'Heading *here*', null, null, null]);
+  put('core/b.md', '# Another heading\n');
+  assert.equal(await titleIn('core/b.md'), 'Another heading');
+});
+
 test('A plugin installs from the dashboard with its next steps', async (t) => {
   const { vault, home } = setup(t);
   const { get, post } = await openUi(t, vault, home);

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { connectHarnessMcp, CONNECTABLE_AGENTS } from '../cli/connect.js';
 import { importValidator, runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
 import { autostartState, disableAutostart, enableAutostart, isTemporaryInstall, type RunCommand } from '../core/autostart.js';
@@ -22,9 +23,9 @@ import { compareAscii } from '../core/sort.js';
 import { planSync, SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
 import { KORSA_VERSION } from '../core/version.js';
 import type { DriftReport, KorsaVaultConfig, SyncProviderId } from '../core/types.js';
-import { readVaultBytes, readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode, type VaultWriteContext } from '../core/vault-doc.js';
+import { MAX_DOC_BYTES, readVaultBytes, readVaultDoc, saveVaultDoc, VaultDocError, type VaultDocErrorCode, type VaultWriteContext } from '../core/vault-doc.js';
 import {
-  createVaultItem, deleteVaultItem, findLinks, isRemovable, itemOf, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem,
+  createVaultItem, deleteVaultItem, findLinks, isRemovable, itemOf, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem, titleOf,
 } from '../core/vault-files.js';
 import { loadStoredDriveAuth, resolveOAuthClientCredentials, revokeDriveAuth, scopeForDriveSpace } from '../sync/gdrive-oauth.js';
 import { connectGit, describeGit } from '../sync/git-engine.js';
@@ -157,6 +158,20 @@ function shownProject(ctx: ApiContext, query: URLSearchParams): string {
 /** The project a change goes to. A wrong name is refused, so that nothing lands in another project. */
 function namedProject(ctx: ApiContext, body: Record<string, unknown>): string {
   return body.project === undefined ? projectOf(ctx) : oneOf(body, 'project', projectsOf(ctx));
+}
+
+const titles = new Map<string, { version: string; title: string | null }>();
+
+/** The title of a listed file. Kept until the file changes, because the list is loaded with every page of Files. */
+function listedTitle(ctx: ApiContext, { relPath, bytes, updatedAt }: ReturnType<typeof listPlaneAFiles>[number]): string | null {
+  if (!relPath.endsWith('.md') || bytes > MAX_DOC_BYTES) return null;
+  const abs = path.join(ctx.vaultDir, relPath);
+  const version = `${bytes} ${updatedAt}`;
+  const known = titles.get(abs);
+  if (known?.version === version) return known.title;
+  const title = fs.existsSync(abs) ? titleOf(fs.readFileSync(abs, 'utf8')) : null;
+  titles.set(abs, { version, title });
+  return title;
 }
 
 /** Projects for the Files page, which must open even when korsa.yaml cannot be read. */
@@ -305,7 +320,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   },
 
   'GET /api/library': (ctx) => ({
-    body: { files: listPlaneAFiles(ctx.vaultDir).map((f) => ({ ...f, readOnly: isDerivedCatalogRelPath(f.relPath) })), ...libraryProjects(ctx) },
+    body: { files: listPlaneAFiles(ctx.vaultDir).map((f) => ({ ...f, title: listedTitle(ctx, f), readOnly: isDerivedCatalogRelPath(f.relPath) })), ...libraryProjects(ctx) },
   }),
 
   'GET /api/doc': (ctx, { query }) => {

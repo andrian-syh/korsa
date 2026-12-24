@@ -9,10 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The Memory page shows the memory of any project. Before, it showed only the default one. The choice does not change the project that agents and commands use.
+- The list on the Files page shows the title of each file above its name, and the filter finds both. It takes several words in any order.
 - A new file, an export, and an import on the Files page name the project they are for.
 
 ### Changed
 
+- The Files page groups each project by rules, topics, decisions, and other folders. In a vault with several projects, a project starts closed.
 - The search on the Memory page finds a word by its start, so results appear while you type.
 
 ### Fixed

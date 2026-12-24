@@ -22,10 +22,15 @@ export async function load(route) {
   return { library, doc, tool };
 }
 
-/** Groups follow the vault: settings, then everything global, per project, shared, and skills. */
-function groupFiles(files) {
-  const groups = new Map([[t('files.group.settings'), []]]);
-  for (const { relPath } of files) {
+/** Folders inside a project and in shared/, in the order a person looks for them. */
+const FOLDERS = ['rules', 'topics', 'decisions', 'working', 'recall', 'agents'];
+
+/** Groups follow the vault: settings, then everything global, per project, shared, and skills. Projects have one group for each folder. */
+function groupFiles({ files, projects }) {
+  const projectNames = projects.map((project) => t('files.group.project', { project }));
+  // Fixes the order. A group without files is not shown.
+  const groups = new Map([t('files.group.settings'), t('files.group.core'), ...projectNames].map((name) => [name, { items: [], folders: new Map() }]));
+  for (const { relPath, title } of files) {
     const [tier, project] = relPath.split('/');
     const [name, prefix] = {
       'korsa.yaml': [t('files.group.settings'), ''],
@@ -34,11 +39,23 @@ function groupFiles(files) {
       shared: [t('files.group.shared'), 'shared/'],
       skills: [t('files.group.skills'), 'skills/'],
     }[tier];
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push({ path: relPath, href: link('files', relPath), ...splitName(relPath.slice(prefix.length)), badge: getDraft(relPath) && t('badge.unsaved'), badgeTone: 'warn' });
+    if (!groups.has(name)) groups.set(name, { items: [], folders: new Map() });
+    const group = groups.get(name);
+    const inside = relPath.slice(prefix.length);
+    const folder = (tier === 'projects' || tier === 'shared') && FOLDERS.find((f) => inside.startsWith(`${f}/`));
+    if (folder && !group.folders.has(folder)) group.folders.set(folder, []);
+    (folder ? group.folders.get(folder) : group.items).push({
+      path: relPath, href: link('files', relPath), ...label(folder ? inside.slice(folder.length + 1) : inside, title), badge: getDraft(relPath) && t('badge.unsaved'), badgeTone: 'warn',
+    });
   }
-  return [...groups].map(([name, items]) => ({ name, items }));
+  return [...groups].map(([name, { items, folders }]) => ({
+    name, items, closed: projects.length > 1 && (projectNames.includes(name) || folders.size > 0),
+    groups: FOLDERS.filter((f) => folders.has(f)).map((f) => ({ name: t(`files.folder.${f}`), items: folders.get(f), closed: true })),
+  }));
 }
+
+/** The title first, and the file name below it. */
+const label = (path, title) => (title ? { name: title, dir: path } : splitName(path));
 
 const backLink = () => h('a', { class: 'back-link', href: link('files') }, icon('back'), t('files.all'));
 
@@ -143,7 +160,7 @@ export function render({ library, doc, tool }, _route, app) {
   return h('div', {},
     pageHead(t('nav.files'), t('files.text'), pageActions()),
     h('div', { class: `split ${doc || tool ? 'has-selection' : ''}` },
-      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(library.files), activePath: doc?.path }),
+      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(library), activePath: doc?.path }),
       h('section', { class: 'card detail', 'aria-label': t('files.selected') }, shown)));
 }
 

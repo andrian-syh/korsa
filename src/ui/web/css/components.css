@@ -248,6 +248,9 @@
   .file-groups :is(a, summary):focus-visible { outline-offset: -2px; }
   .file-groups details + details { margin-block-start: var(--space-3); }
   .file-groups summary { min-block-size: 2rem; padding-inline: var(--space-2); border-radius: var(--radius-row); color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; cursor: pointer; }
+  /* A group inside a group stands one step in. */
+  .file-groups details details { --inset: calc(var(--space-2) + var(--arrow)); margin-block-start: 0; }
+  .file-groups details details > summary { padding-inline-start: calc(2 * var(--space-2) + var(--arrow)); }
   .file-groups a {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -255,7 +258,7 @@
     align-items: center;
     padding-block: var(--row-padding);
     /* Its text stands under the name of the group: the inset, the arrow, and the gap. */
-    padding-inline: calc(2 * var(--space-2) + var(--arrow)) var(--space-3);
+    padding-inline: calc(2 * var(--space-2) + var(--arrow) + var(--inset, 0px)) var(--space-3);
     border-radius: var(--radius-row);
     color: var(--text);
     text-decoration: none;

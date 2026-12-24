@@ -58,6 +58,7 @@ The font ships with the package under the SIL Open Font License, and its license
 - **One control height.** Buttons, fields, and lists take `--control-height`. A field for several lines grows with its text.
 - **Shared lines.** Items side by side share the lines of their parts, also when a name wraps. A row never ends with one item beside a hole. Choices fill one width in every setting, a file name stands under the name of its group, and an option stands under the text of its field.
 - **Corners that nest.** A box inside another takes the outer radius less the space between them. Cards have 16px, fields 12px, rows 10px, and buttons and choices are pills.
+- **A list that stays short.** Files groups each project by folder. With several projects each one starts closed, and the open file and every match of the filter open their groups. A title stands above the file name.
 - **Small screens.** Below 56.25em the navigation moves to the top. Below 40em cards take less padding and buttons fill the row in equal halves. Every screen works from 320px.
 - **One list style.** A choice between known values is a `<select>` in a `.select` wrapper, which draws the arrow. Do not use `<datalist>`: browsers do not let a page style its arrow or its list. Firefox and touch devices show their own open list.
 

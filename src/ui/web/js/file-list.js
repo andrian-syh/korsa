@@ -1,63 +1,73 @@
 import { h, icon } from './dom.js';
 import { t } from './i18n.js';
 
-const closedGroups = new Set();
+/** Groups the user opened or closed. The others start as `closed` says. */
+const toggled = new Map();
 const filters = new Map();
 const lastActive = new Map();
 
+const wordsOf = (filter) => filter.toLowerCase().split(/\s+/).filter(Boolean);
+const textOf = (item) => `${item.path} ${item.name}`.toLowerCase();
+const isMatch = (text, words) => words.every((word) => text.includes(word));
+
 /**
  * Filterable list of links in collapsible groups.
- * groups: [{ name, items: [{ path, name, dir, href, badge, badgeTone }] }]
+ * groups: [{ name, items: [{ path, name, dir, href, badge, badgeTone }], groups, closed }]
  */
 export function fileList({ id, label, groups, activePath }) {
+  /** Every row and section, in the order they stand. */
   const rows = [];
-  const sections = groups.filter((g) => g.items.length > 0).map((group) => {
-    const items = group.items.map((item) => {
+  const sections = [];
+
+  const build = (group, parent) => {
+    const key = `${parent}/${group.name}`;
+    const inner = (group.groups ?? []).map((g) => build(g, key)).filter(Boolean);
+    const own = group.items.map((item) => {
       const row = h('li', {}, h('a', { href: item.href, 'aria-current': item.path === activePath ? 'true' : null },
         h('span', { class: 'file-name' }, item.name),
         item.dir && h('span', { class: 'file-dir' }, item.dir),
         item.badge && h('span', { class: `badge ${item.badgeTone ? `is-${item.badgeTone}` : ''}` }, item.badge)));
-      rows.push({ row, text: item.path.toLowerCase() });
-      return row;
+      rows.push({ row, item, text: textOf(item) });
+      return { row, item };
     });
-    const key = `${id}:${group.name}`;
-    const section = h('details', { open: !closedGroups.has(key) },
-      h('summary', { onclick: () => (section.open ? closedGroups.add(key) : closedGroups.delete(key)) },
-        icon('chevron'), t('list.group', { name: group.name, count: group.items.length })),
-      h('ul', {}, items));
-    return { section, items, key };
-  });
-
-  const count = h('p', { class: 'muted', role: 'status' });
-  const apply = () => {
-    const needle = input.value.trim().toLowerCase();
-    filters.set(id, input.value);
-    let shown = 0;
-    for (const { row, text } of rows) {
-      row.hidden = !text.includes(needle);
-      if (!row.hidden) shown++;
-    }
-    for (const { section, items, key } of sections) {
-      section.hidden = items.every((row) => row.hidden);
-      // A match inside a closed group would be invisible, so a filter opens every group it touches.
-      section.open = needle ? true : !closedGroups.has(key);
-    }
-    count.textContent = needle ? t('list.count', { shown, total: rows.length }) : '';
+    const all = [...own, ...inner.flatMap((g) => g.all)];
+    if (all.length === 0) return null;
+    const isOpen = () => toggled.get(key) ?? !group.closed;
+    const element = h('details', {},
+      h('summary', { onclick: () => toggled.set(key, !element.open) }, icon('chevron'), t('list.group', { name: group.name, count: all.length })),
+      own.length > 0 && h('ul', {}, own.map(({ row }) => row)), inner.map((g) => g.element));
+    const section = { element, all, key, isOpen };
+    sections.push(section);
+    return section;
   };
-  if (activePath && activePath !== lastActive.get(id)) {
+  const tree = groups.map((group) => build(group, id)).filter(Boolean);
+
+  const active = rows.find(({ item }) => item.path === activePath);
+  if (active && activePath !== lastActive.get(id)) {
     // A file opened from another page must not stay hidden behind an old filter or in a closed group.
-    if (!activePath.toLowerCase().includes((filters.get(id) ?? '').trim().toLowerCase())) filters.delete(id);
-    const holder = groups.find((g) => g.items.some((item) => item.path === activePath));
-    if (holder) closedGroups.delete(`${id}:${holder.name}`);
+    if (!isMatch(active.text, wordsOf(filters.get(id) ?? ''))) filters.delete(id);
+    for (const { all, key } of sections) if (all.some(({ item }) => item.path === activePath)) toggled.set(key, true);
   }
   lastActive.set(id, activePath);
 
+  const count = h('p', { class: 'muted', role: 'status' });
+  const apply = () => {
+    const words = wordsOf(input.value);
+    filters.set(id, input.value);
+    for (const { row, text } of rows) row.hidden = !isMatch(text, words);
+    for (const { element, all, isOpen } of sections) {
+      element.hidden = all.every(({ row }) => row.hidden);
+      // A match inside a closed group would be invisible, so a filter opens every group it touches.
+      element.open = words.length > 0 || isOpen();
+    }
+    count.textContent = words.length ? t('list.count', { shown: rows.filter(({ row }) => !row.hidden).length, total: rows.length }) : '';
+  };
   const input = h('input', { class: 'input', type: 'search', id: `${id}-filter`, name: 'filter', placeholder: t('list.filter'), 'aria-label': label, autocomplete: 'off', spellcheck: 'false', oninput: apply });
   input.value = filters.get(id) ?? '';
   apply();
 
   return h('div', { class: 'file-list' }, input, count,
-    h('nav', { class: 'file-groups', 'aria-label': label, 'data-scroll-key': id }, sections.map((s) => s.section)));
+    h('nav', { class: 'file-groups', 'aria-label': label, 'data-scroll-key': id }, tree.map((s) => s.element)));
 }
 
 export function splitName(path) {

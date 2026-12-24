@@ -114,7 +114,7 @@ export default {
   'badge.changed': 'Changed',
   'badge.unsaved': 'Unsaved',
 
-  'list.filter': 'Filter by name',
+  'list.filter': 'Filter by name or title',
   'list.count': '{shown} of {total} files',
   'list.group': '{name} ({count})',
 
@@ -222,6 +222,12 @@ export default {
   'files.group.project': 'Project: {project}',
   'files.group.shared': 'Shared with the team',
   'files.group.skills': 'Skills',
+  'files.folder.rules': 'Rules',
+  'files.folder.topics': 'Topics',
+  'files.folder.decisions': 'Decisions',
+  'files.folder.working': 'Handoffs',
+  'files.folder.recall': 'Logs',
+  'files.folder.agents': 'Agents',
   'files.contents': 'Contents of {path}',
   'files.save': 'Save',
   'files.discard': 'Discard',
