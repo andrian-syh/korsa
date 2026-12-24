@@ -146,11 +146,7 @@ export function recall(units: readonly RecallUnit[], query: string, options: Rec
 }
 
 export function unitsByRef(units: readonly RecallUnit[], refs: readonly string[]): RecallHit[] {
-  const byRef = new Map(units.map((u) => [u.ref, u]));
-  return refs.flatMap((r) => {
-    const found = byRef.get(r.trim());
-    return found ? [{ ...found, score: 0 }] : [];
-  });
+  return refs.flatMap((r) => units.filter((u) => u.ref === r.trim()).map((u) => ({ ...u, score: 0 })));
 }
 
 export function formatRecallHits(hits: readonly RecallHit[], compact = false): string {

@@ -6,7 +6,7 @@ import { clip, formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } fr
 import { atomicWriteFileSync } from './fs-atomic.js';
 import { keepVersions } from './history.js';
 import { assertNoSymlinkEscape, toPosixRelPath, validateKebabSlug, validatePortableSegment } from './paths.js';
-import { isTextFile } from './plane-a.js';
+import { isTextFile, listProjects } from './plane-a.js';
 import { assertNoSecrets, redactPrivate } from './secrets.js';
 import { compareAscii } from './sort.js';
 import { withVaultLock } from './vault-lock.js';
@@ -115,8 +115,12 @@ export function liveEntries(entries: readonly TopicEntry[]): TopicEntry[] {
 
 /** The decisions that hold now. A later decision can name the one it replaces. */
 export function liveDecisions(decisions: readonly MemoryDecisionDoc[]): MemoryDecisionDoc[] {
-  const replaced = supersededIds(decisions);
-  return decisions.filter((d) => !replaced.has(d.id) && d.status !== 'deprecated' && !d.status.startsWith('superseded'));
+  // Two devices can give a project decision and a shared one the same id. The one beside the new decision is meant.
+  const replaced = new Set(decisions.flatMap((d) => d.supersedes.map((id) => {
+    const named = decisions.filter((other) => other.id === id);
+    return named.find((other) => other.scope === d.scope) ?? named[0];
+  })));
+  return decisions.filter((d) => !replaced.has(d) && d.status !== 'deprecated' && !d.status.startsWith('superseded'));
 }
 
 const wordSet = (text: string): Set<string> =>
@@ -489,6 +493,10 @@ export const addTopicEntry = locked(function addEntry(options: {
   const existingRaw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
   const { data, body } = parseFrontmatter(existingRaw, { strict: true, label: relPath });
   const { entries } = parseTopicBody(body);
+  const status = typeof data.status === 'string' ? data.status.trim() : 'active';
+  if (status !== 'active' && !retracts) {
+    throw new Error(`Topic "${slug}" has the status "${status}", so no agent would see the fact. Use another topic, or ask the person to set "status: active" in ${relPath}`);
+  }
   /** Adds the words this topic does not have yet, and then writes the whole file. A fact alone is only appended. */
   const save = (newLine?: string) => {
     const added = Object.entries(names).flatMap(([field, words]) => {
@@ -573,10 +581,16 @@ export const createDecision = locked((options: {
   const unknown = supersedes.filter((s) => !DECISION_FILE_RE.test(s) || !homes.some((dir) => fs.existsSync(path.join(dir, `${s}.md`))));
   if (unknown.length > 0) throw new Error(`There is no decision ${unknown.join(', ')}. Use the full id, such as "0001-storage"`);
 
+  // A project sees its own decisions and the shared ones together, so their numbers must not meet.
+  const root = path.resolve(options.vaultDir);
+  const seenBy = scope === 'shared' ? listProjects(root) : [options.project];
+  const numbered = [path.join(root, 'shared', 'decisions'), ...seenBy.map((name) => path.join(root, 'projects', name, 'decisions'))];
   let maxNum = 0;
-  for (const name of fs.readdirSync(dirAbs)) {
-    const m = /^(\d{4})-/.exec(name);
-    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  for (const dir of numbered) {
+    for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+      const m = /^(\d{4})-/.exec(name);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+    }
   }
   const id = `${String(maxNum + 1).padStart(4, '0')}-${cleanSlug}`;
   const fileAbs = path.join(dirAbs, `${id}.md`);

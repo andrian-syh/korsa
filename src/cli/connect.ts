@@ -16,6 +16,7 @@ import { buildCodexPlugin } from '../plugins/codex.js';
 import { buildOpenCodePlugin } from '../plugins/opencode.js';
 import type { PluginOptions, PluginResult } from '../plugins/shared.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
+import { assertProjects, projectFlag } from './project.js';
 
 export interface ConnectResult {
   harness: string;
@@ -173,10 +174,9 @@ export function cmdConnect(args: ParsedArgs): number {
   const machine = loadMachineConfig(homeDir);
   const vaultDir = path.resolve(stringFlag(args.flags, 'vault') ?? machine.defaultVaultDir ?? process.cwd());
   const config = loadVaultConfig(vaultDir);
-  const project = stringFlag(args.flags, 'project') ?? config.defaultProject;
+  const project = projectFlag(args.flags, vaultDir) ?? config.defaultProject;
   const projects = csvFlag(args.flags, 'projects');
-  const missing = projects.filter((name) => !fs.existsSync(path.join(vaultDir, 'projects', validateKebabSlug(name, 'project'))));
-  if (missing.length > 0) throw new Error(`The vault has no project ${missing.join(', ')}`);
+  assertProjects(vaultDir, projects);
 
   const res = connectHarnessMcp({
     harness,

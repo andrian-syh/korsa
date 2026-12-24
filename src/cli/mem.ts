@@ -10,13 +10,14 @@ import {
 } from '../core/memory.js';
 import { defaultDeviceSlug } from '../core/paths.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
+import { projectFlag } from './project.js';
 
 function resolveMemContext(flags: Record<string, string | boolean>) {
   const homeDir = stringFlag(flags, 'home');
   const machine = loadMachineConfig(homeDir);
   const vaultDir = path.resolve(stringFlag(flags, 'vault') ?? machine.defaultVaultDir ?? process.cwd());
   const config = loadVaultConfig(vaultDir);
-  const project = stringFlag(flags, 'project') ?? config.defaultProject;
+  const project = projectFlag(flags, vaultDir) ?? config.defaultProject;
   const device = defaultDeviceSlug(stringFlag(flags, 'device-id'), machine.deviceId);
   const harness = stringFlag(flags, 'harness') ?? 'cli';
   const actor = stringFlag(flags, 'by') ?? stringFlag(flags, 'actor') ?? `${harness}:${device}`;

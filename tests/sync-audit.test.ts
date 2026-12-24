@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { initVault } from '../src/cli/init.js';
 import { addTopicEntry, mergeMemoryFile } from '../src/core/memory.js';
 import { GoogleDriveClient, MAX_MULTIPART_UPLOAD_BYTES } from '../src/sync/gdrive-api.js';
-import { syncVaultWithGoogleDrive } from '../src/sync/gdrive-engine.js';
+import { resolveDriveConflict, syncVaultWithGoogleDrive } from '../src/sync/gdrive-engine.js';
 import { FakeGoogleDriveServer } from './helpers/fake-drive.js';
 import { code, git, gitHome, tempDir, twoDevices } from './helpers/git-devices.js';
 
@@ -94,6 +94,36 @@ test('Another Google account gets the whole vault, and nothing here is removed',
   assert.deepEqual(report.trashedLocal, []);
   assert.equal(live(next, TOPIC).length, 1);
   assert.deepEqual((await a.sync(next)).uploaded, []);
+});
+
+test('An old copy of the vault on the same device never replaces newer files on Drive', async (t) => {
+  const drive = new FakeGoogleDriveServer();
+  const a = driveDevice(t, driveVault(t), 'a');
+  const put = (dir: string, rel: string, text: string) => fs.writeFileSync(path.join(dir, rel), text);
+  const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  put(a.vaultDir, 'core/profile.md', 'first\n');
+  await a.sync(drive);
+  const copy = { ...a, vaultDir: copyOf(t, a.vaultDir) };
+  const syncCopy = () => syncVaultWithGoogleDrive({
+    vaultDir: copy.vaultDir, homeDir: a.homeDir, device: 'a', client: new GoogleDriveClient({ getAccessToken: async () => 'fake', fetchImpl: drive.fetchImpl, sleepMs: async () => {} }),
+  });
+  put(a.vaultDir, 'core/profile.md', 'second\n');
+  put(a.vaultDir, 'core/new-note.md', 'new\n');
+  await a.sync(drive);
+
+  const report = await syncCopy();
+  assert.deepEqual([report.uploaded, report.trashedRemote], [[], []]);
+  assert.deepEqual(report.conflicts.map((c) => c.relPath), ['core/profile.md']);
+  assert.equal(read(copy.vaultDir, 'core/new-note.md'), 'new\n');
+
+  // The original still has its files, and a conflict is settled where it was found.
+  const resolve = (vaultDir: string) => resolveDriveConflict({ vaultDir, relPath: 'core/profile.md', keep: 'remote', homeDir: a.homeDir });
+  await assert.rejects(resolve(a.vaultDir), /belongs to the copy of the vault/);
+  await resolve(copy.vaultDir);
+  assert.deepEqual([read(copy.vaultDir, 'core/profile.md'), read(a.vaultDir, 'core/profile.md')], ['second\n', 'second\n']);
+  assert.deepEqual((await syncCopy()).conflicts, []);
+  const back = await a.sync(drive);
+  assert.deepEqual([back.uploaded, back.trashedRemote, back.trashedLocal, back.conflicts], [[], [], [], []]);
 });
 
 test('Deleting a file removes the second copy that two devices made', async (t) => {

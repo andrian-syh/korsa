@@ -5,13 +5,14 @@ import { defaultDeviceSlug, validateKebabSlug } from '../core/paths.js';
 import { buildRecallUnits, formatRecallHits, recall, spotlightWrap, unitsByRef } from '../core/recall.js';
 import { startMcpStdioServer } from '../mcp/server.js';
 import { boolFlag, csvFlag, numberFlag, stringFlag, type ParsedArgs } from './args.js';
+import { projectFlag } from './project.js';
 
 export function cmdRecall(args: ParsedArgs): number {
   const homeDir = stringFlag(args.flags, 'home');
   const machine = loadMachineConfig(homeDir);
   const vaultDir = path.resolve(stringFlag(args.flags, 'vault') ?? machine.defaultVaultDir ?? process.cwd());
   const config = loadVaultConfig(vaultDir);
-  const project = stringFlag(args.flags, 'project') ?? config.defaultProject;
+  const project = projectFlag(args.flags, vaultDir) ?? config.defaultProject;
 
   const memory = loadProjectMemory(vaultDir, project);
   const units = buildRecallUnits(memory);

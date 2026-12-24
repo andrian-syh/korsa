@@ -63,7 +63,7 @@ Before it writes, `src/core/history.ts` keeps the bytes that are about to be rep
 
 `writeVaultFile` refuses to replace a file without the hash the writer read, so two writers never overwrite each other. `assertAgentMayChange` adds what holds only for agents: memory goes through the append-only functions in `memory.ts`, and settings, hooks, and MCP servers belong to the person. `vaultWriteReason` in `src/plugins/hook-core.ts` blocks the edit tools of an agent from going around this path.
 
-Several agents, the dashboard, and a sync can write to one vault at the same moment. `withVaultLock` in `src/core/vault-lock.ts` lets one process at a time read a file and write it back, through a short-lived `.korsa.lock` in the vault. It is never held while the vault compiles or a network answers. When a save has to be undone, only files that nobody changed since then go back.
+Several agents, the dashboard, and a sync can write to one vault at the same moment. `withVaultLock` in `src/core/vault-lock.ts` lets one process at a time read a file and write it back, through a short-lived `.korsa.lock` in the vault. The lock names its process, so a slow writer keeps it and a crashed one loses it. It is never held while the vault compiles or a network answers. When a save has to be undone, only files that nobody changed since then go back.
 
 `src/core/memory-guide.ts` is the one text that tells agents how to do all this. The starter skill and every plugin carry it.
 
@@ -87,7 +87,7 @@ Topics and logs merge line by line in every provider. Any other double change be
 
 ### Google Drive
 
-The engine compares three versions of a file: the local one, the remote one, and the one from the last sync. A change on one side is copied to the other. The hash that Drive computes shows edits made in Drive itself. Drive cannot refuse an outdated update, so the engine looks at a file again right before it replaces it. When one side has lost every synced file, it is restored from the other side. An empty folder is never read as a request to delete the vault.
+The engine compares three versions of a file: the local one, the remote one, and the one from the last sync. A change on one side is copied to the other. The hash that Drive computes shows edits made in Drive itself. Drive cannot refuse an outdated update, so the engine looks at a file again right before it replaces it. When one side has lost every synced file, it is restored from the other side. An empty folder is never read as a request to delete the vault. The remembered state belongs to one vault folder: a copy of the vault starts like a first sync, because its files can be older than that state.
 
 ### Git
 

@@ -7,6 +7,7 @@ import { readVaultDoc } from '../core/vault-doc.js';
 import { createVaultItem, deleteVaultItem, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem, writeVaultFile, type NewItemKind } from '../core/vault-files.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 import { vaultValidator } from './pipeline.js';
+import { projectFlag } from './project.js';
 
 const USAGE = [
   'Usage:',
@@ -33,7 +34,7 @@ export async function cmdFile(args: ParsedArgs): Promise<number> {
   }
   const homeDir = path.resolve(stringFlag(args.flags, 'home') ?? os.homedir());
   const vaultDir = path.resolve(stringFlag(args.flags, 'vault') ?? loadMachineConfig(homeDir).defaultVaultDir ?? process.cwd());
-  const project = stringFlag(args.flags, 'project');
+  const project = projectFlag(args.flags, vaultDir);
   const print = (result: unknown, text: string) => console.log(boolFlag(args.flags, 'json') ? JSON.stringify(result, null, 2) : text);
   const warnLinks = (links: string[]) => {
     if (links.length > 0) console.warn(`WARN: these files still link to the old name: ${links.join(', ')}`);

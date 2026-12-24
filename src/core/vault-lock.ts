@@ -1,12 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { sleepSync } from './fs-atomic.js';
 
 /** Lies in the vault itself, because processes with another home or temp folder must still meet. No sync reads it. */
 export const VAULT_LOCK_FILE = '.korsa.lock';
-/** A section takes milliseconds, so an older lock was left by a crash. */
+/** Age at which a lock counts as left by a crash when nobody can tell whether its owner still runs, such as one from another computer. */
 const STALE_MS = 20_000;
+/** After a crash, the process number can belong to another program, so even a lock with a running owner ends. */
+const EXPIRES_MS = 600_000;
 const WAIT_MS = 30_000;
 /** Windows reports these while another process is deleting the file. */
 const BUSY_CODES = new Set(['EEXIST', 'EPERM', 'EBUSY', 'EACCES']);
@@ -39,9 +42,33 @@ export function removeStaleLock(file: string, content: string | null): void {
   else fs.renameSync(aside, file);
 }
 
-function isStale(file: string): boolean {
+export function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Whether the process that wrote this lock still runs, or null when this computer cannot know. */
+function isOwnerAlive(token: string | null): boolean | null {
+  try {
+    const { host, pid } = JSON.parse(token ?? '') as { host?: string; pid?: number };
+    return host === os.hostname() && typeof pid === 'number' ? isProcessAlive(pid) : null;
+  } catch {
+    // Empty until its owner has written it, or from an earlier korsa.
+    return null;
+  }
+}
+
+function isStale(file: string, token: string | null): boolean {
+  const alive = isOwnerAlive(token);
+  if (alive === false) return true;
   const stat = fs.statSync(file, { throwIfNoEntry: false });
-  return stat !== undefined && Math.abs(Date.now() - stat.mtimeMs) > STALE_MS;
+  // A slow write must keep its lock: whoever took it over would lose one of the two changes.
+  return stat !== undefined && Math.abs(Date.now() - stat.mtimeMs) > (alive ? EXPIRES_MS : STALE_MS);
 }
 
 /**
@@ -52,7 +79,7 @@ function isStale(file: string): boolean {
 export function withVaultLock<T>(vaultDir: string, section: () => T): T {
   const file = path.join(path.resolve(vaultDir), VAULT_LOCK_FILE);
   if (held.has(file)) return section();
-  const token = crypto.randomUUID();
+  const token = JSON.stringify({ host: os.hostname(), pid: process.pid, id: crypto.randomUUID() });
   const deadline = Date.now() + WAIT_MS;
   for (;;) {
     try {
@@ -62,7 +89,7 @@ export function withVaultLock<T>(vaultDir: string, section: () => T): T {
       if (!BUSY_CODES.has((err as NodeJS.ErrnoException).code ?? '')) throw err;
       if (Date.now() > deadline) throw new Error(`Another process is writing to this vault, so nothing was saved. Try again, or delete "${file}" when no korsa is running (${(err as Error).message})`);
       const other = readToken(file);
-      if (isStale(file)) removeStaleLock(file, other);
+      if (isStale(file, other)) removeStaleLock(file, other);
       sleepSync(5 + Math.random() * 20);
     }
   }

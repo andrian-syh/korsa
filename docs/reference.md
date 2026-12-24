@@ -7,7 +7,7 @@ Commands, vault files, and settings. For setup steps, see [How to install](../IN
 | Option | Meaning |
 | :--- | :--- |
 | `--vault <dir>` | The vault. Default: the one saved by `korsa setup`, then the current folder |
-| `--project <slug>`, `-p` | The project inside the vault. Default: `defaultProject` in `korsa.yaml` |
+| `--project <slug>`, `-p` | The project inside the vault. Default: `defaultProject` in `korsa.yaml`. The project must exist; `korsa init <vault> --project <name>` adds one |
 | `--home <dir>` | Another home folder for device settings |
 | `--json` | Print the result as JSON. Not available for `mcp` and `ui` |
 | `--help`, `-h` and `--version`, `-v` | Print the commands, or the version |

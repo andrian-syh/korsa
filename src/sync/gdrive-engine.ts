@@ -42,6 +42,8 @@ export interface SyncStateEntry {
 export interface DriveSyncState {
   version: 1;
   vaultId: string;
+  /** The vault folder this state describes. Missing in a state from before 1.0.0-beta.5. */
+  vaultDir?: string;
   rootFolderId?: string;
   startPageToken?: string;
   lastSyncedAt?: string;
@@ -95,6 +97,7 @@ export function loadDriveSyncState(vaultId: string, homeDir?: string): DriveSync
     return {
       version: 1,
       vaultId,
+      vaultDir: typeof parsed.vaultDir === 'string' ? parsed.vaultDir : undefined,
       rootFolderId: typeof parsed.rootFolderId === 'string' ? parsed.rootFolderId : undefined,
       startPageToken: typeof parsed.startPageToken === 'string' ? parsed.startPageToken : undefined,
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
@@ -254,6 +257,10 @@ async function isAnotherPlace(client: GoogleDriveClient, vaultId: string, prev: 
   return !Object.values(prev.files).some(({ fileId }) => here.has(fileId));
 }
 
+/** Whether the last sync ran in another folder. A copy of the vault can be older than that sync, and its files would then look like new edits. */
+const isAnotherFolder = (state: DriveSyncState, vaultDir: string): boolean =>
+  state.vaultDir !== undefined && path.relative(state.vaultDir, vaultDir) !== '';
+
 const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
   !isDerivedCatalogRelPath(relPath) && ownsVaultPath(plan, 'gdrive', relPath);
 
@@ -289,6 +296,7 @@ export async function syncVaultWithGoogleDrive(options: {
   const nextState: DriveSyncState = {
     version: 1,
     vaultId,
+    vaultDir: resolvedVault,
     rootFolderId: prevState.rootFolderId ?? config.storage.providers.gdrive.rootFolderId,
     startPageToken: prevState.startPageToken,
     folders: [...plan.folders.gdrive],
@@ -325,8 +333,9 @@ export async function syncVaultWithGoogleDrive(options: {
       ? ''
       : await options.client.ensureRootFolder(vaultId, `Korsa - ${config.vault.name}`, nextState.rootFolderId);
     if (!dryRun) nextState.rootFolderId = rootFolderId;
-    if (await isAnotherPlace(options.client, vaultId, prevState, dryRun ? undefined : rootFolderId)) {
-      // What this device knows describes another account or folder, so this one starts like a first sync.
+    if (isAnotherFolder(prevState, resolvedVault) || await isAnotherPlace(options.client, vaultId, prevState, dryRun ? undefined : rootFolderId)) {
+      // What this device knows describes another account or folder, so this one starts like a first sync:
+      // files that differ become conflicts, and nothing is deleted.
       prevState.startPageToken = nextState.startPageToken = undefined;
       prevState.files = {};
       nextState.files = {};
@@ -734,6 +743,9 @@ export async function resolveDriveConflict(options: {
     const absPath = resolveInside(resolvedVault, cleanRel, 'Conflict target');
     assertNoSymlinkEscape(resolvedVault, absPath, 'Conflict target');
     const state = loadDriveSyncState(vaultId, options.homeDir);
+    if (isAnotherFolder(state, resolvedVault)) {
+      throw new SyncError('failed', `This conflict belongs to the copy of the vault at "${state.vaultDir}". Resolve it there, or sync this copy first`);
+    }
     if (options.keep === 'remote') {
       if (!fs.existsSync(target.remoteCopyPath)) {
         throw new Error(`Quarantined remote copy missing at "${target.remoteCopyPath}"`);

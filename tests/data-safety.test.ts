@@ -368,6 +368,37 @@ test('A write waits for the vault lock, and a lock left by a crash does not bloc
   assert.ok(!fs.existsSync(lock));
 });
 
+test('A slow writer keeps the vault lock, and a dead one loses it at once', async (t) => {
+  const vault = makeVault(t);
+  const lock = path.join(vault, VAULT_LOCK_FILE);
+  const ownedBy = (pid: number, ageMs: number) => {
+    fs.writeFileSync(lock, JSON.stringify({ host: os.hostname(), pid, id: 'x' }));
+    const at = new Date(Date.now() - ageMs);
+    fs.utimesSync(lock, at, at);
+  };
+  const texts = () => loadProjectMemory(vault, 'demo').topics.flatMap((x) => x.entries.map((e) => e.text));
+
+  // This process stands for a writer that needs a minute, and it still runs.
+  ownedBy(process.pid, 60_000);
+  const waiting = inProcesses(1, vault, "m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'waited' });");
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  assert.deepEqual(texts(), []);
+  fs.rmSync(lock);
+  await waiting;
+  assert.deepEqual(texts(), ['waited']);
+
+  const gone = spawn(process.execPath, ['-e', '']);
+  await new Promise((resolve) => gone.on('exit', resolve));
+  for (const [pid, age] of [[gone.pid!, 0], [process.pid, 3_600_000]]) {
+    ownedBy(pid, age);
+    const start = Date.now();
+    addTopicEntry({ vaultDir: vault, project: 'demo', topic: 't', actor: 'a', text: `after ${age}` });
+    assert.ok(Date.now() - start < 5_000);
+  }
+  assert.equal(texts().length, 3);
+  assert.ok(!fs.existsSync(lock));
+});
+
 test('Undoing a save keeps what someone else wrote while the vault compiled', async (t) => {
   const vault = makeVault(t);
   const homeDir = tempDir(t);

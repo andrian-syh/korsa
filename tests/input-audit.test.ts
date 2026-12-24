@@ -127,6 +127,40 @@ test('A decision replaces only decisions that exist', (t) => {
   assert.deepEqual(liveDecisions(loadProjectMemory(vaultDir, 'demo').decisions).map((d) => d.id), ['0002-next']);
 });
 
+test('A fact for a topic that agents no longer see is refused', async (t) => {
+  const { vaultDir, call } = setup(t);
+  const { id } = addTopicEntry({ vaultDir, project: 'demo', topic: 'old', text: 'First', actor: 'a' });
+  const file = path.join(vaultDir, 'projects/demo/topics/old.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('status: active', 'status: archived'));
+  const before = fs.readFileSync(file, 'utf8');
+  for (const [tool, args] of [['korsa_memory_add', {}], ['korsa_memory_patch', { supersedes: [id] }]] as const) {
+    const res = await call(tool, { topic: 'old', text: 'Second', ...args });
+    assert.ok(res.failed);
+    assert.match(res.text, /status "archived", so no agent would see the fact/, tool);
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  // Taking a fact back stays possible.
+  assert.equal(addTopicEntry({ vaultDir, project: 'demo', topic: 'old', text: 'Wrong', supersedes: [id], retract: true, actor: 'a' }).action, 'appended');
+});
+
+test('A mistyped project is refused before anything is written', async (t) => {
+  const { vaultDir, homeDir } = setup(t);
+  const cli = (...args: string[]) => runCli([...args, '--vault', vaultDir, '--home', homeDir]);
+  const backup = path.join(homeDir, 'backup.zip');
+  assert.equal(await cli('export', backup), 0);
+  for (const args of [
+    ['mem', 'add', '--topic', 't', 'text'], ['recall', 'x'], ['sync'], ['check'], ['build'], ['budget'], ['connect', 'claude-code'],
+    ['file', 'new', 'rule', 'x', '--description', 'd'], ['export', `${backup}.zip`, '--scope', 'project'], ['import', backup],
+  ]) await assert.rejects(cli(...args, '--project', 'dmeo'), /The vault has no project dmeo\. It has: demo\. Create one with: korsa init .* --project dmeo/, args.join(' '));
+  assert.deepEqual(fs.readdirSync(path.join(vaultDir, 'projects')), ['demo']);
+
+  // The command in the message works, and a default project may still be empty.
+  assert.equal(await runCli(['init', vaultDir, '--project', 'dmeo', '--home', homeDir]), 0);
+  assert.equal(await cli('mem', 'add', '--project', 'dmeo', '--topic', 't', 'text'), 0);
+  changeSetting({ vaultDir, homeDir }, 'defaultProject', 'fresh');
+  assert.equal(await cli('mem', 'add', '--project', 'fresh', '--topic', 't', 'text'), 0);
+});
+
 test('A handoff keeps headings and long steps when it is edited', (t) => {
   const { vaultDir, homeDir } = setup(t);
   writeWorkingHandoff({ vaultDir, homeDir, project: 'demo', device: 'a', harness: 'cli', objective: 'Ship\n## Notes\nMore', nextSteps: ['one\ntwo'] });

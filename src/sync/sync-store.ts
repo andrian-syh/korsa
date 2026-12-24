@@ -8,7 +8,7 @@ import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
 import { resolveInside, resolvePlaneBPaths } from '../core/paths.js';
 import { compareAscii } from '../core/sort.js';
 import type { SyncProviderId } from '../core/types.js';
-import { readToken, removeStaleLock } from '../core/vault-lock.js';
+import { isProcessAlive, readToken, removeStaleLock } from '../core/vault-lock.js';
 
 /** A failure a person can act on. The code is stable, and the message says what to do. */
 export class SyncError extends Error {
@@ -99,16 +99,6 @@ export function loadSyncStatus(vaultId: string, homeDir?: string): StatusFile {
 export function updateSyncStatus(vaultId: string, provider: SyncProviderId, change: ProviderStatus, homeDir?: string): void {
   const all = loadSyncStatus(vaultId, homeDir);
   atomicWriteFileSync(statusPath(vaultId, homeDir), `${JSON.stringify({ ...all, [provider]: { ...all[provider], ...change } }, null, 2)}\n`);
-}
-
-function isProcessAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 
 const HEARTBEAT_MS = 60_000;

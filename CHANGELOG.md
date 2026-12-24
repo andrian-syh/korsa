@@ -15,11 +15,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** a command with `--project` refuses a project that the vault does not have. Before, a typo started a new project and saved facts there. To add a project, run `korsa init <vault> --project <name>`.
 - The Files page groups each project by rules, topics, decisions, and other folders. In a vault with several projects, a project starts closed.
 - The search on the Memory page finds a word by its start, so results appear while you type.
 
 ### Fixed
 
+- A second or restored copy of a vault on the same device no longer replaces newer files on Google Drive or deletes new ones. Files that differ become conflicts.
+- A project decision and a shared one no longer get the same number, and replacing one of two that already share it keeps the other.
+- A process that needs more than 20 seconds for a change to the vault keeps its lock. Before, another process could write at the same time, and one of the two changes was lost.
+- A fact for a topic whose status is not `active` is refused with the reason. Before, it was saved where no agent could find it.
 - Topics, rules, skills, and agents open as fast as other files. Before, korsa read the whole vault for each one.
 - A rename or delete no longer names files of other projects that link to a topic with the same name.
 - The search on the Memory page shows all of its 20 results. Before, long results could push others out without a word.

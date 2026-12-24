@@ -11,6 +11,7 @@ import type { CompileScope, Diagnostic, HarnessId } from '../core/types.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
 import { initVault, parseProviders } from './init.js';
 import { runCompilePipeline } from './pipeline.js';
+import { projectFlag } from './project.js';
 
 function resolvePaths(flags: Record<string, string | boolean>) {
   const homeDir = path.resolve(stringFlag(flags, 'home') ?? os.homedir());
@@ -26,7 +27,7 @@ function resolvePaths(flags: Record<string, string | boolean>) {
     homeDir,
     vaultDir,
     workspaceDir,
-    project: stringFlag(flags, 'project'),
+    project: projectFlag(flags, vaultDir),
     scope: scopeRaw as CompileScope,
     targets: targets.length > 0 ? targets : undefined,
     strict: boolFlag(flags, 'strict'),

@@ -10,7 +10,7 @@ import { listVersions } from '../src/core/history.js';
 import { lintVault } from '../src/core/lint.js';
 import { loadCanonicalIR } from '../src/core/loader.js';
 import { addTopicEntry, compactTopic, createDecision, liveEntries, loadProjectMemory, mergeMemoryFile, refreshProjectCatalog } from '../src/core/memory.js';
-import { buildRecallUnits } from '../src/core/recall.js';
+import { buildRecallUnits, unitsByRef } from '../src/core/recall.js';
 import { handleMcpRequest, MCP_TOOLS, type McpRuntimeContext } from '../src/mcp/server.js';
 import { evaluateClaudeHook } from '../src/plugins/claude-code.js';
 
@@ -142,6 +142,27 @@ test('A replaced decision is no longer recalled', (t) => {
   createDecision({ ...base, slug: 'two', title: 'Two', supersedes: [old.id] });
   const refs = buildRecallUnits(loadProjectMemory(vaultDir, 'demo')).map((u) => u.ref);
   assert.deepEqual(refs, ['decision:0002-two']);
+});
+
+test('Project and shared decisions never share a number, and replacing one keeps the other', (t) => {
+  const { vaultDir } = setup(t);
+  const decide = (slug: string, more: { project?: string; scope?: 'shared'; supersedes?: string[] } = {}) =>
+    createDecision({ vaultDir, project: 'demo', slug, title: slug, summary: 's', context: 'c', decision: 'd', ...more }).id;
+  const live = () => buildRecallUnits(loadProjectMemory(vaultDir, 'demo')).map((u) => u.path);
+  assert.equal(decide('storage'), '0001-storage');
+  decide('other', { project: 'second' });
+  assert.equal(decide('more', { project: 'second' }), '0002-more');
+  assert.equal(decide('storage', { scope: 'shared' }), '0003-storage');
+  assert.equal(decide('next'), '0004-next');
+
+  // Two devices that were offline can still give one id twice.
+  const shared = path.join(vaultDir, 'shared/decisions');
+  fs.renameSync(path.join(shared, '0003-storage.md'), path.join(shared, '0001-storage.md'));
+  fs.writeFileSync(path.join(shared, '0001-storage.md'), fs.readFileSync(path.join(shared, '0001-storage.md'), 'utf8').replace('id: 0003-storage', 'id: 0001-storage'));
+  assert.equal(unitsByRef(buildRecallUnits(loadProjectMemory(vaultDir, 'demo')), ['decision:0001-storage']).length, 2);
+  decide('replacement', { supersedes: ['0001-storage'] });
+  assert.ok(live().includes('shared/decisions/0001-storage.md'));
+  assert.ok(!live().includes('projects/demo/decisions/0001-storage.md'));
 });
 
 test('A fact typed by hand is reported, because no agent sees it', (t) => {

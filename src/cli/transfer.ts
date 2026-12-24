@@ -8,13 +8,14 @@ import { resolvePlaneAPaths, toPosixRelPath } from '../core/paths.js';
 import type { ArchiveFile } from '../core/zip.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
 import { importValidator } from './pipeline.js';
+import { projectFlag } from './project.js';
 
 function resolveContext(args: ParsedArgs, mayCreate = false) {
   const homeDir = path.resolve(stringFlag(args.flags, 'home') ?? os.homedir());
   const vaultDir = path.resolve(stringFlag(args.flags, 'vault') ?? loadMachineConfig(homeDir).defaultVaultDir ?? process.cwd());
   // A complete export can create the vault, so an import also works before there is a korsa.yaml.
   const isVault = fs.existsSync(resolvePlaneAPaths(vaultDir).vaultConfigFile);
-  const project = stringFlag(args.flags, 'project') ?? (isVault || !mayCreate ? loadVaultConfig(vaultDir).defaultProject : 'default');
+  const project = projectFlag(args.flags, vaultDir) ?? (isVault || !mayCreate ? loadVaultConfig(vaultDir).defaultProject : 'default');
   return { homeDir, vaultDir, project };
 }
 
