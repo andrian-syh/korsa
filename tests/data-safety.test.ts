@@ -269,14 +269,16 @@ test('A compile that stops halfway can run again', async (t) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const write = (rel: string, content: string): PlannedWrite => ({ path: rel, scope: 'project', harness: 'universal', kind: 'rule', content });
   const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
-  await applyPlannedWrites(dir, [write('kept.md', 'v1\n'), write('old.md', 'v1\n')]);
-  fs.writeFileSync(path.join(dir, 'sub'), 'in the way');
-  await assert.rejects(applyPlannedWrites(dir, [write('a.md', 'v1\n'), write('sub/b.md', 'v1\n'), write('kept.md', 'v2\n')]), /EEXIST|ENOTDIR/);
-  assert.deepEqual(Object.keys(JSON.parse(read('korsa.lock.json')).entries), ['a.md', 'kept.md']);
+  await applyPlannedWrites(dir, [write('kept.md', 'v1\n'), write('last.md', 'v1\n'), write('old.md', 'v1\n')]);
+  // A folder in the place of a file stops the write on every system, after a.md is written.
+  fs.rmSync(path.join(dir, 'last.md'));
+  fs.mkdirSync(path.join(dir, 'last.md'));
+  await assert.rejects(applyPlannedWrites(dir, [write('a.md', 'v1\n'), write('last.md', 'v2\n'), write('kept.md', 'v2\n')]), /overwrite directory/);
+  assert.deepEqual(Object.keys(JSON.parse(read('korsa.lock.json')).entries), ['a.md', 'kept.md', 'last.md']);
 
-  fs.rmSync(path.join(dir, 'sub'));
-  await applyPlannedWrites(dir, [write('a.md', 'v3\n'), write('sub/b.md', 'v3\n'), write('kept.md', 'v3\n')]);
-  assert.deepEqual(['a.md', 'sub/b.md', 'kept.md'].map(read), ['v3\n', 'v3\n', 'v3\n']);
+  fs.rmdirSync(path.join(dir, 'last.md'));
+  await applyPlannedWrites(dir, [write('a.md', 'v3\n'), write('last.md', 'v3\n'), write('kept.md', 'v3\n')]);
+  assert.deepEqual(['a.md', 'last.md', 'kept.md'].map(read), ['v3\n', 'v3\n', 'v3\n']);
   // A file that a person wrote is still refused.
   fs.writeFileSync(path.join(dir, 'mine.md'), 'mine\n');
   await assert.rejects(applyPlannedWrites(dir, [write('mine.md', 'x\n')]), /did not generate: mine\.md/);
