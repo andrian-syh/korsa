@@ -32,6 +32,36 @@ test('Sync leaves the other work of the user in the repository alone', async (t)
   assert.deepEqual((await b.sync()).received, ['README.md']);
 });
 
+test('A sync goes on when Git finds nothing to commit', async (t) => {
+  const { a, b, remote } = await twoDevices(t);
+  // Staged and then deleted: the file is in no commit, and the index still names it.
+  a.put('core/draft.md', 'draft\n');
+  a.git('add', 'core/draft.md');
+  a.rm('core/draft.md');
+  assert.deepEqual((await a.sync()).sent, []);
+  assert.equal(a.git('status', '--porcelain', '--', 'core'), '');
+
+  // The same, together with a real change, a deleted file, and one whose delete is staged already.
+  a.put('core/one.md', 'one\n');
+  a.put('core/two.md', 'two\n');
+  await a.sync();
+  a.put('core/draft.md', 'draft\n');
+  a.git('add', 'core/draft.md');
+  a.rm('core/draft.md');
+  a.rm('core/one.md');
+  a.git('rm', '-q', 'core/two.md');
+  a.put('core/three.md', 'three\n');
+  assert.deepEqual((await a.sync()).sent.sort(), ['core/one.md', 'core/three.md', 'core/two.md']);
+  await b.sync();
+  assert.deepEqual(['one', 'two', 'three', 'draft'].map((name) => b.has(`core/${name}.md`)), [false, false, true, false]);
+
+  // Git for Windows can convert line ends, so a file differs on disk and not in Git.
+  a.git('config', 'core.autocrlf', 'true');
+  a.put('core/three.md', 'three\r\n');
+  assert.deepEqual((await a.sync()).sent, []);
+  assert.equal(remote('core/three.md'), 'three');
+});
+
 test('Two pushes at the same time end in one history without a forced push', async (t) => {
   const { a, b, bare } = await twoDevices(t);
   a.put('core/a.md', 'a\n');

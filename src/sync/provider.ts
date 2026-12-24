@@ -10,6 +10,7 @@ import { assertNoSecretsInBytes } from '../core/secrets.js';
 import { changeSetting } from '../core/settings-store.js';
 import { planSync } from '../core/sync-plan.js';
 import type { KorsaVaultConfig, SyncProviderId } from '../core/types.js';
+import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
 import { GoogleDriveClient } from './gdrive-api.js';
 import { resolveDriveConflict, syncVaultWithGoogleDrive } from './gdrive-engine.js';
@@ -95,7 +96,7 @@ function takeRemote(ctx: SyncContext, { relPath, remoteCopyPath, remoteSha256 }:
   withVaultLock(ctx.vaultDir, () => {
     if (fs.existsSync(abs)) keepVersions({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir }, [{ relPath, content: fs.readFileSync(abs) }]);
     if (remote) atomicWriteFileSync(abs, remote);
-    else fs.rmSync(abs, { force: true });
+    else removeVaultFile(ctx.vaultDir, abs);
   });
 }
 

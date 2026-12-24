@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 import { runCli } from '../src/cli.js';
 import { initVault } from '../src/cli/init.js';
 import { runCompilePipeline } from '../src/cli/pipeline.js';
-import { atomicWriteFileSync } from '../src/core/fs-atomic.js';
+import { applyPlannedWrites, atomicWriteFileSync } from '../src/core/fs-atomic.js';
 import {
   addTopicEntry,
   compactTopic,
@@ -27,7 +27,7 @@ import { loadConflicts } from '../src/sync/sync-store.js';
 import { generatePreCommitHook, installGitHooks } from '../src/sync/git-layer.js';
 import type { OAuthFetchLike } from '../src/sync/gdrive-oauth.js';
 import { changeSetting } from '../src/core/settings-store.js';
-import type { SyncProviderId } from '../src/core/types.js';
+import type { PlannedWrite, SyncProviderId } from '../src/core/types.js';
 import { FakeGoogleDriveServer } from './helpers/fake-drive.js';
 
 const FAKE_KEY = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');
@@ -262,6 +262,24 @@ test('Sync refuses to overwrite hand-written files until --force', async (t) => 
   assert.notEqual(read(workspace, 'AGENTS.md'), 'my own rules\n');
   put(workspace, 'AGENTS.md', 'edited output\n');
   assert.equal(await runCli(args), 0);
+});
+
+test('A compile that stops halfway can run again', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-half-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const write = (rel: string, content: string): PlannedWrite => ({ path: rel, scope: 'project', harness: 'universal', kind: 'rule', content });
+  const read = (rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  await applyPlannedWrites(dir, [write('kept.md', 'v1\n'), write('old.md', 'v1\n')]);
+  fs.writeFileSync(path.join(dir, 'sub'), 'in the way');
+  await assert.rejects(applyPlannedWrites(dir, [write('a.md', 'v1\n'), write('sub/b.md', 'v1\n'), write('kept.md', 'v2\n')]), /EEXIST|ENOTDIR/);
+  assert.deepEqual(Object.keys(JSON.parse(read('korsa.lock.json')).entries), ['a.md', 'kept.md']);
+
+  fs.rmSync(path.join(dir, 'sub'));
+  await applyPlannedWrites(dir, [write('a.md', 'v3\n'), write('sub/b.md', 'v3\n'), write('kept.md', 'v3\n')]);
+  assert.deepEqual(['a.md', 'sub/b.md', 'kept.md'].map(read), ['v3\n', 'v3\n', 'v3\n']);
+  // A file that a person wrote is still refused.
+  fs.writeFileSync(path.join(dir, 'mine.md'), 'mine\n');
+  await assert.rejects(applyPlannedWrites(dir, [write('mine.md', 'x\n')]), /did not generate: mine\.md/);
 });
 
 test('Build never writes to the home folder, and commands outside a vault fail', async (t) => {

@@ -83,7 +83,7 @@ export interface VaultWriteContext extends HistoryContext {
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** Deletes a file, and the folder of a skill once it is empty, because a skill folder needs SKILL.md. */
-function removeFile(vaultDir: string, abs: string): void {
+export function removeVaultFile(vaultDir: string, abs: string): void {
   fs.rmSync(abs, { force: true });
   const skillsDir = path.join(path.resolve(vaultDir), 'skills');
   for (let dir = path.dirname(abs); dir.startsWith(skillsDir + path.sep) && fs.existsSync(dir) && fs.readdirSync(dir).every((name) => name !== '.git' && isIgnoredName(name)); dir = path.dirname(dir)) {
@@ -104,7 +104,7 @@ export async function changeVaultFiles(
   type Change = { rel: string; abs: string; next: Buffer | null; previous: Buffer | null };
   // Removing first lets a rename change only the case of a name.
   const put = (files: readonly Change[], side: 'next' | 'previous') => {
-    for (const f of files) if (f[side] === null) removeFile(ctx.vaultDir, f.abs);
+    for (const f of files) if (f[side] === null) removeVaultFile(ctx.vaultDir, f.abs);
     for (const f of files) if (f[side] !== null) atomicWriteFileSync(f.abs, f[side]);
   };
   const files = withVaultLock(ctx.vaultDir, () => {

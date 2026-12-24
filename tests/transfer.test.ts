@@ -249,3 +249,15 @@ test('The dashboard previews an import before it writes, and serves exports as d
   assert.equal((await browser(`${ui.url}/api/export?scope=vault&shape=exe`)).status, 400);
   assert.equal((await fetch(`${ui.url}/api/export?scope=vault&shape=zip`)).status, 401);
 });
+
+test('An export moves a vault to a folder that does not exist yet', async (t) => {
+  const { vault, home, put, pack } = setup(t);
+  put('core/notes.md', 'mine\n');
+  const [backup, moved] = [path.join(home, 'backup.zip'), path.join(tempDir(t), 'new', 'vault')];
+  fs.writeFileSync(backup, packExport(pack(), 'zip'));
+  const cli = (...args: string[]) => runCli(['import', backup, '--vault', moved, '--home', home, ...args]);
+  assert.equal(await cli('--dry-run'), 0);
+  assert.ok(!fs.existsSync(moved));
+  assert.equal(await cli(), 0);
+  assert.deepEqual(snapshot(moved), snapshot(vault));
+});

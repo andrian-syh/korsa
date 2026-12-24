@@ -24,6 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A second or restored copy of a vault on the same device no longer replaces newer files on Google Drive or deletes new ones. Files that differ become conflicts.
 - A project decision and a shared one no longer get the same number, and replacing one of two that already share it keeps the other.
 - A process that needs more than 20 seconds for a change to the vault keeps its lock. Before, another process could write at the same time, and one of the two changes was lost.
+- A skill deleted on one device no longer stops korsa on the other. Its empty folder is removed, and one that is left over is ignored.
+- Google Drive sync takes paths of more than 115 bytes. An earlier beta does not see these files, so update korsa on every device.
+- Git sync no longer fails when only line ends changed, or when a new file was staged and then deleted.
+- `korsa import` creates the folder of `--vault`, so a backup can start a vault on another computer.
+- After an update of the agent files that failed halfway, the next one no longer refuses the files that korsa had written.
 - A fact for a topic whose status is not `active` is refused with the reason. Before, it was saved where no agent could find it.
 - Topics, rules, skills, and agents open as fast as other files. Before, korsa read the whole vault for each one.
 - A rename or delete no longer names files of other projects that link to a topic with the same name.

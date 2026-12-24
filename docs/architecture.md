@@ -45,7 +45,7 @@ An error in steps 1 to 5 stops the run before step 6.
 
 `korsa.lock.json` records the hash of each file korsa wrote and each value it added to a shared file. That record answers three questions:
 
-- **May korsa overwrite this file?** Only if the record lists it, or the user passes `--force`.
+- **May korsa overwrite this file?** Only if the record lists it, or the user passes `--force`. A run that fails halfway still records what it wrote.
 - **May korsa delete it?** Only if it still has the recorded hash.
 - **Which entries in a shared file belong to korsa?** Those listed in the record. Everything else is the user's.
 
@@ -87,7 +87,7 @@ Topics and logs merge line by line in every provider. Any other double change be
 
 ### Google Drive
 
-The engine compares three versions of a file: the local one, the remote one, and the one from the last sync. A change on one side is copied to the other. The hash that Drive computes shows edits made in Drive itself. Drive cannot refuse an outdated update, so the engine looks at a file again right before it replaces it. When one side has lost every synced file, it is restored from the other side. An empty folder is never read as a request to delete the vault. The remembered state belongs to one vault folder: a copy of the vault starts like a first sync, because its files can be older than that state.
+The engine compares three versions of a file: the local one, the remote one, and the one from the last sync. A change on one side is copied to the other. The hash that Drive computes shows edits made in Drive itself. Drive cannot refuse an outdated update, so the engine looks at a file again right before it replaces it. A property of a Drive file holds 124 bytes, so a longer path is split over several. When one side has lost every synced file, it is restored from the other side. An empty folder is never read as a request to delete the vault. The remembered state belongs to one vault folder: a copy of the vault starts like a first sync, because its files can be older than that state.
 
 ### Git
 

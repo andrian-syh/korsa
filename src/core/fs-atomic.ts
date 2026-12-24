@@ -215,35 +215,46 @@ export async function applyPlannedWrites(
     toPrune.push({ key: oldKey, abs: absOld });
   }
 
-  // Before the writes: where case does not matter, an old name can be the file that is about to be written.
-  for (const { key, abs } of toPrune) {
-    fs.unlinkSync(abs);
-    pruned.push(key);
-  }
+  const saveLock = (entries: Record<string, LockEntry>) => {
+    const sorted = Object.fromEntries(Object.keys(entries).sort(compareAscii).map((key) => [key, entries[key]]));
+    atomicWriteFileSync(lockPath, `${JSON.stringify({ version: 1, entries: sorted }, null, 2)}\n`);
+  };
 
-  for (const { write, key, abs } of targets) {
-    const buf = toWriteBuffer(write.content);
-    if (write.mergeStrategy === 'toml-merge' && fs.existsSync(abs) && !diskMatches(abs, sha256(buf))) {
-      const existing = fs.readFileSync(abs);
-      // Skipping files Korsa rendered keeps an earlier backup that still has the user's comments.
-      if (losesTomlLayout(existing.toString('utf8'))) {
-        atomicWriteFileSync(`${abs}.bak`, existing, fs.statSync(abs).mode & 0o777);
-        backups.push(`${key}.bak`);
-      }
+  try {
+    // Before the writes: where case does not matter, an old name can be the file that is about to be written.
+    for (const { key, abs } of toPrune) {
+      fs.unlinkSync(abs);
+      pruned.push(key);
     }
-    const status = atomicWriteFileSync(abs, buf);
-    if (status === 'written') written.push(key);
-    else skipped.push(key);
-    nextEntries[key] = isMergedWrite(write)
-      ? { sha256: sha256(buf), harness: write.harness, merged: true, managed: write.managed ?? [] }
-      : { sha256: sha256(buf), harness: write.harness };
-  }
 
-  const sortedEntries: Record<string, LockEntry> = {};
-  for (const key of Object.keys(nextEntries).sort(compareAscii)) {
-    sortedEntries[key] = nextEntries[key];
+    for (const { write, key, abs } of targets) {
+      const buf = toWriteBuffer(write.content);
+      if (write.mergeStrategy === 'toml-merge' && fs.existsSync(abs) && !diskMatches(abs, sha256(buf))) {
+        const existing = fs.readFileSync(abs);
+        // Skipping files Korsa rendered keeps an earlier backup that still has the user's comments.
+        if (losesTomlLayout(existing.toString('utf8'))) {
+          atomicWriteFileSync(`${abs}.bak`, existing, fs.statSync(abs).mode & 0o777);
+          backups.push(`${key}.bak`);
+        }
+      }
+      const status = atomicWriteFileSync(abs, buf);
+      if (status === 'written') written.push(key);
+      else skipped.push(key);
+      nextEntries[key] = isMergedWrite(write)
+        ? { sha256: sha256(buf), harness: write.harness, merged: true, managed: write.managed ?? [] }
+        : { sha256: sha256(buf), harness: write.harness };
+    }
+  } catch (err) {
+    // The next run must still know the files that this one wrote, or it would refuse to replace them.
+    const kept = Object.fromEntries(Object.entries(prevLock.entries).filter(([key]) => !pruned.includes(key)));
+    try {
+      saveLock({ ...kept, ...nextEntries });
+    } catch {
+      // The first error says what went wrong.
+    }
+    throw err;
   }
-  atomicWriteFileSync(lockPath, `${JSON.stringify({ version: 1, entries: sortedEntries }, null, 2)}\n`);
+  saveLock(nextEntries);
 
   return { written, skipped, pruned, backups, lockPath };
 }

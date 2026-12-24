@@ -15,6 +15,7 @@ import { isDerivedCatalogRelPath, isIgnoredName, isPlaneARelPath, isTextFile } f
 import { assertNoSecrets, assertNoSecretsInBytes, findSecrets } from '../core/secrets.js';
 import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
 import type { KorsaVaultConfig } from '../core/types.js';
+import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
 import { gitEnv, validateCommitMessage } from './git-layer.js';
 import { acquireSyncLock, loadConflicts, loadSyncStatus, recordConflict, saveConflicts, SyncError, updateSyncStatus, type ConflictRecord } from './sync-store.js';
@@ -424,8 +425,12 @@ function sameText(relPath: string, a: Buffer | null, b: Buffer | null): boolean 
 }
 
 function removeWithEmptyFolders(root: string, abs: string): void {
-  fs.rmSync(abs, { force: true });
-  for (let dir = path.dirname(abs); dir !== root && fs.existsSync(dir) && fs.readdirSync(dir).length === 0; dir = path.dirname(dir)) fs.rmdirSync(dir);
+  removeVaultFile(root, abs);
+  for (let dir = path.dirname(abs); dir !== root; dir = path.dirname(dir)) {
+    if (!fs.existsSync(dir)) continue;
+    if (fs.readdirSync(dir).length > 0) return;
+    fs.rmdirSync(dir);
+  }
 }
 
 /** A push publishes every commit that is not on the remote yet, also those the user made. Of a merge it reads only what the merge itself changed. */
@@ -453,17 +458,23 @@ export async function syncWithGit(options: GitSyncOptions): Promise<GitSyncRepor
   const unlock = acquireSyncLock(run.vaultId, options.homeDir);
   try {
     let remoteHead = await checkGit(dir, config);
-    const sent = await changedFiles(run);
-    if (options.dryRun) return { sent, received: [], merged: [], conflicts: [], message };
+    const changed = await changedFiles(run);
+    if (options.dryRun) return { sent: changed, received: [], merged: [], conflicts: [], message };
 
-    if (sent.length > 0) {
+    let sent: string[] = [];
+    if (changed.length > 0) {
       const listed = (files: string[]) => ({ input: files.map((p) => `${p}\0`).join('') });
-      // Git no longer finds a deleted file that is already staged. The commit below takes deletions by itself.
-      const present = sent.filter((p) => fs.existsSync(path.join(dir, p)));
+      const present = changed.filter((p) => fs.existsSync(path.join(dir, p)));
+      const gone = changed.filter((p) => !present.includes(p));
       const fromInput = ['--pathspec-from-file=-', '--pathspec-file-nul'];
       if (present.length > 0) await git(dir, ['add', '-A', ...fromInput], listed(present));
+      // "git add" fails for a deleted file that is no longer in the index.
+      if (gone.length > 0) await git(dir, ['update-index', '--remove', '-z', '--stdin'], listed(gone));
+      // Line ends that Git converts, or a new file that was staged and then deleted, leave nothing to commit.
+      const staged = new Set(fields((await git(dir, ['diff', '--cached', '--name-only', '--no-renames', '-z'])).stdout));
+      sent = changed.filter((p) => staged.has(p));
       // --only leaves whatever the user staged outside these files out of the commit, and staged.
-      await git(dir, ['commit', '-q', '--only', '-m', message, ...fromInput], listed(sent));
+      if (sent.length > 0) await git(dir, ['commit', '-q', '--only', '-m', message, ...fromInput], listed(sent));
     }
     let head = await revision(dir, 'HEAD');
     const report: GitSyncReport = { sent, received: [], merged: [], conflicts: [], message };

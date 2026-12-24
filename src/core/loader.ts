@@ -257,6 +257,10 @@ function loadRulesFromDir(
   return rules;
 }
 
+/** A sync or a file manager can leave the folder of a deleted skill behind. */
+const holdsFiles = (dir: string): boolean =>
+  fs.readdirSync(dir, { withFileTypes: true }).some((e) => !isIgnoredName(e.name) && (!e.isDirectory() || holdsFiles(path.join(dir, e.name))));
+
 function loadSkills(skillsDir: string, vaultDir: string, allPaths: string[]): CanonicalSkill[] {
   if (!fs.existsSync(skillsDir)) return [];
   const dirEntries = fs.readdirSync(skillsDir, { withFileTypes: true });
@@ -265,7 +269,7 @@ function loadSkills(skillsDir: string, vaultDir: string, allPaths: string[]): Ca
     if (e.isSymbolicLink()) {
       throw new Error(`Symlink rejected in vault: "${path.join(skillsDir, e.name)}" (zero-symlink policy)`);
     }
-    if (e.isDirectory()) dirs.push(e.name);
+    if (e.isDirectory() && holdsFiles(path.join(skillsDir, e.name))) dirs.push(e.name);
   }
   dirs.sort(compareAscii);
 

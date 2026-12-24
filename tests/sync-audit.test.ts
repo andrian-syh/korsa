@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { initVault } from '../src/cli/init.js';
+import { loadCanonicalIR } from '../src/core/loader.js';
 import { addTopicEntry, mergeMemoryFile } from '../src/core/memory.js';
 import { GoogleDriveClient, MAX_MULTIPART_UPLOAD_BYTES } from '../src/sync/gdrive-api.js';
 import { resolveDriveConflict, syncVaultWithGoogleDrive } from '../src/sync/gdrive-engine.js';
@@ -124,6 +125,65 @@ test('An old copy of the vault on the same device never replaces newer files on 
   assert.deepEqual((await syncCopy()).conflicts, []);
   const back = await a.sync(drive);
   assert.deepEqual([back.uploaded, back.trashedRemote, back.trashedLocal, back.conflicts], [[], [], [], []]);
+});
+
+test('A skill deleted on one device leaves no folder that breaks the other', async (t) => {
+  const compiles = (vaultDir: string) => loadCanonicalIR({ vaultDir, project: 'demo' }).skills.map((s) => s.name);
+  const files = ['skills/demo/SKILL.md', 'skills/demo/references/more.md'];
+  const text = '---\nname: demo\ndescription: Demo\n---\nText\n';
+
+  const drive = new FakeGoogleDriveServer();
+  const a = driveDevice(t, driveVault(t), 'a');
+  const b = driveDevice(t, copyOf(t, a.vaultDir), 'b');
+  const git2 = await twoDevices(t);
+  for (const [one, two, sync] of [[a, b, (d: typeof a) => d.sync(drive)], [git2.a, git2.b, (d: typeof git2.a) => d.sync()]] as unknown as Array<[typeof a, typeof a, (d: typeof a) => Promise<unknown>]>) {
+    for (const rel of files) {
+      fs.mkdirSync(path.dirname(path.join(one.vaultDir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(one.vaultDir, rel), text);
+    }
+    await sync(one);
+    await sync(two);
+    assert.ok(compiles(two.vaultDir).includes('demo'));
+    // The Finder leaves this file, and no sync carries it.
+    fs.writeFileSync(path.join(two.vaultDir, 'skills/demo/.DS_Store'), 'x');
+    fs.rmSync(path.join(one.vaultDir, 'skills/demo'), { recursive: true });
+    await sync(one);
+    await sync(two);
+    assert.ok(!two.has('skills/demo'));
+    assert.ok(!compiles(two.vaultDir).includes('demo'));
+    // A folder that an earlier korsa left behind does not count as a skill either.
+    fs.mkdirSync(path.join(two.vaultDir, 'skills/demo/references'), { recursive: true });
+    assert.ok(!compiles(two.vaultDir).includes('demo'));
+    fs.writeFileSync(path.join(two.vaultDir, 'skills/demo/references/more.md'), text);
+    assert.throws(() => compiles(two.vaultDir), /missing SKILL\.md/);
+  }
+});
+
+test('A path longer than one Drive property syncs both ways', async (t) => {
+  const drive = new FakeGoogleDriveServer();
+  const a = driveDevice(t, driveVault(t), 'a');
+  const b = driveDevice(t, copyOf(t, a.vaultDir), 'b');
+  const paths = [115, 116, 230].map((bytes) => {
+    const start = 'skills/demo/references/';
+    return `${start}${'é'.repeat(20)}${'n'.repeat(bytes - start.length - 40 - 3)}.md`;
+  });
+  fs.mkdirSync(path.join(a.vaultDir, 'skills/demo/references'), { recursive: true });
+  fs.writeFileSync(path.join(a.vaultDir, 'skills/demo/SKILL.md'), '---\nname: demo\ndescription: Demo\n---\nText\n');
+  for (const rel of paths) fs.writeFileSync(path.join(a.vaultDir, rel), rel);
+  await a.sync(drive);
+  await b.sync(drive);
+  for (const rel of paths) assert.equal(fs.readFileSync(path.join(b.vaultDir, rel), 'utf8'), rel);
+  // An earlier korsa must not see a cut path, or it would save the file under a wrong name.
+  assert.deepEqual([...drive.files.values()].map((f) => f.appProperties.korsaPath).filter((p) => p?.includes('n'.repeat(20))), [paths[0]]);
+
+  fs.writeFileSync(path.join(b.vaultDir, paths[2]), 'changed');
+  fs.rmSync(path.join(b.vaultDir, paths[1]));
+  await b.sync(drive);
+  const report = await a.sync(drive);
+  assert.deepEqual([report.downloaded, report.trashedLocal], [[paths[2]], [paths[1]]]);
+  // Without its state, the device reads the same paths from the full list.
+  const fresh = driveDevice(t, copyOf(t, a.vaultDir), 'c');
+  assert.deepEqual(await fresh.sync(drive).then((r) => [r.uploaded, r.downloaded, r.conflicts]), [[], [], []]);
 });
 
 test('Deleting a file removes the second copy that two devices made', async (t) => {

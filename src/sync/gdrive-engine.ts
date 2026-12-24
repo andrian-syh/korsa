@@ -25,6 +25,7 @@ import {
   type DriveFileMeta,
 } from './gdrive-api.js';
 import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
+import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
 import { acquireSyncLock, dropConflict, loadConflicts, recordConflict, saveConflicts, SyncError, type ConflictRecord } from './sync-store.js';
 
@@ -227,10 +228,33 @@ function toStateEntry(
   };
 }
 
+/** Drive takes 124 bytes for the key and the value of a property together. */
+const MAX_PROPERTY_BYTES = 124;
+
+/** A long path is split over korsaPath1, korsaPath2, and so on. An earlier korsa finds no korsaPath there and leaves the file alone. */
+function pathProperties(relPath: string): Record<string, string> {
+  if (Buffer.byteLength(`korsaPath${relPath}`) <= MAX_PROPERTY_BYTES) return { korsaPath: relPath };
+  const parts = [''];
+  // By character, so that none is cut in half.
+  for (const char of relPath) {
+    if (Buffer.byteLength(`korsaPath${parts.length}${parts.at(-1)}${char}`) > MAX_PROPERTY_BYTES) parts.push('');
+    parts[parts.length - 1] += char;
+  }
+  return Object.fromEntries(parts.map((part, i) => [`korsaPath${i + 1}`, part]));
+}
+
+/** The vault path of a file on Drive, or undefined for one that korsa did not send. */
+function remotePathOf({ appProperties = {} }: DriveFileMeta): string | undefined {
+  if (appProperties.korsaPath) return appProperties.korsaPath;
+  let relPath = '';
+  for (let i = 1; appProperties[`korsaPath${i}`]; i++) relPath += appProperties[`korsaPath${i}`];
+  return relPath || undefined;
+}
+
 function driveAppProperties(vaultId: string, relPath: string, sha: string, device?: string): Record<string, string> {
   return {
     korsaVault: vaultId,
-    korsaPath: relPath,
+    ...pathProperties(relPath),
     korsaSha256: sha,
     ...(device ? { korsaDevice: device } : {}),
   };
@@ -355,7 +379,7 @@ export async function syncVaultWithGoogleDrive(options: {
       const listed = new Set(files.filter((f) => !f.trashed).map((f) => f.id));
       isLive = (id) => listed.has(id);
       for (const f of files) {
-        const rp = f.appProperties?.korsaPath;
+        const rp = remotePathOf(f);
         if (!rp || f.trashed) continue;
         const cleanRel = validatePortableRelPath(rp);
         if (!syncsToDrive(plan, cleanRel)) continue;
@@ -397,15 +421,16 @@ export async function syncVaultWithGoogleDrive(options: {
         for (const ch of delta.changes) {
           const file = ch.file;
           if (ch.removed || file?.trashed) {
-            const knownPath = file?.appProperties?.korsaPath ?? pathByFileId.get(ch.fileId);
+            const knownPath = (file && remotePathOf(file)) ?? pathByFileId.get(ch.fileId);
             if (knownPath && remoteByPath.get(knownPath)?.id === ch.fileId) {
               remoteByPath.delete(knownPath);
               remoteRemovedPaths.add(knownPath);
             }
             continue;
           }
-          if (!file || file.appProperties?.korsaVault !== vaultId || !file.appProperties?.korsaPath) continue;
-          const cleanRel = validatePortableRelPath(file.appProperties.korsaPath);
+          const remotePath = file && remotePathOf(file);
+          if (!remotePath || file.appProperties?.korsaVault !== vaultId) continue;
+          const cleanRel = validatePortableRelPath(remotePath);
           if (!syncsToDrive(plan, cleanRel)) continue;
           remoteRemovedPaths.delete(cleanRel);
           remoteByPath.set(cleanRel, file);
@@ -663,7 +688,7 @@ export async function syncVaultWithGoogleDrive(options: {
         if (!dryRun) {
           await assertRemoteUnchanged(action.relPath, action.remote);
           // Two devices that created the file at the same time left a second copy, which would bring it back. A newer one is a new file.
-          const copies = (await listOnce()).filter((f) => !f.trashed && f.appProperties?.korsaPath === action.relPath &&
+          const copies = (await listOnce()).filter((f) => !f.trashed && remotePathOf(f) === action.relPath &&
             compareAscii(f.modifiedTime ?? '', action.remote.modifiedTime ?? '') <= 0);
           for (const id of new Set([action.remote.id, ...copies.map((f) => f.id)])) await options.client.trashFile(id);
           delete nextState.files[action.relPath];
@@ -678,7 +703,7 @@ export async function syncVaultWithGoogleDrive(options: {
           withVaultLock(resolvedVault, () => {
             assertUnchangedSinceScan(absPath, action.relPath, localFiles.get(action.relPath)?.sha256);
             keepLocal(action.relPath, absPath);
-            fs.unlinkSync(absPath);
+            removeVaultFile(resolvedVault, absPath);
           });
           delete nextState.files[action.relPath];
           stateDirty = true;

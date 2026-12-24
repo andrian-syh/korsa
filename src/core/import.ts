@@ -1,6 +1,7 @@
 // Imports into the vault. planImport decides what each file becomes and writes nothing, so a person can
 // look first. docs/format.md lists every source it understands.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { EXPORT_FORMAT, MANIFEST_FILE, type ExportManifest } from './export.js';
@@ -331,6 +332,8 @@ export function planImport(vaultDir: string, { uploads, project, replace = [] }:
 
 /** Applies every `create` and `merge` of the plan together, or nothing when the vault would not compile. */
 export async function applyImport(ctx: VaultWriteContext, options: ImportOptions): Promise<ImportPlan & { written: string[] }> {
+  // An import can create the vault, and the lock needs its folder.
+  fs.mkdirSync(ctx.vaultDir, { recursive: true });
   // The plan holds merged memory, so nothing may be added between the plan and the write.
   const { rows, ignored, contents, saved } = withVaultLock(ctx.vaultDir, () => {
     const plan = planAll(ctx.vaultDir, options.uploads, options.project, new Set(options.replace));

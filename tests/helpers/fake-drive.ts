@@ -58,6 +58,13 @@ export class FakeGoogleDriveServer {
       });
     }
 
+    // Drive refuses a property whose key and value take more than 124 bytes together.
+    const sent = init?.body === undefined ? '' : Buffer.isBuffer(init.body) ? init.body.toString('utf8') : String(init.body);
+    const properties = JSON.parse(/"appProperties":(\{[^}]*\})/.exec(sent)?.[1] ?? '{}') as Record<string, string>;
+    if (Object.entries(properties).some(([key, value]) => Buffer.byteLength(key + value) > 124)) {
+      return new Response(JSON.stringify({ error: { message: 'The custom property is too long' } }), { status: 403, headers: { 'content-type': 'application/json' } });
+    }
+
     const url = new URL(input);
     const method = (init?.method ?? 'GET').toUpperCase();
 
