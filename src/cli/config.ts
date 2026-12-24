@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { loadMachineConfig } from '../core/config.js';
+import { resolvePlaneAPaths } from '../core/paths.js';
 import { changeSetting, getSetting, listSettings, type SettingState } from '../core/settings-store.js';
 import { findSetting, parseSettingText, type SettingValue } from '../core/settings.js';
 import { SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
@@ -36,6 +38,10 @@ export async function cmdConfig(args: ParsedArgs): Promise<number> {
   if (!sub || sub === 'help') {
     console.log(USAGE);
     return 0;
+  }
+  const hasVault = fs.existsSync(resolvePlaneAPaths(vaultDir).vaultConfigFile);
+  if (!hasVault && (sub === 'list' || (sub === 'get' && key && findSetting(key).scope === 'vault'))) {
+    console.warn(`WARN: No korsa.yaml at "${vaultDir}", so the settings of a vault show their defaults. Pass --vault <dir> to read one.`);
   }
   if (sub === 'list') {
     const settings = listSettings(ctx);

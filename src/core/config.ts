@@ -65,7 +65,12 @@ export function loadVaultConfig(vaultDir: string): KorsaVaultConfig {
 
   const raw = normalizeLf(fs.readFileSync(vaultConfigFile, 'utf8'));
   assertNoSecrets(raw, 'korsa.yaml');
-  return parseVaultConfig(raw);
+  try {
+    return parseVaultConfig(raw);
+  } catch (err) {
+    // A saved default vault can be another one than the person has in mind.
+    throw new Error(`${(err as Error).message.trimEnd()}\nFix it in "${vaultConfigFile}"`);
+  }
 }
 
 /** Validates the text of a korsa.yaml and fills in the defaults. */

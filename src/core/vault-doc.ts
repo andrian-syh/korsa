@@ -41,7 +41,7 @@ export interface VaultDoc {
 
 function locate(vaultDir: string, relPath: string): { rel: string; abs: string } {
   const rel = validatePortableRelPath(relPath);
-  if (!isPlaneARelPath(rel)) throw new VaultDocError('outside-vault', `Path "${rel}" is outside Plane A tiers`);
+  if (!isPlaneARelPath(rel)) throw new VaultDocError('outside-vault', `"${rel}" is not a path in the vault. A path starts with core/, projects/<project>/, shared/, or skills/`);
   const abs = resolveInside(vaultDir, rel, 'Vault document');
   assertNoSymlinkEscape(vaultDir, abs, 'Vault document');
   // The rules for a file go by its name, so a second name would get around them.

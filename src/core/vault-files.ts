@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
 import { listDeleted, listVersions, moveHistory, readVersion } from './history.js';
-import { validateKebabSlug, validatePortableRelPath } from './paths.js';
+import { toPosixRelPath, validateKebabSlug, validatePortableRelPath } from './paths.js';
 import { isDerivedCatalogRelPath, isMemoryRelPath, isTextFile, listPlaneAFiles, runsCommands } from './plane-a.js';
 import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, saveVaultDoc, VaultDocError, type VaultWriteContext } from './vault-doc.js';
+import { compareAscii } from './sort.js';
 import { withVaultLock } from './vault-lock.js';
 
 export const NEW_ITEM_KINDS = ['rule', 'skill', 'agent'] as const;
@@ -32,6 +33,33 @@ export function titleOf(markdown: string): string | null {
   const { data, body } = parseFrontmatter(markdown);
   const title = typeof data.title === 'string' ? data.title : /^# +(.+)$/m.exec(body)?.[1];
   return title?.replace(/\s+/g, ' ').trim() || null;
+}
+
+export interface FolderListing {
+  /** Folders right inside this one, with the number of files in and below each. */
+  folders: Array<{ path: string; files: number }>;
+  files: Array<{ path: string; bytes: number; title: string | null }>;
+}
+
+/** What stands in one folder of the vault, or at its top without a name. */
+export function listFolder(vaultDir: string, folder = ''): FolderListing {
+  const name = toPosixRelPath(folder).replace(/^(?:\.\/)+|^\.$/, '').replace(/\/+$/, '');
+  const prefix = name ? `${name}/` : '';
+  const inside = listPlaneAFiles(vaultDir).filter((f) => f.relPath.startsWith(prefix));
+  if (inside.length === 0) throw new VaultDocError('not-found', name ? `The vault has no folder "${name}" with files. "korsa file list" shows the folders it has` : `There is no vault at "${vaultDir}"`);
+  const folders = new Map<string, number>();
+  const files: FolderListing['files'] = [];
+  for (const { relPath, bytes } of inside) {
+    const slash = relPath.indexOf('/', prefix.length);
+    if (slash >= 0) {
+      const sub = relPath.slice(0, slash);
+      folders.set(sub, (folders.get(sub) ?? 0) + 1);
+    } else {
+      const title = relPath.endsWith('.md') && bytes <= MAX_DOC_BYTES ? titleOf(fs.readFileSync(path.join(vaultDir, relPath), 'utf8')) : null;
+      files.push({ path: relPath, bytes, title });
+    }
+  }
+  return { folders: [...folders].map(([sub, count]) => ({ path: sub, files: count })).sort((a, b) => compareAscii(a.path, b.path)), files };
 }
 
 /** Whether korsa lets a person delete the file. */

@@ -4,13 +4,14 @@ import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
 import { listDeleted, listVersions } from '../core/history.js';
 import { readVaultDoc } from '../core/vault-doc.js';
-import { createVaultItem, deleteVaultItem, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem, writeVaultFile, type NewItemKind } from '../core/vault-files.js';
+import { createVaultItem, deleteVaultItem, listFolder, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem, writeVaultFile, type NewItemKind } from '../core/vault-files.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 import { vaultValidator } from './pipeline.js';
 import { projectFlag } from './project.js';
 
 const USAGE = [
   'Usage:',
+  '  korsa file list [folder] [--json]    folders and files of the vault, or of one folder, such as projects',
   '  korsa file read <path> [--json]      with --json: also the sha256 that --base takes',
   '  korsa file write <path> [--base <sha256>] [--from <file>]   without --from: reads the text from stdin',
   '  korsa file new <rule|skill|agent> <name> --description "..." [--shared]',
@@ -45,6 +46,11 @@ export async function cmdFile(args: ParsedArgs): Promise<number> {
     print(deleted, deleted.map((d) => `${d.version.replacedAt}  ${d.path}`).join('\n') || 'No deleted files on this device.');
     return 0;
   }
+  if (sub === 'list') {
+    const listed = listFolder(vaultDir, target ?? '');
+    print(listed, [...listed.folders.map((f) => `${f.path}/  (${f.files} ${f.files === 1 ? 'file' : 'files'})`), ...listed.files.map((f) => f.title ? `${f.path}  ${f.title}` : f.path)].join('\n'));
+    return 0;
+  }
   if (!target) throw new Error(`korsa file ${sub} needs more arguments.\n${USAGE}`);
   const ctx = { vaultDir, homeDir, validate: vaultValidator({ vaultDir, homeDir, project }, target) };
 
@@ -61,7 +67,11 @@ export async function cmdFile(args: ParsedArgs): Promise<number> {
       return 0;
     }
     case 'new': {
-      if (!NEW_ITEM_KINDS.includes(target as NewItemKind) || !extra) throw new Error(USAGE);
+      if (!NEW_ITEM_KINDS.includes(target as NewItemKind)) {
+        const hint = target === 'topic' ? '. A topic starts with its first fact: korsa mem add --topic <name> "<fact>"' : '';
+        throw new Error(`korsa file new cannot create "${target}". Expected: ${NEW_ITEM_KINDS.join(' | ')}${hint}`);
+      }
+      if (!extra) throw new Error(`korsa file new ${target} requires a <name>`);
       const owner = boolFlag(args.flags, 'shared') ? undefined : (project ?? loadVaultConfig(vaultDir).defaultProject);
       const res = await createVaultItem({ ...ctx, validate: vaultValidator({ vaultDir, homeDir, project: owner }, '') }, {
         kind: target as NewItemKind,

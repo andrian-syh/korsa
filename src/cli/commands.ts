@@ -208,6 +208,8 @@ export async function cmdBuild(args: ParsedArgs): Promise<number> {
   return 0;
 }
 
+const UPDATE_HINT = 'To update these files, run "korsa sync" with the same options. It replaces edits made in them, so copy what you want to keep into the vault first.';
+
 export async function cmdCheck(args: ParsedArgs): Promise<number> {
   const opts = resolvePaths(args.flags);
   const compiled = await runCompilePipeline({
@@ -236,6 +238,7 @@ export async function cmdCheck(args: ParsedArgs): Promise<number> {
     if (!drift.ok) {
       if (drift.missing.length > 0) console.error(`DRIFT missing: ${drift.missing.join(', ')}`);
       if (drift.modified.length > 0) console.error(`DRIFT modified/orphan: ${drift.modified.join(', ')}`);
+      console.error(UPDATE_HINT);
     } else if (ok) {
       console.log(`Check OK for "${compiled.ir.project}" (${compiled.writes.length} files in sync).`);
     }
@@ -302,57 +305,65 @@ export async function cmdDoctor(args: ParsedArgs): Promise<number> {
     });
   }
 
+  let diagnostics: Diagnostic[] = [];
+  /** One broken part must not hide what the other checks find. */
+  const attempt = async (name: string, run: () => Promise<void> | void) => {
+    try {
+      await run();
+    } catch (err) {
+      checks.push({ name, ok: false, detail: (err as Error).message });
+    }
+  };
+  let isReadable = false;
   if (hasConfig) {
-    const cfg = loadVaultConfig(opts.vaultDir);
-    checks.push({
-      name: 'storage-mode',
-      ok: true,
-      detail: `memory=on, sync=${planSync(cfg.storage).mode}, targets=[${cfg.targets.join(', ')}]`,
+    await attempt('korsa.yaml', () => {
+      const cfg = loadVaultConfig(opts.vaultDir);
+      isReadable = true;
+      checks.push({
+        name: 'storage-mode',
+        ok: true,
+        detail: `memory=on, sync=${planSync(cfg.storage).mode}, targets=[${cfg.targets.join(', ')}]`,
+      });
     });
-
-    const compiled = await runCompilePipeline({
-      vaultDir: opts.vaultDir,
-      workspaceDir: opts.workspaceDir,
-      project: opts.project,
-      scope: opts.scope,
-      targets: opts.targets,
-      strict: opts.strict,
-      homeDir: opts.homeDir,
-      refreshCatalog: false,
+  }
+  if (isReadable) {
+    await attempt('compile-and-budget', async () => {
+      const compiled = await runCompilePipeline({
+        vaultDir: opts.vaultDir,
+        workspaceDir: opts.workspaceDir,
+        project: opts.project,
+        scope: opts.scope,
+        targets: opts.targets,
+        strict: opts.strict,
+        homeDir: opts.homeDir,
+        refreshCatalog: false,
+      });
+      diagnostics = compiled.allDiagnostics;
+      const count = (severity: Diagnostic['severity']) => diagnostics.filter((d) => d.severity === severity).length;
+      checks.push({
+        name: 'compile-and-budget',
+        ok: compiled.ok,
+        detail: `${compiled.writes.length} planned writes, ${count('error')} error(s), ${count('warn')} warning(s)`,
+      });
+      const drift = checkDrift(opts.workspaceDir, compiled.writes, {
+        scope: opts.scope,
+        homeDir: opts.homeDir,
+        activeHarnesses: compiled.activeHarnesses,
+      });
+      checks.push({
+        name: 'workspace-drift',
+        ok: drift.ok,
+        detail: drift.ok ? 'All generated projections match lock' : `${drift.missing.length} missing, ${drift.modified.length} modified. ${UPDATE_HINT}`,
+      });
     });
-    const drift = checkDrift(opts.workspaceDir, compiled.writes, {
-      scope: opts.scope,
-      homeDir: opts.homeDir,
-      activeHarnesses: compiled.activeHarnesses,
-    });
-    checks.push({
-      name: 'compile-and-budget',
-      ok: compiled.ok,
-      detail: `${compiled.writes.length} planned writes, ${compiled.allDiagnostics.filter((d) => d.severity === 'error').length} error(s), ${compiled.allDiagnostics.filter((d) => d.severity === 'warn').length} warning(s)`,
-    });
-    checks.push({
-      name: 'workspace-drift',
-      ok: drift.ok,
-      detail: drift.ok ? 'All generated projections match lock' : `${drift.missing.length} missing, ${drift.modified.length} modified`,
-    });
-    const ok = checks.every((c) => c.ok);
-    if (opts.asJson) {
-      console.log(JSON.stringify({ ok, checks, diagnostics: compiled.allDiagnostics }, null, 2));
-    } else {
-      for (const c of checks) {
-        console.log(`[${c.ok ? 'OK' : 'FAIL'}] ${c.name}: ${c.detail}`);
-      }
-      printDiagnostics(compiled.allDiagnostics);
-    }
-    return ok ? 0 : 1;
   }
 
+  const ok = checks.every((c) => c.ok);
   if (opts.asJson) {
-    console.log(JSON.stringify({ ok: false, checks }, null, 2));
+    console.log(JSON.stringify({ ok, checks, diagnostics }, null, 2));
   } else {
-    for (const c of checks) {
-      console.log(`[${c.ok ? 'OK' : 'FAIL'}] ${c.name}: ${c.detail}`);
-    }
+    for (const c of checks) console.log(`[${c.ok ? 'OK' : 'FAIL'}] ${c.name}: ${c.detail}`);
+    printDiagnostics(diagnostics);
   }
-  return 1;
+  return ok ? 0 : 1;
 }

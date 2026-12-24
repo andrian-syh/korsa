@@ -283,6 +283,30 @@ test('The file list has the title of each file and follows a change', async (t) 
   assert.equal(await titleIn('core/b.md'), 'Another heading');
 });
 
+test('A new project from the dashboard is complete and stays closed to agents', async (t) => {
+  const { vault, home, file, read } = setup(t);
+  const { get, post, call } = await openUi(t, vault, home);
+  const made = await post('/api/projects', { name: 'website' });
+  assert.deepEqual([made.status, made.data], [200, { project: 'website' }]);
+  assert.match(read('projects/website/mcp.yaml'), /- website\n/);
+  assert.match(read('projects/website/catalog.yaml'), /website/);
+  assert.deepEqual((await get('/api/memory?project=website')).data.projects, ['demo', 'website']);
+  assert.equal((await post('/api/memory/fact', { project: 'website', topic: 't', text: 'x', scope: 'project' })).status, 200);
+  assert.equal((await post('/api/projects', { name: 'website' })).status, 409);
+  for (const name of ['', 'My Site', '../x', 'con', 5]) assert.equal((await post('/api/projects', { name })).status, 400, String(name));
+  assert.deepEqual(fs.readdirSync(file('projects')).sort(), ['demo', 'website']);
+
+  type Settings = { settings: Array<{ key: string; value?: string }>; projects: string[] };
+  const settings = async () => (await get('/api/settings')).data as unknown as Settings;
+  const open = async () => (await settings()).settings.find((s) => s.key === 'agentProjects')?.value;
+  assert.deepEqual([(await settings()).projects, await open()], [['demo', 'website'], undefined]);
+  // What the checkboxes send: names with commas, and null when none is checked.
+  assert.equal((await call('PUT', '/api/settings', { key: 'agentProjects', value: 'demo,website' })).status, 200);
+  assert.equal(await open(), 'demo,website');
+  assert.equal((await call('PUT', '/api/settings', { key: 'agentProjects', value: null })).status, 200);
+  assert.equal(await open(), undefined);
+});
+
 test('A plugin installs from the dashboard with its next steps', async (t) => {
   const { vault, home } = setup(t);
   const { get, post } = await openUi(t, vault, home);
@@ -305,7 +329,7 @@ test('korsa file does the same from the command line', async (t) => {
   assert.equal(await cli('history', 'projects/demo/agents/critic.md'), 0);
   assert.equal(await cli('restore', 'projects/demo/agents/critic.md'), 0);
   assert.match(fs.readFileSync(file('projects/demo/agents/critic.md'), 'utf8'), /^---\nname: critic\n/);
-  await assert.rejects(cli('new', 'topic', 'x'), /Usage/);
+  await assert.rejects(cli('new', 'topic', 'x'), /cannot create "topic"/);
   await assert.rejects(cli('restore', 'core/none.md'), /No earlier version/);
   await assert.rejects(cli('delete', 'korsa.yaml'), /cannot be deleted/);
   addTopicEntry({ vaultDir: vault, project: 'demo', topic: 'kept', text: 'x', actor: 'a' });

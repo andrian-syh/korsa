@@ -2,7 +2,7 @@ import { get, mutate } from '../api.js';
 import { actionButton, h, icon, richText, status } from '../dom.js';
 import { clock, harnessName, isVaultPath, link, listOf, modeName } from '../format.js';
 import { errorText, number, rich, t } from '../i18n.js';
-import { autostart, targets } from './settings.js';
+import { autostart, plugins, targets } from './settings.js';
 
 const VISIBLE_ISSUES = 5;
 const NEAR_LIMIT = 0.8;
@@ -25,7 +25,7 @@ export async function load(_route, app) {
 }
 
 /** The first steps, with the same controls as the Settings page. It stays until the user closes it. */
-function guideCard({ settings, autostart: login }, app) {
+function guideCard({ settings, connectable, autostart: login }, app) {
   const close = async () => {
     try {
       await mutate('PUT', '/api/settings', { key: 'ui.guide', value: false });
@@ -37,6 +37,7 @@ function guideCard({ settings, autostart: login }, app) {
   };
   return h('section', { class: 'card control-rows' }, h('h2', {}, t('guide.title')), h('p', { class: 'muted card-note' }, t('guide.text')),
     targets(settings.find((s) => s.key === 'targets'), app),
+    plugins(connectable, app),
     h('div', { class: 'control-row' }, h('span', { class: 'control-label' }, t('nav.sync')), h('p', { class: 'muted' }, t('guide.sync')),
       h('div', { class: 'control' }, h('a', { class: 'btn', href: link('sync') }, t('guide.syncAction')))),
     autostart(login, app),

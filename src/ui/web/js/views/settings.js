@@ -6,7 +6,7 @@ import { errorText, has, rich, t } from '../i18n.js';
 /** Settings the page itself shows at once, and the attribute on <html> that carries each. */
 const LOOK = { 'ui.theme': 'theme', 'ui.accent': 'accent', 'ui.textSize': 'text', 'ui.density': 'density' };
 const LIMITS = /^(?:budgets|lint)\.|^globalReserveTokens$/;
-const GENERAL = ['vault.name', 'defaultProject', 'deviceId', 'author'];
+const GENERAL = ['deviceId', 'author'];
 
 /** Outcome of the last change to each setting, kept here because a save redraws the page. */
 const outcome = new Map();
@@ -85,14 +85,22 @@ export function selectField({ key, options, value }, app, labelOf = (option) => 
         options.map((option) => h('option', { value: option, selected: option === value }, labelOf(option)))), icon('chevron')), result(key)));
 }
 
-export function targets({ key, options, value }, app) {
-  const change = () => save(key, options.filter((id) => document.getElementById(`${key}-${id}`).checked), app);
+/** Several choices from a list. `toValue` turns the chosen ones into what the setting stores. */
+function checkboxes({ key, options, value }, app, { labelOf, toValue = (chosen) => chosen, look: style = 'options' }) {
+  const change = () => save(key, toValue(options.filter((id) => document.getElementById(`${key}-${id}`).checked)), app);
   return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
     h('legend', {}, t(`settings.${key}`)),
     h('p', { class: 'muted', id: `${key}-help` }, helpText(key)),
-    h('div', { class: 'control' }, h('div', { class: 'options' }, options.map((id) => h('label', { class: 'option' },
-      h('input', { type: 'checkbox', id: `${key}-${id}`, name: key, value: id, checked: value.includes(id), onchange: change }), harnessName(id)))), result(key)));
+    h('div', { class: 'control' }, h('div', { class: style }, options.map((id) => h('label', { class: style === 'options' ? 'option' : null },
+      h('input', { type: 'checkbox', id: `${key}-${id}`, name: key, value: id, checked: value.includes(id), onchange: change }), labelOf(id)))), result(key)));
 }
+
+export const targets = (setting, app) => checkboxes(setting, app, { labelOf: harnessName });
+
+/** The setting is text with commas, because the command line writes it too. */
+const openProjects = ({ key, value }, projects, app) => checkboxes(
+  { key, options: projects, value: (value ?? '').split(',').map((name) => name.trim()) }, app,
+  { labelOf: (name) => name, toValue: (chosen) => chosen.join(',') || null, look: 'checks' });
 
 export function autostart({ enabled, available, problems }, app) {
   const key = 'autostart';
@@ -117,7 +125,7 @@ export function autostart({ enabled, available, problems }, app) {
       result(key)));
 }
 
-function plugins(connectable, app) {
+export function plugins(connectable, app) {
   const install = async (harness) => {
     try {
       installed.set(harness, await mutate('POST', '/api/connect', { harness }));
@@ -143,15 +151,16 @@ function plugins(connectable, app) {
       report(id)))));
 }
 
-export function render({ settings, connectable, autostart: login }, _route, app) {
+export function render({ settings, connectable, autostart: login, projects }, _route, app) {
   const byKey = new Map(settings.map((s) => [s.key, s]));
   const limits = settings.filter((s) => LIMITS.test(s.key));
   return h('div', {},
     pageHead(t('nav.settings'), t('settings.text')),
     h('div', { class: 'settings' },
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.appearance')), Object.keys(LOOK).map((key) => look(byKey.get(key), app))),
-      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.general')), GENERAL.map((key) => field(byKey.get(key), app)), autostart(login, app)),
-      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), field(byKey.get('agentProjects'), app), plugins(connectable, app)),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.general')), field(byKey.get('vault.name'), app),
+        selectField({ ...byKey.get('defaultProject'), options: projects }, app, (name) => name), GENERAL.map((key) => field(byKey.get(key), app)), autostart(login, app)),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), projects.length > 1 && openProjects(byKey.get('agentProjects'), projects, app), plugins(connectable, app)),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.limits')), h('p', { class: 'muted card-note' }, t('settings.limitsText')),
         h('details', { class: 'disclosure', id: 'limits', open: limitsOpen, ontoggle: (event) => { limitsOpen = event.target.open; } },
           h('summary', {}, icon('chevron'), t('settings.limitsShow', { count: limits.length })),

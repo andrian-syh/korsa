@@ -156,6 +156,23 @@ export function readPath(root: unknown, key: string): unknown {
   );
 }
 
+/** Keys of korsa.yaml that are no settings, because a person has no reason to change them. */
+const OTHER_KEYS = [
+  'version', 'vault.id', 'storage.providers.gdrive.rootFolderId',
+  'tokenEstimator.bytesDivisor', 'tokenEstimator.charsDivisor', 'tokenEstimator.safetyMargin',
+];
+
+/** Keys of a parsed korsa.yaml that nothing reads, such as a misspelled one. */
+export function unknownKeys(root: unknown, prefix = ''): string[] {
+  if (!root || typeof root !== 'object' || Array.isArray(root)) return [];
+  const known = [...SETTINGS.filter((s) => s.scope === 'vault').map((s) => s.key), ...OTHER_KEYS];
+  return Object.entries(root).flatMap(([name, value]) => {
+    const key = `${prefix}${name}`;
+    if (known.includes(key)) return [];
+    return known.some((k) => k.startsWith(`${key}.`)) ? unknownKeys(value, `${key}.`) : [key];
+  });
+}
+
 /** Throws on the first setting in a parsed file that has a wrong value. Missing settings are fine. */
 export function assertValidSettings(root: unknown, scope: SettingScope, fileName: string): void {
   for (const setting of SETTINGS) {

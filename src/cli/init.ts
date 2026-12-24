@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import YAML from 'yaml';
 import { defaultVaultConfig, loadVaultConfig, saveVaultConfig } from '../core/config.js';
 import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
@@ -8,6 +7,7 @@ import { keepVersions } from '../core/history.js';
 import { MEMORY_GUIDE } from '../core/memory-guide.js';
 import { renderProjectCatalog, loadProjectMemory } from '../core/memory.js';
 import { resolvePlaneAPaths, validateKebabSlug } from '../core/paths.js';
+import { projectFiles } from '../core/project-files.js';
 import { findSetting, settingProblem } from '../core/settings.js';
 import { SYNC_PROVIDER_IDS } from '../core/sync-plan.js';
 import type { HarnessId, SyncProviderId } from '../core/types.js';
@@ -130,20 +130,7 @@ export function initVault(options: InitOptions): InitResult {
     result,
   );
 
-  writeIfAllowed(
-    path.join(planeA.projectsDir, project, 'invariants.md'),
-    `projects/${project}/invariants.md`,
-    formatMarkdownWithFrontmatter(
-      { id: `${project}-invariants`, type: 'invariants', project },
-      [
-        `- Project \`${project}\`: run tests before reporting work done.`,
-        '- Update durable facts via `korsa mem add` and architectural choices via `korsa mem decide`.',
-        '- Change vault files only with the korsa tools or `korsa file`, as skill `memory-hygiene` describes.',
-      ].join('\n'),
-    ),
-    options,
-    result,
-  );
+  for (const [relPath, content] of projectFiles(project)) writeIfAllowed(path.join(vaultDir, relPath), relPath, content, options, result);
 
   writeIfAllowed(
     path.join(planeA.projectsDir, project, 'rules', 'code-quality.md'),
@@ -178,27 +165,6 @@ export function initVault(options: InitOptions): InitResult {
       },
       `# Memory Hygiene\n\n${MEMORY_GUIDE}`,
     ),
-    options,
-    result,
-  );
-
-  const starterMcp = {
-    version: 1,
-    servers: {
-      korsa: {
-        transport: 'stdio',
-        command: 'korsa',
-        args: ['mcp', '--project', project],
-        // Without this, `korsa sync --global` would leave out the server of the default project.
-        visibility: 'shared',
-      },
-    },
-  };
-  writeIfAllowed(
-    // Not in shared/: the entry names its project, and every other project would then use the memory of this one.
-    path.join(planeA.projectsDir, project, 'mcp.yaml'),
-    `projects/${project}/mcp.yaml`,
-    `${YAML.stringify(starterMcp, { lineWidth: 0 }).trimEnd()}\n`,
     options,
     result,
   );

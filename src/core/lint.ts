@@ -1,6 +1,9 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
 import { countLines, DEFAULT_LINT_LIMITS } from './budget.js';
 import { liveEntries, loadProjectMemory, type LoadedProjectMemory } from './memory.js';
+import { unknownKeys } from './settings.js';
 import type { CanonicalIR, Diagnostic } from './types.js';
 
 export const CORE_INVARIANTS_MAX_BYTES = 4_000;
@@ -21,6 +24,17 @@ export function lintVault(
 ): Diagnostic[] {
   const limits = { ...DEFAULT_LINT_LIMITS, ...(ir.config.lint ?? {}) };
   const diagnostics: Diagnostic[] = [];
+
+  const configFile = path.join(ir.vaultDir, 'korsa.yaml');
+  for (const key of fs.existsSync(configFile) ? unknownKeys(YAML.parse(fs.readFileSync(configFile, 'utf8'))) : []) {
+    diagnostics.push({
+      severity: 'warn',
+      code: 'UNKNOWN_SETTING',
+      harness: 'core',
+      path: 'korsa.yaml',
+      message: `korsa.yaml has "${key}", which korsa does not know and ignores. \`korsa config list\` shows every setting`,
+    });
+  }
 
   if (ir.globalInvariants) {
     const lines = countLines(ir.globalInvariants);

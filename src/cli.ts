@@ -28,7 +28,7 @@ Usage:
   korsa doctor
   korsa config <list|get|set|unset> ...
   korsa mem <add|patch|retract|compact|decide|handoff|log> ...
-  korsa file <read|write|new|rename|delete|history|restore> ...
+  korsa file <list|read|write|new|rename|delete|history|restore> ...
   korsa export <folder|file.zip|file.md|file.json> [--scope vault|project|memory] [--files a,b] [--force]
   korsa import <file|folder> ... [--replace] [--dry-run]
   korsa recall <query> [--limit n] [--max-tokens n] [--branch <name>] [--compact] [--refs a,b]
@@ -47,8 +47,20 @@ sync, build, check, budget, and doctor:
   --workspace <dir>  --target <agent>  --strict
 
   korsa --version
-  korsa --help
+  korsa <command> --help
 `;
+
+/** Commands that explain their own subcommands. */
+const HAS_SUBCOMMANDS = new Set(['config', 'mem', 'file', 'cloud', 'git']);
+
+/** The lines about one command and the options it takes, or null when there is no such command. */
+function helpFor(cmd: string): string | null {
+  const [usage, everywhere, compiling] = HELP_TEXT.split('\n\n').slice(1);
+  const lines = usage.split('\n').filter((line) => line.startsWith(`  korsa ${cmd}`) && !/[a-z]/.test(line[8 + cmd.length] ?? ''));
+  if (lines.length === 0) return null;
+  const usesWorkspace = compiling.split(':')[0].split(/\W+/).includes(cmd);
+  return ['Usage:', ...lines, '', everywhere, ...(usesWorkspace ? ['', compiling] : [])].join('\n');
+}
 
 /** Commands that can show their result without writing. Anywhere else the option would be a false promise. */
 const DRY_RUN = new Set(['sync', 'import', 'cloud sync', 'git sync']);
@@ -60,9 +72,10 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
-  const cmd = parsed.positional[0];
-  if (!cmd || cmd === 'help' || boolFlag(parsed.flags, 'help')) {
-    console.log(HELP_TEXT.trimEnd());
+  const wantsHelp = parsed.positional[0] === 'help' || boolFlag(parsed.flags, 'help');
+  const cmd = parsed.positional[0] === 'help' ? parsed.positional[1] : parsed.positional[0];
+  if (!cmd || (wantsHelp && !HAS_SUBCOMMANDS.has(cmd))) {
+    console.log((cmd && helpFor(cmd)) ?? HELP_TEXT.trimEnd());
     return 0;
   }
 
@@ -70,7 +83,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     throw new Error(`--dry-run works with: ${[...DRY_RUN].map((name) => `korsa ${name}`).join(', ')}`);
   }
 
-  const subArgs = { positional: parsed.positional.slice(1), flags: parsed.flags };
+  const subArgs = { positional: wantsHelp ? ['help'] : parsed.positional.slice(1), flags: parsed.flags };
   switch (cmd) {
     case 'setup':
       return await cmdSetup(subArgs);

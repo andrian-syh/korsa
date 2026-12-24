@@ -16,6 +16,7 @@ import {
 } from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { isDerivedCatalogRelPath, listPlaneAFiles, listProjects } from '../core/plane-a.js';
+import { createProject } from '../core/project-files.js';
 import { buildRecallUnits, recall } from '../core/recall.js';
 import { changeSetting, getSetting, listSettings } from '../core/settings-store.js';
 import type { SettingValue } from '../core/settings.js';
@@ -174,8 +175,8 @@ function listedTitle(ctx: ApiContext, { relPath, bytes, updatedAt }: ReturnType<
   return title;
 }
 
-/** Projects for the Files page, which must open even when korsa.yaml cannot be read. */
-function libraryProjects(ctx: ApiContext): { project: string | null; projects: string[] } {
+/** Projects for the Files and Settings pages, which must open even when korsa.yaml cannot be read. */
+function readableProjects(ctx: ApiContext): { project: string | null; projects: string[] } {
   try {
     return { project: projectOf(ctx), projects: projectsOf(ctx) };
   } catch {
@@ -292,7 +293,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     };
   },
 
-  'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type, ...s }) => ({ ...s, kind: type.kind, options: 'options' in type ? type.options : null, min: 'min' in type ? type.min : null })), connectable: CONNECTABLE_AGENTS, autostart: describeAutostart(ctx) } }),
+  'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type, ...s }) => ({ ...s, kind: type.kind, options: 'options' in type ? type.options : null, min: 'min' in type ? type.min : null })), connectable: CONNECTABLE_AGENTS, autostart: describeAutostart(ctx), projects: readableProjects(ctx).projects } }),
 
   'POST /api/autostart': async (ctx, { body }) => {
     if (typeof body.enabled !== 'boolean') throw new ApiError(400, 'bad-request', 'Expected { enabled: true | false }');
@@ -320,7 +321,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   },
 
   'GET /api/library': (ctx) => ({
-    body: { files: listPlaneAFiles(ctx.vaultDir).map((f) => ({ ...f, title: listedTitle(ctx, f), readOnly: isDerivedCatalogRelPath(f.relPath) })), ...libraryProjects(ctx) },
+    body: { files: listPlaneAFiles(ctx.vaultDir).map((f) => ({ ...f, title: listedTitle(ctx, f), readOnly: isDerivedCatalogRelPath(f.relPath) })), ...readableProjects(ctx) },
   }),
 
   'GET /api/doc': (ctx, { query }) => {
@@ -362,6 +363,11 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     const kind = oneOf(body, 'kind', NEW_ITEM_KINDS);
     const project = kind === 'skill' || oneOf(body, 'scope', SCOPES) === 'shared' ? undefined : namedProject(ctx, body);
     return changeFiles(ctx, '', (write) => createVaultItem(write, { kind, slug: text(body, 'slug'), description: text(body, 'description'), project }));
+  },
+
+  'POST /api/projects': (ctx, { body }) => {
+    const name = text(body, 'name');
+    return changeFiles(ctx, `projects/${name}/invariants.md`, (write) => createProject(write, name));
   },
 
   'POST /api/files/rename': (ctx, { body }) =>

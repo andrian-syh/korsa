@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Memory page shows the memory of any project. Before, it showed only the default one. The choice does not change the project that agents and commands use.
 - The list on the Files page shows the title of each file above its name, and the filter finds both. It takes several words in any order.
 - `Ctrl+K`, or `Cmd+K` on a Mac, goes to the file filter from every page. Enter opens the first match.
+- **New project** on the Memory page adds a project to the vault.
+- The setup guide installs the plugins of your agents, so that they can use the memory.
+- `korsa file list` shows the projects, folders, and files of the vault with their titles.
+- `korsa <command> --help` explains one command.
+- `korsa check` and the Overview page warn about a key in `korsa.yaml` that korsa does not know, such as a misspelled one.
 - A new file, an export, and an import on the Files page name the project they are for.
 
 ### Changed
@@ -19,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A search finds the singular and the plural of an English word, single digits, and words of the topic summary. This holds for agents, the command line, and the dashboard.
 - `korsa_get` and `korsa recall --refs` say for each entry that no longer holds what replaced it. Before, they left it out without a word.
 - The Files page groups each project by rules, topics, decisions, and other folders. In a vault with several projects, a project starts closed.
+- On the Settings page you check the projects that agents may use, and choose the default project from a list. Before, you typed the names.
+- `korsa check` and `korsa doctor` say how to update files that differ. `korsa doctor` reports a broken `korsa.yaml` together with its other checks, and errors name the file to fix.
 - The search on the Memory page finds a word by its start, so results appear while you type.
 
 ### Fixed

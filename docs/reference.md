@@ -10,7 +10,7 @@ Commands, vault files, and settings. For setup steps, see [How to install](../IN
 | `--project <slug>`, `-p` | The project inside the vault. Default: `defaultProject` in `korsa.yaml`. The project must exist; `korsa init <vault> --project <name>` adds one |
 | `--home <dir>` | Another home folder for device settings |
 | `--json` | Print the result as JSON. Not available for `mcp` and `ui` |
-| `--help`, `-h` and `--version`, `-v` | Print the commands, or the version |
+| `--help`, `-h` and `--version`, `-v` | Print the commands, or the version. After a command, `--help` explains that command |
 
 Commands exit `0` on success and `1` on an error or a failed check.
 
@@ -32,7 +32,7 @@ Commands exit `0` on success and `1` on an error or a failed check.
 | :--- | :--- |
 | `korsa sync` | Writes the agent files and removes outdated ones |
 | `korsa build` | Writes them to `.korsa-build`, or to `--out <dir>`, for inspection |
-| `korsa check` | Compares the files on disk with the vault. Exits `1` on a difference or an error |
+| `korsa check` | Compares the files on disk with the vault, and warns about a key in `korsa.yaml` that korsa does not know. Exits `1` on a difference or an error |
 | `korsa budget` | Prints the measured sizes and the limits |
 | `korsa doctor` | Checks the configuration and prints the storage folders |
 
@@ -72,6 +72,7 @@ Each command works on one device and takes a path inside the vault, such as `sha
 
 | Command | What it does |
 | :--- | :--- |
+| `korsa file list [folder]` | Shows the folders and files of the vault, or of one folder, with their titles. `korsa file list projects` shows the projects |
 | `korsa file read <path>` | Prints a file. `--json` adds the `sha256` that `--base` takes |
 | `korsa file write <path>` | Saves the text from stdin or `--from <file>`. `--base <sha256>` is required to replace a file, and the save is refused when the file changed since |
 | `korsa file new <rule\|skill\|agent> <name> --description "..."` | Creates the file in the current project. `--shared` for every project |
@@ -80,7 +81,7 @@ Each command works on one device and takes a path inside the vault, such as `sha
 | `korsa file history [path]` | Lists the earlier versions of a file, or without a path the deleted files |
 | `korsa file restore <path> [version]` | Brings back a deleted file or an earlier version. Default: the newest |
 
-While korsa writes to a vault it keeps a file named `.korsa.lock` there for a moment. A crash can leave one behind, and korsa removes it after 20 seconds.
+While korsa writes to a vault it keeps a file named `.korsa.lock` there for a moment. A crash can leave one behind, and korsa removes it by itself.
 
 korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an agent through `korsa_file_change`, an import, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
 

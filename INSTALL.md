@@ -75,9 +75,9 @@ An agent works with one project of the vault, by default `defaultProject`. Pass 
 korsa connect claude-code --plugin --project app --projects website,notes
 ```
 
-The list is the setting `agentProjects`, also on the Settings page. The tools of korsa refuse every other project.
+The list is the setting `agentProjects`. On the Settings page you check the projects instead. The tools of korsa refuse every other project.
 
-The new vault also declares the memory server in `projects/<project>/mcp.yaml`, and `korsa init --project <name>` does the same for each further project. Once every agent you use has the plugin, delete the `korsa` entry there, so the server is not registered twice.
+The new vault also declares the memory server in `projects/<project>/mcp.yaml`, and `korsa init <vault> --project <name>` or **New project** on the Memory page does the same for each further project. Once every agent you use has the plugin, delete the `korsa` entry there, so the server is not registered twice.
 
 <details>
 <summary><strong>Claude Code</strong></summary>

@@ -5,6 +5,7 @@ import { empty, h, icon, notice, pageHead } from '../dom.js';
 import { form, linesOf, slugify } from '../form.js';
 import { link } from '../format.js';
 import { rich, t } from '../i18n.js';
+import { chooseProject } from '../project.js';
 
 export const topicLink = (topic) => link('memory', `topic/${topic.scope}/${topic.slug}`);
 
@@ -149,7 +150,24 @@ function log({ project }, _params, app) {
   ];
 }
 
-const FORMS = { fact, retract, decision, handoff, log };
+function newProject(_data, _params, app) {
+  return [
+    pageHead(t('project.new'), t('project.newText')),
+    form({
+      id: 'project', label: t('project.create'), cancel: link('memory'),
+      fields: [{ name: 'name', label: t('files.name'), help: t('files.nameHelp') }],
+      submit: async ({ name }, done) => {
+        const { project } = await mutate('POST', '/api/projects', { name: slugify(name) });
+        done();
+        chooseProject(project);
+        await app.go(link('memory'));
+        app.notify('ok', t('project.created', { project }), h('a', { class: 'btn', href: link('settings') }, t('project.openSettings')));
+      },
+    }),
+  ];
+}
+
+const FORMS = { fact, retract, decision, handoff, log, project: newProject };
 
 export function renderForm(name, data, params, app) {
   if (!Object.hasOwn(FORMS, name)) return null;
