@@ -25,6 +25,7 @@ let showId = 0;
 let shownJson = '';
 let shownView = '';
 let overviewRequest = null;
+let syncFilesRequest = null;
 let lastHash = '';
 let navigating = false;
 let refreshAgain = false;
@@ -45,6 +46,8 @@ function parseRoute() {
 const app = {
   /** The overview is shared by the sidebar and by views, so each refresh requests it once. */
   overview: () => (overviewRequest ??= get('/api/overview')),
+  /** Checks every file of the vault, so opening one file after another asks only once between two refreshes. */
+  syncFiles: () => (syncFilesRequest ??= get('/api/sync/files')),
   notify(tone, text, ...actions) {
     const dismiss = h('button', { type: 'button', class: 'btn', onclick: () => {
       noticeEl.replaceChildren();
@@ -87,6 +90,7 @@ const app = {
       return;
     }
     overviewRequest = null;
+    syncFilesRequest = null;
     await show({ quiet: shownJson !== '' });
   },
 };

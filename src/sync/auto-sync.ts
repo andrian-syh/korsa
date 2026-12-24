@@ -13,9 +13,9 @@ export const waitMinutes = (interval: number, failures: number) => Math.min(inte
 
 /**
  * Syncs in the background while the dashboard runs, when the device setting asks for it. A provider with
- * conflicts waits until a person has decided them.
+ * conflicts waits until a person has decided them. `onChange` runs when a sync starts, and again with its result.
  */
-export function startAutoSync(context: () => SyncContext, onRun: (runs: ProviderRun[]) => void, now = Date.now, tickMs = TICK_MS): { stop: () => void; tick: () => Promise<void> } {
+export function startAutoSync(context: () => SyncContext, onChange: (run?: ProviderRun) => void, now = Date.now, tickMs = TICK_MS): { stop: () => void; tick: () => Promise<void> } {
   const state = new Map<SyncProviderId, { last: number; failures: number }>();
   let running = false;
 
@@ -33,9 +33,12 @@ export function startAutoSync(context: () => SyncContext, onRun: (runs: Provider
         // A clock that was set back gives a negative time, which must not stop the schedule.
         const elapsed = now() - last;
         if (blocked.has(provider) || (elapsed >= 0 && elapsed < waitMinutes(interval, failures) * 60_000)) continue;
-        const [run] = await syncProviders(ctx, provider);
-        state.set(provider, { last: now(), failures: run.error ? failures + 1 : 0 });
-        onRun([run]);
+        const running = syncProviders(ctx, provider);
+        onChange();
+        const [run] = await running;
+        // Someone else syncs this vault right now, which is no failure and leaves nothing to do.
+        state.set(provider, { last: now(), failures: run.error?.code === 'busy' ? failures : run.error ? failures + 1 : 0 });
+        onChange(run);
       }
     } catch {
       // The vault cannot be read right now. Overview shows why, and the next tick tries again.

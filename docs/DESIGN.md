@@ -109,6 +109,7 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 - **No silent overwrite.** A save sends the version it started from in `If-Match`. When the file changed on disk, the server answers 412 and the user picks a version.
 - **Cancel means cancel.** Cancel on a form drops its text without a question.
 - **Confirm only a loss.** Discarding text, resolving a conflict, and deleting a file ask first, name the file, and focus Cancel.
+- **Sync shows itself.** The Sync page says when a sync runs, whoever started it, and lists what waits. On the Files page only a file that still needs a sync has a badge.
 - **A way back.** Saving, restoring, and deleting keep the earlier version on this device, and the message says where to find it.
 - **Settings save at once.** The outcome appears beside the field, and an empty field returns to its default.
 - **Messages stay.** Results and errors appear in the page until dismissed. Nothing disappears on a timer.

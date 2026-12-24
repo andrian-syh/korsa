@@ -8,15 +8,16 @@ import { keepVersions } from '../core/history.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { assertNoSecretsInBytes } from '../core/secrets.js';
 import { changeSetting } from '../core/settings-store.js';
-import { planSync } from '../core/sync-plan.js';
+import { compareAscii } from '../core/sort.js';
+import { ownsVaultPath, planSync } from '../core/sync-plan.js';
 import type { KorsaVaultConfig, SyncProviderId } from '../core/types.js';
 import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
 import { GoogleDriveClient } from './gdrive-api.js';
-import { resolveDriveConflict, syncVaultWithGoogleDrive } from './gdrive-engine.js';
+import { resolveDriveConflict, syncVaultWithGoogleDrive, waitingForDrive } from './gdrive-engine.js';
 import { getValidAccessToken, loadStoredDriveAuth, scopeForDriveSpace, type OAuthFetchLike } from './gdrive-oauth.js';
-import { checkGit, syncWithGit } from './git-engine.js';
-import { acquireSyncLock, dropConflict, loadConflicts, loadSyncStatus, SyncError, updateSyncStatus, type ConflictRecord } from './sync-store.js';
+import { checkGit, syncWithGit, waitingForGit } from './git-engine.js';
+import { acquireSyncLock, dropConflict, isSyncLocked, loadConflicts, loadSyncStatus, SyncError, updateSyncStatus, type ConflictRecord } from './sync-store.js';
 
 export interface SyncContext {
   vaultDir: string;
@@ -40,6 +41,8 @@ interface SyncProvider {
   /** Proves that a sync could run now, over the network, and changes nothing. */
   check: (ctx: SyncContext, config: KorsaVaultConfig) => Promise<unknown>;
   sync: (ctx: SyncContext) => Promise<SyncReport>;
+  /** Files here that the last sync has not sent, without asking the network. */
+  waiting: (ctx: SyncContext, config: KorsaVaultConfig) => string[] | Promise<string[]>;
   resolve: (ctx: SyncContext, conflict: ConflictRecord, keep: 'local' | 'remote') => Promise<unknown>;
 }
 
@@ -65,11 +68,13 @@ const PROVIDERS: Record<SyncProviderId, SyncProvider> = {
       const r = await syncVaultWithGoogleDrive({ ...ctx, client: driveClient(ctx, loadVaultConfig(ctx.vaultDir)) });
       return { sent: [...r.uploaded, ...r.trashedRemote], received: [...r.downloaded, ...r.trashedLocal], merged: r.autoMerged, conflicts: r.conflicts };
     },
+    waiting: ({ vaultDir, homeDir }, config) => waitingForDrive(vaultDir, config, homeDir),
     resolve: ({ vaultDir, homeDir }, { relPath }, keep) => resolveDriveConflict({ vaultDir, homeDir, relPath, keep }),
   },
   git: {
     check: (ctx, config) => checkGit(ctx.vaultDir, config),
     sync: (ctx) => syncWithGit(ctx),
+    waiting: ({ vaultDir }, config) => waitingForGit(vaultDir, config),
     resolve: async (ctx, conflict, keep) => {
       const unlock = acquireSyncLock(conflict.vaultId, ctx.homeDir);
       try {
@@ -115,22 +120,65 @@ export interface ProviderRun {
   error?: { code: string; message: string };
 }
 
+/** Vaults this process syncs now. The lock is free for a moment between two providers, and this is not. */
+const syncing = new Set<string>();
+
+export const isSyncing = ({ vaultDir, homeDir }: SyncContext): boolean =>
+  syncing.has(path.resolve(vaultDir)) || isSyncLocked(loadVaultConfig(vaultDir).vault.id, homeDir);
+
+export interface FileSync {
+  /** Files that wait for the next sync, by provider. Null when they cannot be read, such as in a broken repository. */
+  waiting: Partial<Record<SyncProviderId, { relPath: string; deleted: boolean }[] | null>>;
+  /** First parts of the paths that each provider syncs, such as "core" or "korsa.yaml". */
+  owned: Partial<Record<SyncProviderId, string[]>>;
+  conflicts: string[];
+}
+
+/** What a sync still has to do for each file. A provider that is off is left out. */
+export async function describeFiles(ctx: SyncContext): Promise<FileSync> {
+  const config = loadVaultConfig(ctx.vaultDir);
+  const conflicts = loadConflicts(config.vault.id, ctx.homeDir).map((c) => c.relPath);
+  const plan = planSync(config.storage);
+  const lists = await Promise.all(plan.active.map(async (provider) => {
+    try {
+      const files = (await PROVIDERS[provider].waiting(ctx, config)).filter((p) => !conflicts.includes(p)).sort(compareAscii);
+      return [provider, files.map((relPath) => ({ relPath, deleted: !fs.existsSync(path.join(ctx.vaultDir, relPath)) }))];
+    } catch {
+      return [provider, null];
+    }
+  }));
+  const owned = plan.active.map((provider) => [provider, [...plan.folders[provider], 'korsa.yaml'].filter((p) => ownsVaultPath(plan, provider, p))]);
+  return { waiting: Object.fromEntries(lists), owned: Object.fromEntries(owned), conflicts };
+}
+
 /** Syncs every provider that is on, or one of them. A provider that fails pauses its own folders and no others. */
 export async function syncProviders(ctx: SyncContext, only?: SyncProviderId): Promise<ProviderRun[]> {
   const config = loadVaultConfig(ctx.vaultDir);
   const { active } = planSync(config.storage);
   if (active.length === 0) throw new SyncError('off', 'Sync is off. Turn on a provider on the Sync page, or with "korsa setup --sync gdrive,git"');
+  const providers = only ? [only] : active;
+  const key = path.resolve(ctx.vaultDir);
+  if (syncing.has(key)) return providers.map((provider) => ({ provider, error: { code: 'busy', message: 'A sync of this vault is already running' } }));
+  syncing.add(key);
+  try {
+    return await runProviders(ctx, config.vault.id, providers);
+  } finally {
+    syncing.delete(key);
+  }
+}
+
+async function runProviders(ctx: SyncContext, vaultId: string, providers: readonly SyncProviderId[]): Promise<ProviderRun[]> {
   const runs: ProviderRun[] = [];
-  for (const provider of only ? [only] : active) {
+  for (const provider of providers) {
     const at = new Date().toISOString();
     try {
       const report = await PROVIDERS[provider].sync(ctx);
-      if (!ctx.dryRun) updateSyncStatus(config.vault.id, provider, { lastSyncedAt: at, lastError: undefined }, ctx.homeDir);
+      if (!ctx.dryRun) updateSyncStatus(vaultId, provider, { lastSyncedAt: at, lastError: undefined }, ctx.homeDir);
       runs.push({ provider, report });
     } catch (err) {
       const error = describe(err);
       // A second run that finds the first still busy says nothing about the provider.
-      if (!ctx.dryRun && error.code !== 'busy') updateSyncStatus(config.vault.id, provider, { lastError: { ...error, at } }, ctx.homeDir);
+      if (!ctx.dryRun && error.code !== 'busy') updateSyncStatus(vaultId, provider, { lastError: { ...error, at } }, ctx.homeDir);
       runs.push({ provider, error });
     }
   }

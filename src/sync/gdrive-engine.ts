@@ -25,6 +25,7 @@ import {
   type DriveFileMeta,
 } from './gdrive-api.js';
 import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
+import type { KorsaVaultConfig } from '../core/types.js';
 import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
 import { acquireSyncLock, dropConflict, loadConflicts, recordConflict, saveConflicts, SyncError, type ConflictRecord } from './sync-store.js';
@@ -290,6 +291,18 @@ function isAnotherFolder(state: DriveSyncState, vaultDir: string): boolean {
 
 const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
   !isDerivedCatalogRelPath(relPath) && ownsVaultPath(plan, 'gdrive', relPath);
+
+/** Files that differ from the last Drive sync of this device. Local facts only, so a page can show them without a network. */
+export function waitingForDrive(vaultDir: string, config: KorsaVaultConfig, homeDir?: string): string[] {
+  const dir = path.resolve(vaultDir);
+  const plan = planSync(config.storage);
+  const state = loadDriveSyncState(config.vault.id, homeDir);
+  const synced = isAnotherFolder(state, dir) ? {} : state.files;
+  const local = scanLocalPlaneAFiles(dir, plan, state);
+  const changed = [...local.values()].filter((f) => synced[f.relPath]?.sha256 !== f.sha256).map((f) => f.relPath);
+  const deleted = Object.keys(synced).filter((p) => syncsToDrive(plan, p) && !local.has(p));
+  return [...changed, ...deleted];
+}
 
 /**
  * Bidirectional Google Drive Sync Engine v2 for Plane A.

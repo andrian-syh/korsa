@@ -198,7 +198,7 @@ test('Automatic sync ignores a broken interval and a clock that was set back', a
   fs.mkdirSync(path.dirname(config), { recursive: true });
   let now = 10 * 3_600_000;
   let runs = 0;
-  const auto = startAutoSync(() => ({ vaultDir: v.vault, homeDir: v.home, device: 'box' }), () => runs++, () => now, 1_000_000);
+  const auto = startAutoSync(() => ({ vaultDir: v.vault, homeDir: v.home, device: 'box' }), (run) => run && runs++, () => now, 1_000_000);
   t.after(auto.stop);
   fs.writeFileSync(config, 'autoSyncMinutes: 5m\n');
   await auto.tick();

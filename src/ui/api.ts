@@ -30,7 +30,7 @@ import {
 } from '../core/vault-files.js';
 import { loadStoredDriveAuth, resolveOAuthClientCredentials, revokeDriveAuth, scopeForDriveSpace } from '../sync/gdrive-oauth.js';
 import { connectGit, describeGit } from '../sync/git-engine.js';
-import { enableProvider, resolveConflict, syncProviders, type SyncContext } from '../sync/provider.js';
+import { describeFiles, enableProvider, isSyncing, resolveConflict, syncProviders, type SyncContext } from '../sync/provider.js';
 import { loadConflicts, loadSyncStatus, SyncError } from '../sync/sync-store.js';
 import type { createGoogleLogin } from './google-login.js';
 
@@ -521,6 +521,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
       body: {
         plan,
         device: ctx.device,
+        running: isSyncing(ctx.sync()),
         providers: {
           // The client secret and the tokens stay on the server. The page learns only that they exist.
           gdrive: { ...common('gdrive', gdrive), signedIn: auth !== null, hasClient: hasGoogleClient(ctx), login: ctx.google.status() },
@@ -530,6 +531,8 @@ export const API_ROUTES: Record<string, ApiHandler> = {
       },
     };
   },
+
+  'GET /api/sync/files': async (ctx) => ({ body: await describeFiles(ctx.sync()) }),
 
   'POST /api/sync/provider': async (ctx, { body }) => {
     const provider = oneOf(body, 'provider', SYNC_PROVIDER_IDS);
@@ -559,9 +562,14 @@ export const API_ROUTES: Record<string, ApiHandler> = {
   },
 
   'POST /api/sync/run': async (ctx) => {
-    const runs = await syncProviders(ctx.sync());
+    const running = syncProviders(ctx.sync());
+    // Every open page shows that a sync runs, and not only the one that started it.
     ctx.broadcast('sync-changed');
-    return { body: { runs } };
+    try {
+      return { body: { runs: await running } };
+    } finally {
+      ctx.broadcast('sync-changed');
+    }
   },
 
   'POST /api/conflicts/resolve': async (ctx, { body }) => {

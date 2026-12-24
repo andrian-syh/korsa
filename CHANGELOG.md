@@ -4,6 +4,18 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Added
+
+- The Sync page shows whether a sync is running, also one that the schedule, another tab, or a terminal started, and which files wait for the next sync.
+- The Files page marks each file that is not synced yet or has a conflict. An open file says which provider holds it.
+
+### Fixed
+
+- **Sync now** no longer starts a second sync or reports an error while another one runs.
+- A scheduled sync that meets a running one no longer waits twice as long before the next try.
+
 ## [1.0.0-beta.5] - 2026-12-24
 
 ### Added

@@ -1,6 +1,6 @@
 import { get, mutate } from '../api.js';
 import { renderDiff } from '../diff.js';
-import { actionButton, confirmAction, h, notice, pageHead, status } from '../dom.js';
+import { actionButton, confirmAction, h, icon, notice, pageHead, status } from '../dom.js';
 import { form } from '../form.js';
 import { bytes, dateTime, link, listOf, modeName } from '../format.js';
 import { errorText, rich, t } from '../i18n.js';
@@ -10,12 +10,19 @@ const FOLDERS = ['core', 'projects', 'shared', 'skills'];
 const INTERVALS = [0, 5, 15, 30, 60];
 const GOOGLE_CLIENTS = 'https://console.cloud.google.com/auth/clients';
 
+const RECHECK_MS = 3000;
+
 /** What the last attempt to switch a provider said. It stays until the next attempt. */
 const switched = new Map();
+let waitingOpen = false;
+let recheck = 0;
 
-export async function load() {
-  const [sync, { settings }] = await Promise.all([get('/api/sync'), get('/api/settings')]);
-  return { ...sync, settings };
+export async function load(_route, app) {
+  const [sync, { settings }, files] = await Promise.all([get('/api/sync'), get('/api/settings'), get('/api/sync/files')]);
+  clearTimeout(recheck);
+  // A sync that a terminal started sends no event when it ends.
+  if (sync.running) recheck = setTimeout(() => app.refresh(), RECHECK_MS);
+  return { ...sync, settings, files };
 }
 
 const settingOf = (data, key) => data.settings.find((s) => s.key === key);
@@ -154,9 +161,30 @@ function conflictCard(conflict, device, app) {
     local.state === 'text' && h('p', { class: 'merge-hint' }, t('sync.both'), ' ', h('a', { href: link('files', path) }, t('sync.edit'))));
 }
 
+/** What the next sync will send, or that nothing is left to send. */
+function filesCard({ running, files }) {
+  const lists = Object.values(files.waiting);
+  const waiting = lists.flatMap((list) => list ?? []);
+  const state = running ? status('info', t('sync.running'), 'sync')
+    : lists.includes(null) ? status('warn', t('sync.filesUnknown'))
+      : waiting.length > 0 ? status('info', t('sync.waiting', { count: waiting.length }))
+        : files.conflicts.length > 0 ? status('warn', t('sync.onlyConflicts'))
+          : status('ok', t('sync.allSent'));
+  state.setAttribute('role', 'status');
+  return h('section', { class: 'card control-rows' }, h('h2', {}, t('sync.files')),
+    row(t('sync.state'), t('sync.stateHelp'), state),
+    !running && waiting.length > 0 && h('details', { class: 'disclosure', open: waitingOpen, ontoggle: (event) => { waitingOpen = event.target.open; } },
+      h('summary', {}, icon('chevron'), t('sync.showWaiting')),
+      h('ul', { class: 'waiting-files' }, waiting.map(({ relPath, deleted }) => h('li', {}, deleted ? t('sync.deleted', { path: relPath }) : h('a', { href: link('files', relPath) }, relPath))))));
+}
+
 async function syncNow(app) {
   try {
     const { runs } = await mutate('POST', '/api/sync/run', {});
+    if (runs.every((r) => r.error?.code === 'busy')) {
+      app.notify('info', t('sync.alreadyRunning'));
+      return await app.redraw();
+    }
     const parts = runs.map(({ provider, report, error }) => error
       ? t('sync.runFailed', { name: modeName(provider), reason: error.message })
       : t('sync.runDone', { name: modeName(provider), sent: report.sent.length, received: report.received.length, merged: report.merged.length, conflicts: report.conflicts.length }));
@@ -168,13 +196,15 @@ async function syncNow(app) {
 }
 
 export function render(data, _route, app) {
-  const { conflicts, plan, device } = data;
+  const { conflicts, plan, device, running } = data;
+  const syncButton = actionButton(t(running ? 'sync.busy' : 'sync.now'), t('sync.busy'), () => syncNow(app), { class: 'btn btn-primary', id: 'sync-now', 'aria-disabled': running ? 'true' : null });
   const auto = settingOf(data, 'autoSyncMinutes');
   const minutes = [...new Set([...INTERVALS, auto.value])].sort((a, b) => a - b);
   return h('div', {},
-    pageHead(t('nav.sync'), t('sync.text'), plan.active.length > 0 && actionButton(t('sync.now'), t('sync.busy'), () => syncNow(app), { class: 'btn btn-primary', id: 'sync-now' })),
+    pageHead(t('nav.sync'), t('sync.text'), plan.active.length > 0 && syncButton),
     h('div', { class: 'sync-page settings' },
       conflicts.length > 0 && h('section', {}, h('h2', { class: 'section-title' }, t('sync.conflicts')), h('ul', { class: 'conflicts' }, conflicts.map((c) => conflictCard(c, device, app)))),
+      plan.active.length > 0 && filesCard(data),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('sync.local')), row(t('sync.localLabel'), t('sync.localText'), status('ok', t('sync.alwaysOn')))),
       googleCard(data, app),
       gitCard(data, app),

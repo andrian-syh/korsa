@@ -106,9 +106,22 @@ const HEARTBEAT_MS = 60_000;
 const LOCK_EXPIRES_MS = 10 * HEARTBEAT_MS;
 const UNNAMED_LOCK_MS = 10_000;
 
+const syncLockPath = (vaultId: string, homeDir?: string) => path.join(planeB(homeDir).stateDir, `sync-${vaultId}.lock`);
+
+/** Whether the process that wrote this lock may still be syncing. */
+function isHeld(lockPath: string): boolean {
+  const holder = readJson(lockPath) as { pid?: number } | null;
+  const age = Math.abs(Date.now() - (fs.statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+  // A new lock is empty until its owner has written its name.
+  return age < (holder?.pid ? LOCK_EXPIRES_MS : UNNAMED_LOCK_MS) && (!holder?.pid || isProcessAlive(holder.pid));
+}
+
+/** Whether any process on this device syncs the vault now, such as a command in a terminal. */
+export const isSyncLocked = (vaultId: string, homeDir?: string): boolean => isHeld(syncLockPath(vaultId, homeDir));
+
 /** One sync at a time for each vault, across processes and providers. */
 export function acquireSyncLock(vaultId: string, homeDir?: string): () => void {
-  const lockPath = path.join(planeB(homeDir).stateDir, `sync-${vaultId}.lock`);
+  const lockPath = syncLockPath(vaultId, homeDir);
   const busy = () => new SyncError('busy', `Another Korsa sync process is already running for vault "${vaultId}" (${lockPath})`);
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
   const own = JSON.stringify({ pid: process.pid, id: crypto.randomUUID() });
@@ -123,10 +136,7 @@ export function acquireSyncLock(vaultId: string, homeDir?: string): () => void {
   };
   if (!create()) {
     const content = readToken(lockPath);
-    const holder = readJson(lockPath) as { pid?: number } | null;
-    const age = Math.abs(Date.now() - (fs.statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs ?? 0));
-    // A new lock is empty until its owner has written its name.
-    if (age < (holder?.pid ? LOCK_EXPIRES_MS : UNNAMED_LOCK_MS) && (!holder?.pid || isProcessAlive(holder.pid))) throw busy();
+    if (isHeld(lockPath)) throw busy();
     removeStaleLock(lockPath, content);
     if (!create()) throw busy();
   }

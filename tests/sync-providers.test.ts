@@ -7,8 +7,8 @@ import { initVault } from '../src/cli/init.js';
 import { changeSetting } from '../src/core/settings-store.js';
 import { startAutoSync, waitMinutes } from '../src/sync/auto-sync.js';
 import { saveStoredDriveAuth, SCOPE_DRIVE_FILE } from '../src/sync/gdrive-oauth.js';
-import { checkProvider, enableProvider, resolveConflict, syncProviders } from '../src/sync/provider.js';
-import { loadSyncStatus } from '../src/sync/sync-store.js';
+import { checkProvider, describeFiles, enableProvider, isSyncing, resolveConflict, syncProviders } from '../src/sync/provider.js';
+import { acquireSyncLock, loadSyncStatus } from '../src/sync/sync-store.js';
 import { startUiServer } from '../src/ui/server.js';
 import { FakeGoogleDriveServer } from './helpers/fake-drive.js';
 import { code, device, git, gitHome, PROFILE, tempDir, twoDevices, vaultIdOf } from './helpers/git-devices.js';
@@ -71,7 +71,7 @@ test('Automatic sync follows its interval, waits longer after failures, and stop
   const { a, b, bare } = await twoDevices(t);
   let clock = 0;
   const runs: string[] = [];
-  const auto = startAutoSync(() => b.ctx, ([run]) => runs.push(run.error?.code ?? 'ok'), () => clock, 1e9);
+  const auto = startAutoSync(() => b.ctx, (run) => run && runs.push(run.error?.code ?? 'ok'), () => clock, 1e9);
   t.after(auto.stop);
   const minutes = async (n: number) => { clock += n * 60_000; await auto.tick(); };
   await minutes(1);
@@ -96,6 +96,71 @@ test('Automatic sync follows its interval, waits longer after failures, and stop
   await resolveConflict(b.ctx, PROFILE, 'local');
   await minutes(1);
   assert.equal(runs.length, 5);
+});
+
+test('Each provider lists the files that wait, and none after a sync', async (t) => {
+  const drive = new FakeGoogleDriveServer();
+  const { a } = await twoDevices(t, ['git', 'gdrive']);
+  const ctx = { ...a.ctx, fetchImpl: drive.fetchImpl };
+  saveStoredDriveAuth({ version: 1, clientId: 'c', scope: SCOPE_DRIVE_FILE, accessToken: 't', refreshToken: 'r', expiresAt: Date.now() + 3.6e6, tokenType: 'Bearer' }, a.homeDir);
+  assert.ok((await describeFiles(ctx)).waiting.gdrive?.some((f) => f.relPath === PROFILE));
+  a.put('shared/rules/old.md', '---\ntrigger: manual\n---\nx\n');
+  await syncProviders(ctx);
+  const clean = await describeFiles(ctx);
+  assert.deepEqual(clean, { waiting: { gdrive: [], git: [] }, owned: { gdrive: ['core', 'projects', 'korsa.yaml'], git: ['shared', 'skills'] }, conflicts: [] });
+
+  a.put(PROFILE, 'edited\n');
+  a.put('shared/rules/new.md', '---\ntrigger: manual\n---\nx\n');
+  a.rm('shared/rules/old.md');
+  assert.deepEqual((await describeFiles(ctx)).waiting, {
+    gdrive: [{ relPath: PROFILE, deleted: false }],
+    git: [{ relPath: 'shared/rules/new.md', deleted: false }, { relPath: 'shared/rules/old.md', deleted: true }],
+  });
+  // A commit that was not pushed still waits.
+  a.git('add', '-A', 'shared');
+  a.git('commit', '-qm', 'chore: by hand');
+  assert.equal((await describeFiles(ctx)).waiting.git?.length, 2);
+  await syncProviders(ctx);
+  assert.deepEqual((await describeFiles(ctx)).waiting, { gdrive: [], git: [] });
+
+  fs.writeFileSync(path.join(a.vaultDir, '.git', 'HEAD'), 'broken');
+  assert.deepEqual((await describeFiles(ctx)).waiting, { gdrive: [], git: null });
+});
+
+test('A file with a conflict is not also listed as waiting', async (t) => {
+  const { a, b } = await twoDevices(t);
+  a.put(PROFILE, 'from a\n');
+  await a.sync();
+  b.put(PROFILE, 'from b\n');
+  await syncProviders(b.ctx);
+  const { waiting, conflicts } = await describeFiles(b.ctx);
+  assert.deepEqual([conflicts, waiting.git?.some((f) => f.relPath === PROFILE)], [[PROFILE], false]);
+});
+
+test('A second sync of the same vault does not start, and does not delay the schedule', async (t) => {
+  const { a } = await twoDevices(t);
+  assert.equal(isSyncing(a.ctx), false);
+  const first = syncProviders(a.ctx);
+  assert.equal(isSyncing(a.ctx), true);
+  assert.equal((await syncProviders(a.ctx))[0].error?.code, 'busy');
+  assert.equal(isSyncing(a.ctx), true);
+  assert.equal((await first)[0].error, undefined);
+  assert.equal(isSyncing(a.ctx), false);
+
+  changeSetting(a.ctx, 'autoSyncMinutes', 5);
+  let clock = 0;
+  const seen: string[] = [];
+  const auto = startAutoSync(() => a.ctx, (run) => seen.push(run ? run.error?.code ?? 'ok' : 'start'), () => clock, 1e9);
+  t.after(auto.stop);
+  // As if a terminal were syncing.
+  const unlock = acquireSyncLock(vaultIdOf(a.vaultDir), a.homeDir);
+  assert.equal(isSyncing(a.ctx), true);
+  await auto.tick();
+  unlock();
+  clock += 5 * 60_000;
+  await auto.tick();
+  assert.deepEqual(seen, ['start', 'busy', 'start', 'ok']);
+  assert.equal(loadSyncStatus(vaultIdOf(a.vaultDir), a.homeDir).git?.lastError, undefined);
 });
 
 test('The dashboard connects providers and never sends a secret back', async (t) => {
@@ -128,7 +193,13 @@ test('The dashboard connects providers and never sends a secret back', async (t)
   await fetch(`${target.searchParams.get('redirect_uri')}?code=c&state=${target.searchParams.get('state')}`);
   for (let i = 0; i < 50 && !(await google()).signedIn; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal((await post('/api/sync/provider', { provider: 'gdrive', enabled: true })).status, 200);
+  const unlock = acquireSyncLock(vaultIdOf(vaultDir), homeDir);
+  assert.equal((await post('/api/sync/run', {})).data.runs[0].error.code, 'busy');
+  assert.equal((await call('GET', '/api/sync')).data.running, true);
+  unlock();
   assert.equal((await post('/api/sync/run', {})).data.runs[0].error, undefined);
+  assert.deepEqual((await call('GET', '/api/sync/files')).data.waiting, { gdrive: [] });
+  assert.equal((await call('GET', '/api/sync')).data.running, false);
   const state = await call('GET', '/api/sync');
   assert.deepEqual([state.data.providers.gdrive.signedIn, state.data.providers.gdrive.hasClient], [true, true]);
   for (const url of ['/api/sync', '/api/settings', '/api/overview']) assert.doesNotMatch((await call('GET', url)).raw, /very-secret|"RT"|"AT"/, url);

@@ -2,16 +2,18 @@ import { get, mutate } from '../api.js';
 import { actionButton, confirmAction, empty, h, icon, notice, pageHead } from '../dom.js';
 import { dropDraft, getDraft, setDraft } from '../drafts.js';
 import { fileList, splitName } from '../file-list.js';
-import { clock, link } from '../format.js';
+import { clock, link, modeName } from '../format.js';
 import { errorText, t } from '../i18n.js';
 import { fileActions, loadTool, pageActions, renderTool } from './files-tools.js';
 
 const savedAt = new Map();
 
-export async function load(route) {
+export async function load(route, app) {
   const { path } = route;
-  const [library, doc, tool] = await Promise.all([
+  const [library, sync, doc, tool] = await Promise.all([
     get('/api/library'),
+    // The list has to open also when the settings of the vault cannot be read.
+    app.syncFiles().catch(() => null),
     // A file that cannot open must not take the list away with it.
     path ? get('/api/doc', { path }).catch((err) => {
       if (err.status === 0) throw err;
@@ -19,14 +21,20 @@ export async function load(route) {
     }) : null,
     loadTool(route),
   ]);
-  return { library, doc, tool };
+  return { library, sync, doc, tool };
+}
+
+/** The state of a file that the next sync still has to handle, or null. */
+function openSync(sync, path) {
+  if (sync?.conflicts.includes(path)) return 'conflict';
+  return Object.values(sync?.waiting ?? {}).some((list) => list?.some((f) => f.relPath === path)) ? 'waiting' : null;
 }
 
 /** Folders inside a project and in shared/, in the order a person looks for them. */
 const FOLDERS = ['rules', 'topics', 'decisions', 'working', 'recall', 'agents'];
 
 /** Groups follow the vault: settings, then everything global, per project, shared, and skills. Projects have one group for each folder. */
-function groupFiles({ files, projects }) {
+function groupFiles({ files, projects }, sync) {
   const projectNames = projects.map((project) => t('files.group.project', { project }));
   // Fixes the order. A group without files is not shown.
   const groups = new Map([t('files.group.settings'), t('files.group.core'), ...projectNames].map((name) => [name, { items: [], folders: new Map() }]));
@@ -44,8 +52,9 @@ function groupFiles({ files, projects }) {
     const inside = relPath.slice(prefix.length);
     const folder = (tier === 'projects' || tier === 'shared') && FOLDERS.find((f) => inside.startsWith(`${f}/`));
     if (folder && !group.folders.has(folder)) group.folders.set(folder, []);
+    const open = getDraft(relPath) ? 'unsaved' : openSync(sync, relPath);
     (folder ? group.folders.get(folder) : group.items).push({
-      path: relPath, href: link('files', relPath), ...label(folder ? inside.slice(folder.length + 1) : inside, title), badge: getDraft(relPath) && t('badge.unsaved'), badgeTone: 'warn',
+      path: relPath, href: link('files', relPath), ...label(folder ? inside.slice(folder.length + 1) : inside, title), badge: open && t(`badge.${open}`), badgeTone: open === 'waiting' ? null : 'warn',
     });
   }
   return [...groups].map(([name, { items, folders }]) => ({
@@ -59,10 +68,20 @@ const label = (path, title) => (title ? { name: title, dir: path } : splitName(p
 
 const backLink = () => h('a', { class: 'back-link', href: link('files') }, icon('back'), t('files.all'));
 
-function editor(doc, app) {
+/** Where the saved version of a file is. Nothing when no provider syncs it. */
+function syncState(sync, path) {
+  const open = openSync(sync, path);
+  if (open === 'conflict') return h('a', { href: link('sync') }, t('files.sync.conflict'));
+  if (open) return t('files.sync.waiting');
+  const provider = sync && Object.keys(sync.waiting).find((id) => sync.waiting[id] && sync.owned[id].includes(path.split('/')[0]));
+  return provider && t('files.sync.sent', { name: modeName(provider) });
+}
+
+function editor(doc, sync, app) {
   const draft = getDraft(doc.path);
   // The draft remembers which version it started from; any other version on disk means someone else saved.
   const stale = draft && draft.baseSha256 !== doc.sha256;
+  const synced = !doc.readOnly && syncState(sync, doc.path);
   const alerts = h('div', { class: 'detail-alerts' });
   const state = h('p', { class: 'muted', role: 'status' });
   const area = h('textarea', { class: 'detail-body', id: 'editor', name: 'content', 'aria-label': t('files.contents', { path: doc.path }), spellcheck: 'false', readonly: doc.readOnly });
@@ -130,15 +149,15 @@ function editor(doc, app) {
 
   return [
     h('div', { class: 'detail-head' },
-      h('div', {}, backLink(), h('h2', { tabindex: '-1', 'data-route-focus': true }, doc.path), state, fileActions(doc, app)),
+      h('div', {}, backLink(), h('h2', { tabindex: '-1', 'data-route-focus': true }, doc.path), state, synced && h('p', { class: 'muted' }, synced), fileActions(doc, app)),
       !doc.readOnly && h('div', { class: 'actions' }, discard, save)),
     alerts, area,
   ];
 }
 
-function detail(doc, app) {
+function detail(doc, sync, app) {
   if (!doc) return empty(t('files.choose'), t('files.chooseText'));
-  if (!doc.error) return editor(doc, app);
+  if (!doc.error) return editor(doc, sync, app);
   const draft = getDraft(doc.path);
   return [
     h('div', { class: 'detail-head' }, h('div', {}, backLink(), h('h2', { tabindex: '-1', 'data-route-focus': true }, doc.path), !doc.missing && fileActions(doc, app))),
@@ -164,12 +183,12 @@ export async function findFile(app) {
   filter()?.select();
 }
 
-export function render({ library, doc, tool }, _route, app) {
-  const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, library, app) : detail(doc, app);
+export function render({ library, sync, doc, tool }, _route, app) {
+  const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, library, app) : detail(doc, sync, app);
   return h('div', {},
     pageHead(t('nav.files'), t('files.text'), pageActions()),
     h('div', { class: `split ${doc || tool ? 'has-selection' : ''}` },
-      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(library), activePath: doc?.path, hint: t('files.find', { keys: FIND_KEYS }), keys: 'Control+K Meta+K' }),
+      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(library, sync), activePath: doc?.path, hint: t('files.find', { keys: FIND_KEYS }), keys: 'Control+K Meta+K' }),
       h('section', { class: 'card detail', 'aria-label': t('files.selected') }, shown)));
 }
 

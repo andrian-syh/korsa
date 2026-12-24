@@ -227,6 +227,20 @@ async function changedFiles({ dir, plan }: Run): Promise<string[]> {
   return files;
 }
 
+/** Files of Git's folders that differ from the remote branch as of the last sync. Local facts only, so a page can show them without a network. */
+export async function waitingForGit(vaultDir: string, config: KorsaVaultConfig): Promise<string[]> {
+  const dir = path.resolve(vaultDir);
+  if (!fs.existsSync(path.join(dir, '.git'))) return [];
+  const plan = planSync(config.storage);
+  const { remote, branch } = config.storage.providers.git;
+  const tracking = await revision(dir, `refs/remotes/${remote}/${branch}`);
+  const [known, untracked] = await Promise.all([
+    git(dir, tracking ? ['diff', '--name-only', '--no-renames', '-z', tracking] : ['ls-files', '-z']),
+    git(dir, ['ls-files', '--others', '--exclude-standard', '-z']),
+  ]);
+  return [...new Set([...fields(known.stdout), ...fields(untracked.stdout)])].filter((p) => isOwn(plan, p));
+}
+
 const revision = (dir: string, name: string) => maybe(dir, ['rev-parse', '--verify', '--quiet', name]);
 
 /** Reads many blobs with one process, because starting Git for each file takes minutes on a large vault. */
