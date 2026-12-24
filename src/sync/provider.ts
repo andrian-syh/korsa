@@ -14,10 +14,10 @@ import type { KorsaVaultConfig, SyncProviderId } from '../core/types.js';
 import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
 import { GoogleDriveClient } from './gdrive-api.js';
-import { resolveDriveConflict, syncVaultWithGoogleDrive, waitingForDrive } from './gdrive-engine.js';
+import { openForDrive, resolveDriveConflict, syncVaultWithGoogleDrive } from './gdrive-engine.js';
 import { getValidAccessToken, loadStoredDriveAuth, scopeForDriveSpace, type OAuthFetchLike } from './gdrive-oauth.js';
-import { checkGit, syncWithGit, waitingForGit } from './git-engine.js';
-import { acquireSyncLock, dropConflict, isSyncLocked, loadConflicts, loadSyncStatus, SyncError, updateSyncStatus, type ConflictRecord } from './sync-store.js';
+import { checkGit, openForGit, syncWithGit } from './git-engine.js';
+import { acquireSyncLock, dropConflict, isSyncLocked, loadConflicts, loadSyncStatus, SyncError, updateSyncStatus, type ConflictRecord, type OpenFiles } from './sync-store.js';
 
 export interface SyncContext {
   vaultDir: string;
@@ -41,8 +41,8 @@ interface SyncProvider {
   /** Proves that a sync could run now, over the network, and changes nothing. */
   check: (ctx: SyncContext, config: KorsaVaultConfig) => Promise<unknown>;
   sync: (ctx: SyncContext) => Promise<SyncReport>;
-  /** Files here that the last sync has not sent, without asking the network. */
-  waiting: (ctx: SyncContext, config: KorsaVaultConfig) => string[] | Promise<string[]>;
+  /** Compares the files here with the last sync, without asking the network. */
+  open: (ctx: SyncContext, config: KorsaVaultConfig) => OpenFiles | Promise<OpenFiles>;
   resolve: (ctx: SyncContext, conflict: ConflictRecord, keep: 'local' | 'remote') => Promise<unknown>;
 }
 
@@ -68,13 +68,13 @@ const PROVIDERS: Record<SyncProviderId, SyncProvider> = {
       const r = await syncVaultWithGoogleDrive({ ...ctx, client: driveClient(ctx, loadVaultConfig(ctx.vaultDir)) });
       return { sent: [...r.uploaded, ...r.trashedRemote], received: [...r.downloaded, ...r.trashedLocal], merged: r.autoMerged, conflicts: r.conflicts };
     },
-    waiting: ({ vaultDir, homeDir }, config) => waitingForDrive(vaultDir, config, homeDir),
+    open: ({ vaultDir, homeDir }, config) => openForDrive(vaultDir, config, homeDir),
     resolve: ({ vaultDir, homeDir }, { relPath }, keep) => resolveDriveConflict({ vaultDir, homeDir, relPath, keep }),
   },
   git: {
     check: (ctx, config) => checkGit(ctx.vaultDir, config),
     sync: (ctx) => syncWithGit(ctx),
-    waiting: ({ vaultDir }, config) => waitingForGit(vaultDir, config),
+    open: ({ vaultDir }, config) => openForGit(vaultDir, config),
     resolve: async (ctx, conflict, keep) => {
       const unlock = acquireSyncLock(conflict.vaultId, ctx.homeDir);
       try {
@@ -129,6 +129,8 @@ export const isSyncing = ({ vaultDir, homeDir }: SyncContext): boolean =>
 export interface FileSync {
   /** Files that wait for the next sync, by provider. Null when they cannot be read, such as in a broken repository. */
   waiting: Partial<Record<SyncProviderId, { relPath: string; deleted: boolean }[] | null>>;
+  /** Files that no sync sends. */
+  left: OpenFiles['left'];
   /** First parts of the paths that each provider syncs, such as "core" or "korsa.yaml". */
   owned: Partial<Record<SyncProviderId, string[]>>;
   conflicts: string[];
@@ -139,16 +141,20 @@ export async function describeFiles(ctx: SyncContext): Promise<FileSync> {
   const config = loadVaultConfig(ctx.vaultDir);
   const conflicts = loadConflicts(config.vault.id, ctx.homeDir).map((c) => c.relPath);
   const plan = planSync(config.storage);
+  const left: OpenFiles['left'] = [];
   const lists = await Promise.all(plan.active.map(async (provider) => {
     try {
-      const files = (await PROVIDERS[provider].waiting(ctx, config)).filter((p) => !conflicts.includes(p)).sort(compareAscii);
+      const open = await PROVIDERS[provider].open(ctx, config);
+      left.push(...open.left);
+      const files = open.waiting.filter((p) => !conflicts.includes(p)).sort(compareAscii);
       return [provider, files.map((relPath) => ({ relPath, deleted: !fs.existsSync(path.join(ctx.vaultDir, relPath)) }))];
     } catch {
       return [provider, null];
     }
   }));
   const owned = plan.active.map((provider) => [provider, [...plan.folders[provider], 'korsa.yaml'].filter((p) => ownsVaultPath(plan, provider, p))]);
-  return { waiting: Object.fromEntries(lists), owned: Object.fromEntries(owned), conflicts };
+  left.sort((a, b) => compareAscii(a.relPath, b.relPath));
+  return { waiting: Object.fromEntries(lists), left, owned: Object.fromEntries(owned), conflicts };
 }
 
 /** Syncs every provider that is on, or one of them. A provider that fails pauses its own folders and no others. */

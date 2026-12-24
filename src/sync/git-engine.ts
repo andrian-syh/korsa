@@ -18,7 +18,7 @@ import type { KorsaVaultConfig } from '../core/types.js';
 import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
 import { gitEnv, validateCommitMessage } from './git-layer.js';
-import { acquireSyncLock, loadConflicts, loadSyncStatus, recordConflict, saveConflicts, SyncError, updateSyncStatus, type ConflictRecord } from './sync-store.js';
+import { acquireSyncLock, loadConflicts, loadSyncStatus, recordConflict, saveConflicts, SyncError, updateSyncStatus, type ConflictRecord, type OpenFiles } from './sync-store.js';
 
 const LOCAL_TIMEOUT_MS = 60_000;
 const NETWORK_TIMEOUT_MS = 120_000;
@@ -130,7 +130,11 @@ export async function connectGit(vaultDir: string, url: string): Promise<GitConn
   await assertGitVersion(dir);
   if (!fs.existsSync(path.join(dir, '.git'))) await git(dir, ['init', '-q', '-b', branch]);
   const known = await maybe(dir, ['remote', 'get-url', remote]);
-  if (known !== url.trim()) await git(dir, ['remote', known ? 'set-url' : 'add', remote, url.trim()]);
+  if (known !== url.trim()) {
+    await git(dir, ['remote', known ? 'set-url' : 'add', remote, url.trim()]);
+    // It describes the repository at the old address, and the new one can be empty.
+    await maybe(dir, ['update-ref', '-d', `refs/remotes/${remote}/${branch}`]);
+  }
   return describeGit(dir, config);
 }
 
@@ -211,10 +215,12 @@ function commitMessage(config: KorsaVaultConfig, custom?: string): string {
   return message;
 }
 
+/** What Git owns in the vault, as paths for a Git command. */
+const ownRoots = (plan: SyncPlan): string[] => [...plan.folders.git, ...(ownsVaultPath(plan, 'git', 'korsa.yaml') ? ['korsa.yaml'] : [])];
+
 /** Files of Git's folders that differ from the last commit. Each is safe to commit. */
 async function changedFiles({ dir, plan }: Run): Promise<string[]> {
-  const roots = [...plan.folders.git, ...(ownsVaultPath(plan, 'git', 'korsa.yaml') ? ['korsa.yaml'] : [])];
-  const { stdout } = await git(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--', ...roots]);
+  const { stdout } = await git(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--', ...ownRoots(plan)]);
   const files = fields(stdout).map((entry) => entry.slice(3)).filter((p) => isOwn(plan, p));
   for (const relPath of files) {
     validatePortableRelPath(relPath);
@@ -227,18 +233,36 @@ async function changedFiles({ dir, plan }: Run): Promise<string[]> {
   return files;
 }
 
-/** Files of Git's folders that differ from the remote branch as of the last sync. Local facts only, so a page can show them without a network. */
-export async function waitingForGit(vaultDir: string, config: KorsaVaultConfig): Promise<string[]> {
+/** Files of Git's folders that are not on the remote branch as of the last sync. Local facts only, so a page can show them without a network. */
+export async function openForGit(vaultDir: string, config: KorsaVaultConfig): Promise<OpenFiles> {
   const dir = path.resolve(vaultDir);
-  if (!fs.existsSync(path.join(dir, '.git'))) return [];
+  if (!fs.existsSync(path.join(dir, '.git'))) return { waiting: [], left: [] };
   const plan = planSync(config.storage);
   const { remote, branch } = config.storage.providers.git;
-  const tracking = await revision(dir, `refs/remotes/${remote}/${branch}`);
-  const [known, untracked] = await Promise.all([
-    git(dir, tracking ? ['diff', '--name-only', '--no-renames', '-z', tracking] : ['ls-files', '-z']),
-    git(dir, ['ls-files', '--others', '--exclude-standard', '-z']),
-  ]);
-  return [...new Set([...fields(known.stdout), ...fields(untracked.stdout)])].filter((p) => isOwn(plan, p));
+  const [index, tracking] = await Promise.all([text(dir, ['rev-parse', '--git-path', 'index']), revision(dir, `refs/remotes/${remote}/${branch}`)]);
+  // A fetch moves the remote branch before its files arrive here, so only the commit both sides share tells what this device changed.
+  const shared = tracking && (await maybe(dir, ['merge-base', 'HEAD', tracking]));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-index-'));
+  try {
+    // "git diff" refreshes the index and locks it meanwhile. On a copy it cannot stop another Git command.
+    const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
+    const stat = fs.statSync(path.resolve(dir, index), { throwIfNoEntry: false });
+    if (stat) {
+      fs.copyFileSync(path.resolve(dir, index), env.GIT_INDEX_FILE);
+      // Git reads a file again when it is as new as the index, so the copy keeps the time.
+      fs.utimesSync(env.GIT_INDEX_FILE, stat.atime, stat.mtime);
+    }
+    const list = async (...args: string[]) => fields((await git(dir, args, { env })).stdout).filter((p) => isOwn(plan, p));
+    const others = ['ls-files', '--others', '--exclude-standard', '-z'];
+    const [known, untracked, ignored] = await Promise.all([
+      shared ? list('diff', '--name-only', '--no-renames', '-z', shared) : list('ls-files', '-z'),
+      list(...others),
+      list(...others, '--ignored', '--', ...ownRoots(plan)),
+    ]);
+    return { waiting: [...new Set([...known, ...untracked])], left: ignored.map((relPath) => ({ relPath, reason: 'ignored' })) };
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 const revision = (dir: string, name: string) => maybe(dir, ['rev-parse', '--verify', '--quiet', name]);

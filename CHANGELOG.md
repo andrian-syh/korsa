@@ -4,6 +4,16 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Fixed
+
+- With Git sync, a new file of another device no longer shows as deleted here while it waits for a conflict to be settled.
+- With Git sync, a new repository address no longer shows files as synced before the first sync with it.
+- Files that a sync never sends, because Git ignores them or they are larger than 5 MB, are listed as such on the Sync and Files pages. Before, they showed as synced or as waiting for good.
+- Opening the Sync or Files page no longer writes to the Git index, so it cannot stop another Git command.
+- Screen readers hear when the state of a sync changes, and the keyboard focus stays on the list of files when the page updates.
+
 ## [1.0.0-beta.6] - 2026-12-24
 
 ### Added

@@ -18,6 +18,7 @@ const SKELETON_DELAY_MS = 250;
 
 const mainEl = document.getElementById('main');
 const noticeEl = document.getElementById('notice');
+const liveEl = document.getElementById('live');
 const metaEl = document.getElementById('vault-meta');
 const counts = {};
 
@@ -54,6 +55,10 @@ const app = {
       mainEl.focus();
     } }, t('common.dismiss'));
     noticeEl.replaceChildren(notice(tone, text, ...actions, dismiss));
+  },
+  /** Tells a screen reader about a state that a redraw replaces. Text that stays the same is not read again. */
+  announce(text) {
+    if (liveEl.textContent !== text) liveEl.textContent = text;
   },
   async sync() {
     try {
@@ -195,6 +200,7 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
 
 addEventListener('hashchange', async () => {
   noticeEl.replaceChildren();
+  liveEl.textContent = '';
   await show();
   arrived?.();
   arrived = null;

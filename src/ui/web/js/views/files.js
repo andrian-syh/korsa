@@ -24,9 +24,10 @@ export async function load(route, app) {
   return { library, sync, doc, tool };
 }
 
-/** The state of a file that the next sync still has to handle, or null. */
+/** Why a file is not in sync, or null. */
 function openSync(sync, path) {
   if (sync?.conflicts.includes(path)) return 'conflict';
+  if (sync?.left.some((f) => f.relPath === path)) return 'left';
   return Object.values(sync?.waiting ?? {}).some((list) => list?.some((f) => f.relPath === path)) ? 'waiting' : null;
 }
 
@@ -54,7 +55,7 @@ function groupFiles({ files, projects }, sync) {
     if (folder && !group.folders.has(folder)) group.folders.set(folder, []);
     const open = getDraft(relPath) ? 'unsaved' : openSync(sync, relPath);
     (folder ? group.folders.get(folder) : group.items).push({
-      path: relPath, href: link('files', relPath), ...label(folder ? inside.slice(folder.length + 1) : inside, title), badge: open && t(`badge.${open}`), badgeTone: open === 'waiting' ? null : 'warn',
+      path: relPath, href: link('files', relPath), ...label(folder ? inside.slice(folder.length + 1) : inside, title), badge: open && t(`badge.${open}`), badgeTone: open === 'waiting' || open === 'left' ? null : 'warn',
     });
   }
   return [...groups].map(([name, { items, folders }]) => ({
@@ -72,6 +73,7 @@ const backLink = () => h('a', { class: 'back-link', href: link('files') }, icon(
 function syncState(sync, path) {
   const open = openSync(sync, path);
   if (open === 'conflict') return h('a', { href: link('sync') }, t('files.sync.conflict'));
+  if (open === 'left') return t('files.sync.left', { reason: t(`sync.left.${sync.left.find((f) => f.relPath === path).reason}`) });
   if (open) return t('files.sync.waiting');
   const provider = sync && Object.keys(sync.waiting).find((id) => sync.waiting[id] && sync.owned[id].includes(path.split('/')[0]));
   return provider && t('files.sync.sent', { name: modeName(provider) });

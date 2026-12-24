@@ -8,6 +8,7 @@ import { changeSetting } from '../src/core/settings-store.js';
 import { startAutoSync, waitMinutes } from '../src/sync/auto-sync.js';
 import { saveStoredDriveAuth, SCOPE_DRIVE_FILE } from '../src/sync/gdrive-oauth.js';
 import { checkProvider, describeFiles, enableProvider, isSyncing, resolveConflict, syncProviders } from '../src/sync/provider.js';
+import { connectGit } from '../src/sync/git-engine.js';
 import { acquireSyncLock, loadSyncStatus } from '../src/sync/sync-store.js';
 import { startUiServer } from '../src/ui/server.js';
 import { FakeGoogleDriveServer } from './helpers/fake-drive.js';
@@ -107,7 +108,7 @@ test('Each provider lists the files that wait, and none after a sync', async (t)
   a.put('shared/rules/old.md', '---\ntrigger: manual\n---\nx\n');
   await syncProviders(ctx);
   const clean = await describeFiles(ctx);
-  assert.deepEqual(clean, { waiting: { gdrive: [], git: [] }, owned: { gdrive: ['core', 'projects', 'korsa.yaml'], git: ['shared', 'skills'] }, conflicts: [] });
+  assert.deepEqual(clean, { waiting: { gdrive: [], git: [] }, left: [], owned: { gdrive: ['core', 'projects', 'korsa.yaml'], git: ['shared', 'skills'] }, conflicts: [] });
 
   a.put(PROFILE, 'edited\n');
   a.put('shared/rules/new.md', '---\ntrigger: manual\n---\nx\n');
@@ -135,6 +136,61 @@ test('A file with a conflict is not also listed as waiting', async (t) => {
   await syncProviders(b.ctx);
   const { waiting, conflicts } = await describeFiles(b.ctx);
   assert.deepEqual([conflicts, waiting.git?.some((f) => f.relPath === PROFILE)], [[PROFILE], false]);
+});
+
+test('A file that only arrives with the next sync is not one that was deleted here', async (t) => {
+  const { a, b } = await twoDevices(t);
+  a.put(PROFILE, 'from a\n');
+  a.put('shared/rules/new.md', '---\ntrigger: manual\n---\nx\n');
+  await a.sync();
+  b.put(PROFILE, 'from b\n');
+  b.put('shared/rules/mine.md', '---\ntrigger: manual\n---\nx\n');
+  await syncProviders(b.ctx);
+  assert.equal(b.has('shared/rules/new.md'), false);
+  assert.deepEqual((await describeFiles(b.ctx)).waiting.git, [{ relPath: 'shared/rules/mine.md', deleted: false }]);
+});
+
+test('A new repository address makes every file wait again', async (t) => {
+  const { a } = await twoDevices(t);
+  assert.deepEqual((await describeFiles(a.ctx)).waiting.git, []);
+  const bare = path.join(tempDir(t), 'new.git');
+  git(gitHome, 'init', '-q', '--bare', bare);
+  await connectGit(a.vaultDir, bare);
+  assert.ok((await describeFiles(a.ctx)).waiting.git?.some((f) => f.relPath === PROFILE));
+  await syncProviders(a.ctx);
+  assert.deepEqual((await describeFiles(a.ctx)).waiting.git, []);
+});
+
+test('Files that no sync sends are named with the reason, and looking changes nothing in Git', async (t) => {
+  const drive = new FakeGoogleDriveServer();
+  const { a } = await twoDevices(t, ['git', 'gdrive']);
+  const ctx = { ...a.ctx, fetchImpl: drive.fetchImpl };
+  saveStoredDriveAuth({ version: 1, clientId: 'c', scope: SCOPE_DRIVE_FILE, accessToken: 't', refreshToken: 'r', expiresAt: Date.now() + 3.6e6, tokenType: 'Bearer' }, a.homeDir);
+  a.put('.git/info/exclude', 'private.md\n');
+  // Over the limit on disk, and below it with the line ends that are sent.
+  a.put('projects/demo/research/lines.md', 'x\r\n'.repeat(2 * 1024 * 1024));
+  a.put('shared/rules/private.md', '---\ntrigger: manual\n---\nx\n');
+  a.put('projects/demo/research/big.txt', 'x'.repeat(5 * 1024 * 1024 + 1));
+  const before = await describeFiles(ctx);
+  assert.ok(before.waiting.gdrive?.some((f) => f.relPath === 'projects/demo/research/lines.md'));
+  assert.equal(before.left.some((f) => f.relPath === 'projects/demo/research/lines.md'), false);
+  await syncProviders(ctx);
+  const index = a.read('.git/index');
+  const later = new Date(Date.now() - 60_000);
+  fs.utimesSync(path.join(a.vaultDir, 'skills/memory-hygiene/SKILL.md'), later, later);
+  const { waiting, left } = await describeFiles(ctx);
+  assert.deepEqual(waiting, { gdrive: [], git: [] });
+  assert.deepEqual(left, [{ relPath: 'projects/demo/research/big.txt', reason: 'too-large' }, { relPath: 'shared/rules/private.md', reason: 'ignored' }]);
+  assert.equal(a.read('.git/index'), index);
+});
+
+test('Settings that Git ignores are named too', async (t) => {
+  const { a } = await twoDevices(t);
+  a.put('.git/info/exclude', 'korsa.yaml\n');
+  a.git('rm', '-q', '--cached', 'korsa.yaml');
+  a.git('commit', '-qm', 'chore: stop tracking the settings');
+  await syncProviders(a.ctx);
+  assert.deepEqual((await describeFiles(a.ctx)).left, [{ relPath: 'korsa.yaml', reason: 'ignored' }]);
 });
 
 test('A second sync of the same vault does not start, and does not delay the schedule', async (t) => {

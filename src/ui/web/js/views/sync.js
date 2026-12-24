@@ -16,7 +16,7 @@ const RECHECK_MS = 3000;
 
 /** What the last attempt to switch a provider said. It stays until the next attempt. */
 const switched = new Map();
-let waitingOpen = false;
+const openLists = new Set();
 let recheck = 0;
 
 export async function load(_route, app) {
@@ -164,21 +164,26 @@ function conflictCard(conflict, device, app) {
     local.state === 'text' && h('p', { class: 'merge-hint' }, t('sync.both'), ' ', h('a', { href: link('files', path) }, t('sync.edit'))));
 }
 
+/** A list that stays open while the page draws itself again. Its id gives the focus back. */
+const fileDetails = (id, label, items) => h('details', { class: 'disclosure', open: openLists.has(id), ontoggle: (event) => openLists[event.target.open ? 'add' : 'delete'](id) },
+  h('summary', { id }, icon('chevron'), label), h('ul', { class: 'waiting-files' }, items.map((item) => h('li', {}, item))));
+const fileLink = (path) => h('a', { href: link('files', path) }, path);
+
 /** What the next sync will send, or that nothing is left to send. */
-function filesCard({ running, files }) {
+function filesCard({ running, files }, app) {
+  const { left } = files;
   const lists = Object.values(files.waiting);
   const waiting = lists.flatMap((list) => list ?? []);
-  const state = running ? status('info', t('sync.running'), 'sync')
-    : lists.includes(null) ? status('warn', t('sync.filesUnknown'))
-      : waiting.length > 0 ? status('info', t('sync.waiting', { count: waiting.length }))
-        : files.conflicts.length > 0 ? status('warn', t('sync.onlyConflicts'))
-          : status('ok', t('sync.allSent'));
-  state.setAttribute('role', 'status');
+  const [tone, text, iconName] = running ? ['info', t('sync.running'), 'sync']
+    : lists.includes(null) ? ['warn', t('sync.filesUnknown')]
+      : waiting.length > 0 ? ['info', t('sync.waiting', { count: waiting.length })]
+        : files.conflicts.length > 0 ? ['warn', t(left.length > 0 ? 'sync.othersSent' : 'sync.onlyConflicts')]
+          : ['ok', t(left.length > 0 ? 'sync.othersSent' : 'sync.allSent')];
+  app.announce(text);
   return h('section', { class: 'card control-rows' }, h('h2', {}, t('sync.files')),
-    row(t('sync.state'), t('sync.stateHelp'), state),
-    !running && waiting.length > 0 && h('details', { class: 'disclosure', open: waitingOpen, ontoggle: (event) => { waitingOpen = event.target.open; } },
-      h('summary', {}, icon('chevron'), t('sync.showWaiting')),
-      h('ul', { class: 'waiting-files' }, waiting.map(({ relPath, deleted }) => h('li', {}, deleted ? t('sync.deleted', { path: relPath }) : h('a', { href: link('files', relPath) }, relPath))))));
+    row(t('sync.state'), t('sync.stateHelp'), status(tone, text, iconName)),
+    !running && waiting.length > 0 && fileDetails('sync-waiting', t('sync.showWaiting'), waiting.map(({ relPath, deleted }) => (deleted ? t('sync.deleted', { path: relPath }) : fileLink(relPath)))),
+    left.length > 0 && fileDetails('sync-left', t('sync.left', { count: left.length }), left.map(({ relPath, reason }) => [fileLink(relPath), ` (${t(`sync.left.${reason}`)})`])));
 }
 
 async function syncNow(app) {
@@ -201,13 +206,14 @@ async function syncNow(app) {
 export function render(data, _route, app) {
   const { conflicts, plan, device, running } = data;
   const syncButton = actionButton(t(running ? 'sync.busy' : 'sync.now'), t('sync.busy'), () => syncNow(app), { class: 'btn btn-primary', id: 'sync-now', 'aria-disabled': running ? 'true' : null });
+  if (plan.active.length === 0) app.announce('');
   const auto = settingOf(data, 'autoSyncMinutes');
   const minutes = [...new Set([...INTERVALS, auto.value])].sort((a, b) => a - b);
   return h('div', {},
     pageHead(t('nav.sync'), t('sync.text'), plan.active.length > 0 && syncButton),
     h('div', { class: 'sync-page settings' },
       conflicts.length > 0 && h('section', {}, h('h2', { class: 'section-title' }, t('sync.conflicts')), h('ul', { class: 'conflicts' }, conflicts.map((c) => conflictCard(c, device, app)))),
-      plan.active.length > 0 && filesCard(data),
+      plan.active.length > 0 && filesCard(data, app),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('sync.local')), row(t('sync.localLabel'), t('sync.localText'), status('ok', t('sync.alwaysOn')))),
       googleCard(data, app),
       gitCard(data, app),

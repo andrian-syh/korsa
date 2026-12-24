@@ -28,7 +28,7 @@ import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
 import type { KorsaVaultConfig } from '../core/types.js';
 import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
-import { acquireSyncLock, dropConflict, loadConflicts, recordConflict, saveConflicts, SyncError, type ConflictRecord } from './sync-store.js';
+import { acquireSyncLock, dropConflict, loadConflicts, recordConflict, saveConflicts, SyncError, type ConflictRecord, type OpenFiles } from './sync-store.js';
 
 export const DEFAULT_SYNC_CONCURRENCY = 4;
 
@@ -293,15 +293,20 @@ const syncsToDrive = (plan: SyncPlan, relPath: string): boolean =>
   !isDerivedCatalogRelPath(relPath) && ownsVaultPath(plan, 'gdrive', relPath);
 
 /** Files that differ from the last Drive sync of this device. Local facts only, so a page can show them without a network. */
-export function waitingForDrive(vaultDir: string, config: KorsaVaultConfig, homeDir?: string): string[] {
+export function openForDrive(vaultDir: string, config: KorsaVaultConfig, homeDir?: string): OpenFiles {
   const dir = path.resolve(vaultDir);
   const plan = planSync(config.storage);
   const state = loadDriveSyncState(config.vault.id, homeDir);
   const synced = isAnotherFolder(state, dir) ? {} : state.files;
   const local = scanLocalPlaneAFiles(dir, plan, state);
-  const changed = [...local.values()].filter((f) => synced[f.relPath]?.sha256 !== f.sha256).map((f) => f.relPath);
+  const changed = [...local.values()].filter((f) => synced[f.relPath]?.sha256 !== f.sha256);
+  // Line ends are normalized before the upload, so the size on disk only tells which files to look at.
+  const isTooLarge = (f: LocalFileInfo) => f.size > MAX_MULTIPART_UPLOAD_BYTES && normalizeContent(fs.readFileSync(f.absPath), f.relPath).byteLength > MAX_MULTIPART_UPLOAD_BYTES;
   const deleted = Object.keys(synced).filter((p) => syncsToDrive(plan, p) && !local.has(p));
-  return [...changed, ...deleted];
+  return {
+    waiting: [...changed.filter((f) => !isTooLarge(f)).map((f) => f.relPath), ...deleted],
+    left: changed.filter(isTooLarge).map((f) => ({ relPath: f.relPath, reason: 'too-large' })),
+  };
 }
 
 /**

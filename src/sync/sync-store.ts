@@ -43,6 +43,12 @@ export interface ProviderStatus {
   rejected?: Record<string, string>;
 }
 
+/** What a provider still has to send from this device, and what it never sends and why. */
+export interface OpenFiles {
+  waiting: string[];
+  left: { relPath: string; reason: 'ignored' | 'too-large' }[];
+}
+
 type StatusFile = Partial<Record<SyncProviderId, ProviderStatus>>;
 
 const planeB = (homeDir?: string) => resolvePlaneBPaths({ homeDir });
