@@ -8,7 +8,9 @@ import { field, selectField } from './settings.js';
 
 const FOLDERS = ['core', 'projects', 'shared', 'skills'];
 const INTERVALS = [0, 5, 15, 30, 60];
-const GOOGLE_CLIENTS = 'https://console.cloud.google.com/auth/clients';
+/** Makes a client whose sign-in does not end after 7 days. */
+const GOOGLE_PERSONAL = 'https://console.cloud.google.com/auth/overview/personal';
+const GOOGLE_DRIVE_API = 'https://console.cloud.google.com/apis/library/drive.googleapis.com';
 
 const RECHECK_MS = 3000;
 
@@ -84,12 +86,13 @@ function googleCard(data, app) {
     row(t('sync.google.account'), null, account),
     !google.signedIn && state !== 'waiting' && [
       state === 'failed' && notice('error', error),
-      h('p', { class: 'muted' }, rich('sync.google.steps'), ' ', h('a', { href: GOOGLE_CLIENTS, target: '_blank', rel: 'noopener noreferrer' }, t('sync.google.console'))),
+      h('p', { class: 'muted' }, rich('sync.google.steps'), ' ', h('a', { href: GOOGLE_PERSONAL, target: '_blank', rel: 'noopener noreferrer' }, t('sync.google.console'))),
+      h('p', { class: 'muted' }, t('sync.google.api'), ' ', h('a', { href: GOOGLE_DRIVE_API, target: '_blank', rel: 'noopener noreferrer' }, t('sync.google.apiLink'))),
       form({
         nested: true, id: 'google', label: t('sync.google.signIn'),
         fields: [
           { name: 'clientId', label: t('sync.google.clientId'), help: optional ? t('sync.google.keepClient') : t('sync.google.clientIdHelp'), optional },
-          { name: 'clientSecret', label: t('sync.google.clientSecret'), help: t('sync.google.clientSecretHelp'), secret: true, optional: true },
+          { name: 'clientSecret', label: t('sync.google.clientSecret'), help: t('sync.google.clientSecretHelp'), secret: true, optional },
         ],
         submit: async (values, done) => {
           await mutate('POST', '/api/sync/google', values);

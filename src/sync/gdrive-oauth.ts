@@ -22,7 +22,7 @@ export const OFFICIAL_GDRIVE_CLIENT_ID = '';
 export interface StoredDriveAuth {
   version: 1;
   clientId: string;
-  /** Optional for Desktop PKCE public clients; required for BYOC/Device flows if issued by Google Cloud. */
+  /** Google refuses a Desktop client without its secret, although its documents call the secret optional. */
   clientSecret?: string;
   scope: string;
   accessToken: string;
@@ -73,7 +73,7 @@ export function resolveOAuthClientCredentials(options?: {
 
   if (!clientId) {
     throw new Error(
-      'Missing Google Drive OAuth Client ID. Pass --client-id <id> (with optional --client-secret) or set KORSA_GDRIVE_CLIENT_ID.',
+      'Missing Google Drive OAuth Client ID. Pass --client-id <id> and --client-secret <secret>, or set KORSA_GDRIVE_CLIENT_ID and KORSA_GDRIVE_CLIENT_SECRET.',
     );
   }
   return { clientId, ...(clientSecret ? { clientSecret } : {}) };

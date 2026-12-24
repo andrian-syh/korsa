@@ -290,7 +290,7 @@ korsa ui stop
 
 ## Sync between devices
 
-Sync has been tested against a simulated Drive server and local Git repositories only. Run `korsa export backup.zip` before you turn it on.
+Google Drive sync has been tested on one real account from one computer, and Git sync against local repositories only. Run `korsa export backup.zip` before you turn it on.
 
 Memory is always saved in the vault on this device. Sync is a separate choice and starts turned off. You can use Google Drive, Git, or both. With both on, each vault folder belongs to one of them; see [Settings](docs/reference.md#settings).
 
@@ -298,15 +298,18 @@ The Sync page of `korsa ui` does everything below without a terminal. It tests t
 
 ### Create a Google OAuth client
 
-korsa does not include an OAuth client yet, so you create one once and use it on all your devices:
+korsa does not include an OAuth client, because Google does not allow one inside an open source project. You create your own once and use it on all your devices:
 
-1. Open the [API library](https://console.cloud.google.com/apis/library/drive.googleapis.com), choose or create a project, and select **Enable** for the Google Drive API.
-2. Open [Branding](https://console.cloud.google.com/auth/branding) and enter an app name and your email address.
-3. Open [Audience](https://console.cloud.google.com/auth/audience). For a personal account, choose **External** and add your own address under **Test users**.
-4. Open [Clients](https://console.cloud.google.com/auth/clients), select **Create client**, and choose the type **Desktop app**.
-5. Copy the client ID and the client secret.
+1. Sign in to Google with the account whose Drive you want to use, and open [Personal mode](https://console.cloud.google.com/auth/overview/personal). Google creates a new project for it.
+2. Choose the application type **Desktop app**, accept the terms, and select **Continue**.
+3. Copy the client ID and the client secret before you close the dialog. Google shows the whole secret only once.
+4. Open the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com), choose the same project at the top, and select **Enable**.
 
-While the app has the status **Testing**, Google ends each sign-in after 7 days, and you sign in again. **Publish app** on the Audience page ends that limit. korsa asks only for files it created itself, which Google lists as a non-sensitive permission.
+In [Personal mode](https://support.google.com/cloud/answer/15544987) only the account that created the project can sign in. The sign-in does not end after 7 days, and Google asks for no homepage, test users, or verification.
+
+A project of the type **External** cannot be switched to Personal mode. While it has the status **Testing**, Google ends each sign-in after 7 days, and **Publish app** needs a homepage and a privacy policy. If you move to a new client, the next sync uploads the vault again into a new folder: files in Drive belong to the client that created them.
+
+korsa asks only for files it created itself, which Google lists as a non-sensitive permission.
 
 ### Sync with Google Drive
 
@@ -407,5 +410,6 @@ The same check in GitHub Actions:
 - **The korsa server appears twice or does not start:** `projects/<project>/mcp.yaml`, or `shared/mcp.yaml` in a vault made before 1.0.0-beta.4, declares the same server as the plugin. Delete the `korsa` entry there and run `korsa sync`.
 - **Antigravity does not list the korsa server:** Antigravity does not read workspace MCP files on every surface. Run `korsa connect antigravity --plugin`.
 - **`Missing Google Drive OAuth Client ID`:** pass `--client-id`, or set `KORSA_GDRIVE_CLIENT_ID`.
-- **`invalid_grant` during Drive sync:** the sign-in expired or was revoked. Sign in again. A Google app with the status Testing ends each sign-in after 7 days.
+- **`invalid_grant` during Drive sync:** the sign-in expired or was revoked. Sign in again. A Google project with the status Testing ends each sign-in after 7 days; one in [Personal mode](#create-a-google-oauth-client) does not.
+- **`The provided client secret is invalid`:** the secret is cut off or belongs to another client. Google never shows a secret again, so select **Add secret** on the page of the client and copy the new one.
 - **`This vault and the repository were started separately`:** the repository already holds another vault. Clone it, and run `korsa setup --vault <folder>`.

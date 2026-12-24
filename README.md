@@ -71,7 +71,7 @@ These parts have not been tried in real use yet:
 | Area | Tested so far | Not tried yet |
 | :--- | :--- | :--- |
 | Operating systems | Automated tests on Windows, macOS, and Linux; used by hand on Windows | Daily use on macOS and Linux |
-| Google Drive sync | Against a simulated Drive server | Two devices on a real account |
+| Google Drive sync | Against a simulated Drive server, and with two copies of a vault on one computer and a real account | Two computers |
 | Git sync | Against local repositories | A hosted server such as GitHub |
 | Agent plugins | Manifests checked with the Claude Code and Antigravity CLIs, and loading with the OpenCode CLI | The Codex plugin in Codex, and in live sessions, whether each agent asks before it changes a rule |
 | Dashboard | Chrome, in desktop and phone sizes | Firefox, Safari, phones, and screen readers |
@@ -142,7 +142,7 @@ A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled t
 **Known limits:**
 
 - Search matches words, tags, and aliases, in the singular and the plural. It does not know synonyms or other word forms, so `expiry` does not find a fact that says only `expires`.
-- Google Drive sync needs your own OAuth client ID.
+- Google Drive sync needs your own OAuth client. The [install guide](INSTALL.md#create-a-google-oauth-client) takes about 5 minutes.
 - Rules with `trigger: always_on` do not reach Codex, Cursor, or Copilot. `korsa check` warns about them; put such text in `invariants.md`.
 - Codex cannot enforce a read-only agent. korsa passes the restriction on as an instruction.
 - The guard in the plugins covers the edit tools of an agent. It does not see a vault file changed through a shell command. Cursor and Copilot have no plugin, so they have no guard.

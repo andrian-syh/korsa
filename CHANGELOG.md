@@ -11,8 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Sync page shows whether a sync is running, also one that the schedule, another tab, or a terminal started, and which files wait for the next sync.
 - The Files page marks each file that is not synced yet or has a conflict. An open file says which provider holds it.
 
+### Changed
+
+- The install guide and the Sync page create the Google client in Personal mode, where a sign-in does not end after 7 days.
+
 ### Fixed
 
+- The Google sign-in on the Sync page asks for the client secret. Before, the field looked optional, and Google refused the sign-in without it.
 - **Sync now** no longer starts a second sync or reports an error while another one runs.
 - A scheduled sync that meets a running one no longer waits twice as long before the next try.
 
