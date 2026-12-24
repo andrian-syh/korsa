@@ -126,4 +126,4 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 
 ## Not included
 
-There is no command palette, no free color picker, and no rendered preview of Markdown. The sync settings have their own page, and the default vault is changed with `korsa config`.
+There is no command palette: `Ctrl+K` goes to the filter of the Files page, which already lists every file. There is also no free color picker, and no rendered preview of Markdown. The sync settings have their own page, and the default vault is changed with `korsa config`.

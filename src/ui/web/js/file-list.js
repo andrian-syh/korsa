@@ -13,8 +13,9 @@ const isMatch = (text, words) => words.every((word) => text.includes(word));
 /**
  * Filterable list of links in collapsible groups.
  * groups: [{ name, items: [{ path, name, dir, href, badge, badgeTone }], groups, closed }]
+ * `hint` is the text in the empty filter, and `keys` the shortcut that reaches it.
  */
-export function fileList({ id, label, groups, activePath }) {
+export function fileList({ id, label, groups, activePath, hint = t('list.filter'), keys }) {
   /** Every row and section, in the order they stand. */
   const rows = [];
   const sections = [];
@@ -62,7 +63,11 @@ export function fileList({ id, label, groups, activePath }) {
     }
     count.textContent = words.length ? t('list.count', { shown: rows.filter(({ row }) => !row.hidden).length, total: rows.length }) : '';
   };
-  const input = h('input', { class: 'input', type: 'search', id: `${id}-filter`, name: 'filter', placeholder: t('list.filter'), 'aria-label': label, autocomplete: 'off', spellcheck: 'false', oninput: apply });
+  const input = h('input', { class: 'input', type: 'search', id: `${id}-filter`, name: 'filter', placeholder: hint, 'aria-label': label, 'aria-keyshortcuts': keys, autocomplete: 'off', spellcheck: 'false', oninput: apply, onkeydown: (event) => {
+    // Enter opens the first match. While an input method composes a word, Enter belongs to it.
+    if (event.key !== 'Enter' || event.isComposing || !input.value.trim()) return;
+    rows.find(({ row }) => !row.hidden)?.row.querySelector('a').click();
+  } });
   input.value = filters.get(id) ?? '';
   apply();
 

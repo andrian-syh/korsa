@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The Memory page shows the memory of any project. Before, it showed only the default one. The choice does not change the project that agents and commands use.
 - The list on the Files page shows the title of each file above its name, and the filter finds both. It takes several words in any order.
+- `Ctrl+K`, or `Cmd+K` on a Mac, goes to the file filter from every page. Enter opens the first match.
 - A new file, an export, and an import on the Files page name the project they are for.
 
 ### Changed

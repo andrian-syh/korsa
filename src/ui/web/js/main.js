@@ -202,6 +202,12 @@ addEventListener('hashchange', async () => {
   (pageHeading() ?? mainEl).focus({ preventScroll: true });
 });
 
+addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+  event.preventDefault();
+  if (!document.querySelector('dialog[open]')) files.findFile(app);
+});
+
 subscribe(() => app.refresh());
 // Files also change from the command line and from editors, which send no event.
 addEventListener('focus', () => app.refresh());

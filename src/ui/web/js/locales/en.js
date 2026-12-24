@@ -114,7 +114,7 @@ export default {
   'badge.changed': 'Changed',
   'badge.unsaved': 'Unsaved',
 
-  'list.filter': 'Filter by name or title',
+  'list.filter': 'Filter by name',
   'list.count': '{shown} of {total} files',
   'list.group': '{name} ({count})',
 
@@ -213,6 +213,7 @@ export default {
 
   'files.text': 'The rules, memory, and skills in your vault. Agent files are built from these.',
   'files.list': 'Vault files',
+  'files.find': 'Find a file ({keys})',
   'files.selected': 'Selected file',
   'files.all': 'All files',
   'files.choose': 'Choose a file',

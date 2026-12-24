@@ -155,12 +155,21 @@ function detail(doc, app) {
   ];
 }
 
+const FIND_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
+
+/** Goes to the filter from any page. On a small screen an open file hides the list, so it closes first. */
+export async function findFile(app) {
+  const filter = () => document.getElementById('files-filter');
+  if (!filter()?.checkVisibility()) await app.go(link('files'));
+  filter()?.select();
+}
+
 export function render({ library, doc, tool }, _route, app) {
   const shown = tool && (!doc || !doc.error) ? renderTool(tool, doc, library, app) : detail(doc, app);
   return h('div', {},
     pageHead(t('nav.files'), t('files.text'), pageActions()),
     h('div', { class: `split ${doc || tool ? 'has-selection' : ''}` },
-      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(library), activePath: doc?.path }),
+      fileList({ id: 'files', label: t('files.list'), groups: groupFiles(library), activePath: doc?.path, hint: t('files.find', { keys: FIND_KEYS }), keys: 'Control+K Meta+K' }),
       h('section', { class: 'card detail', 'aria-label': t('files.selected') }, shown)));
 }
 
