@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { resolveClaudeJson } from '../src/adapters/claude-code.js';
 import { runCli } from '../src/cli.js';
 import { initVault } from '../src/cli/init.js';
 
@@ -99,6 +100,23 @@ test('Global sync removes a server it added to ~/.claude.json', async (t) => {
   fs.unlinkSync(path.join(vault, 'projects/demo/mcp.yaml'));
   assert.equal(await cli('sync', '--global', '--target', 'claude-code'), 0);
   assert.deepEqual(json('.claude.json', home), { userID: 'u', mcpServers: { mine: { command: 'm' } } });
+});
+
+test('A folder named by CLAUDE_CONFIG_DIR also holds .claude.json', () => {
+  assert.equal(resolveClaudeJson('/h', {}), path.join('/h', '.claude.json'));
+  assert.equal(resolveClaudeJson('/h', { CLAUDE_CONFIG_DIR: ' /work ' }), path.join(path.resolve('/work'), '.claude.json'));
+});
+
+test('Cursor and VS Code get every placeholder in their own syntax', async (t) => {
+  const { vault, put, json, cli } = setup(t);
+  put(vault, 'shared/mcp.yaml', 'servers:\n  web:\n    transport: http\n    url: https://example.test/${TENANT}/mcp\n    headers:\n      Authorization: Bearer ${API_TOKEN}\n  local:\n    transport: stdio\n    command: tool\n    args: ["--key=${API_TOKEN}", "${workspaceFolder}/x"]\n    env:\n      KEY: ${API_TOKEN}\n');
+  assert.equal(await cli('sync', '--target', 'cursor,copilot'), 0);
+  for (const servers of [json('.cursor/mcp.json').mcpServers, json('.vscode/mcp.json').servers]) {
+    assert.equal(servers.web.url, 'https://example.test/${env:TENANT}/mcp');
+    assert.equal(servers.web.headers.Authorization, 'Bearer ${env:API_TOKEN}');
+    assert.deepEqual(servers.local.args, ['--key=${env:API_TOKEN}', '${workspaceFolder}/x']);
+    assert.equal(servers.local.env.KEY, '${env:API_TOKEN}');
+  }
 });
 
 test('Locks without ownership adopt current entries so later removals work', async (t) => {

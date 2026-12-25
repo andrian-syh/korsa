@@ -3,6 +3,7 @@ import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { ownedKeys } from '../core/merge-ownership.js';
 import { toPosixRelPath } from '../core/paths.js';
 import type { AdapterContext, AdapterOutput, CanonicalIR, Diagnostic, HarnessAdapter, PlannedWrite } from '../core/types.js';
+import { withEditorEnv } from './env-placeholders.js';
 import { appliesTo, mcpEntries, mergeHooks, ownedHooks, readMergeBase } from './shared.js';
 
 /**
@@ -78,7 +79,7 @@ export const cursorAdapter: HarnessAdapter = {
       const entry: Record<string, unknown> = { ...base };
       if (spec.url) entry.url = spec.url;
       if (spec.headers && Object.keys(spec.headers).length > 0) entry.headers = spec.headers;
-      mcpServers[id] = entry;
+      mcpServers[id] = withEditorEnv(entry);
     }
     if (Object.keys(mcpServers).length > 0) {
       const cursorMcpAbs = path.join(ctx.workspaceDir, '.cursor', 'mcp.json');

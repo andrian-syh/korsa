@@ -39,6 +39,10 @@ export function resolveClaudeConfigDir(homeDir: string, env: NodeJS.ProcessEnv =
   return custom ? path.resolve(custom) : path.join(homeDir, '.claude');
 }
 
+/** The file with the MCP servers of a person. It stands next to `~/.claude`, but inside a folder that CLAUDE_CONFIG_DIR names. */
+export const resolveClaudeJson = (homeDir: string, env: NodeJS.ProcessEnv = process.env): string =>
+  path.join(env.CLAUDE_CONFIG_DIR?.trim() ? resolveClaudeConfigDir(homeDir, env) : homeDir, '.claude.json');
+
 /**
  * Counts brace-expanded glob patterns per rule (ignoring patterns without `{...}`),
  * matching Claude Code's 1,000-pattern brace-expansion budget.
@@ -310,7 +314,7 @@ export const claudeCodeAdapter: HarnessAdapter = {
         mcpServers[id] = entry;
       }
       if (Object.keys(mcpServers).length > 0) {
-        const claudeJson = path.join(ctx.homeDir, '.claude.json');
+        const claudeJson = resolveClaudeJson(ctx.homeDir);
         const base = readMergeBase(
           claudeJson,
           JSON.parse,

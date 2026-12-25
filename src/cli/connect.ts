@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
+import { resolveClaudeJson } from '../adapters/claude-code.js';
 import { resolveOpenCodeConfigDir } from '../adapters/opencode.js';
 import { readMergeBase } from '../adapters/shared.js';
 import { isTemporaryInstall } from '../core/autostart.js';
@@ -57,7 +58,7 @@ const CONNECTORS: Record<string, Connector> = {
     pluginSteps: () => ['Restart Antigravity (or agy) to load the plugin.'],
   },
   'claude-code': {
-    configPath: (homeDir) => path.join(homeDir, '.claude.json'),
+    configPath: resolveClaudeJson,
     parse: JSON.parse,
     render: renderJson,
     addServer: (doc, args) => ({
