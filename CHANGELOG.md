@@ -4,6 +4,14 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Fixed
+
+- The MCP server refuses a request for a protocol version it does not support, and names the versions it does. Before, it answered as if it supported the version.
+- The MCP server refuses a request of MCP 2026-07-28 that leaves out the protocol version or the client capabilities, as the specification demands.
+- A call to an unknown MCP tool returns the error code `-32602` of the specification instead of `-32601`.
+
 ## [1.0.0-beta.7] - 2026-12-24
 
 ### Fixed

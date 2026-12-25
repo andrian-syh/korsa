@@ -444,12 +444,31 @@ const CACHEABLE_METHODS = new Set([
   'server/discover', 'tools/list', 'resources/list', 'resources/read', 'resources/templates/list',
 ]);
 
-function isModernRequest(req: JsonRpcRequest): boolean {
+const VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
+const CAPABILITIES_KEY = 'io.modelcontextprotocol/clientCapabilities';
+
+function metaOf(req: JsonRpcRequest): Record<string, unknown> {
   const meta = req.params?._meta;
-  return (
-    req.method === 'server/discover' ||
-    (typeof meta === 'object' && meta !== null && 'io.modelcontextprotocol/protocolVersion' in meta)
-  );
+  return typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>) : {};
+}
+
+function isModernRequest(req: JsonRpcRequest): boolean {
+  const meta = metaOf(req);
+  return req.method === 'server/discover' || VERSION_KEY in meta || CAPABILITIES_KEY in meta;
+}
+
+/** Why a 2026-07-28 request must be refused, or null. Requests of the older handshake carry neither field. */
+function modernRequestError(req: JsonRpcRequest): JsonRpcResponse['error'] | null {
+  if (!isModernRequest(req)) return null;
+  const { [VERSION_KEY]: requested, [CAPABILITIES_KEY]: capabilities } = metaOf(req);
+  if (typeof requested !== 'string') return { code: -32602, message: `Expected string "${VERSION_KEY}" in _meta` };
+  if (!(MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)) {
+    return { code: -32022, message: 'Unsupported protocol version', data: { supported: [...MCP_PROTOCOL_VERSIONS], requested } };
+  }
+  if (typeof capabilities !== 'object' || capabilities === null || Array.isArray(capabilities)) {
+    return { code: -32602, message: `Expected object "${CAPABILITIES_KEY}" in _meta` };
+  }
+  return null;
 }
 
 function withModernFields(method: string, result: Record<string, unknown>): Record<string, unknown> {
@@ -496,6 +515,9 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
     isNotification ? null : { jsonrpc: '2.0', id, result: isModernRequest(req) ? withModernFields(req.method, result) : result };
   const err = (code: number, message: string): JsonRpcResponse | null =>
     isNotification ? null : { jsonrpc: '2.0', id, error: { code, message } };
+
+  const refused = modernRequestError(req);
+  if (refused) return isNotification ? null : { jsonrpc: '2.0', id, error: refused };
 
   try {
     const requested = req.method === 'tools/call' ? (req.params?.arguments as { project?: unknown } | null | undefined)?.project : undefined;
@@ -593,7 +615,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       const agent = agentOf(ctx, req.params);
       const actor = `${agent}:${ctx.device}`;
       const tool = getVisibleMcpTools(ctx).find((t) => t.name === toolName);
-      if (!tool) return err(-32601, `Unknown MCP tool "${toolName}"`);
+      if (!tool) return err(-32602, `Unknown MCP tool "${toolName}"`);
       checkArguments(tool.inputSchema, args);
 
       if (toolName === 'korsa_recall' || toolName === 'korsa_app_recall') {
@@ -815,7 +837,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         return ok({ content: [{ type: 'text', text: JSON.stringify(resolved) }], structuredContent: resolved });
       }
 
-      return err(-32601, `Unknown MCP tool "${toolName}"`);
+      return err(-32602, `Unknown MCP tool "${toolName}"`);
     }
 
     return err(-32601, `Method not found: ${req.method}`);

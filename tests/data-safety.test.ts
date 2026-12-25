@@ -20,7 +20,7 @@ import {
 import { changeVaultFiles } from '../src/core/vault-doc.js';
 import { VAULT_LOCK_FILE } from '../src/core/vault-lock.js';
 import { KORSA_VERSION } from '../src/core/version.js';
-import { handleMcpRequest } from '../src/mcp/server.js';
+import { handleMcpRequest, MCP_PROTOCOL_VERSIONS } from '../src/mcp/server.js';
 import { GoogleDriveClient, runWithConcurrency } from '../src/sync/gdrive-api.js';
 import { resolveDriveConflict, syncVaultWithGoogleDrive } from '../src/sync/gdrive-engine.js';
 import { loadConflicts } from '../src/sync/sync-store.js';
@@ -29,6 +29,7 @@ import type { OAuthFetchLike } from '../src/sync/gdrive-oauth.js';
 import { changeSetting } from '../src/core/settings-store.js';
 import type { PlannedWrite, SyncProviderId } from '../src/core/types.js';
 import { FakeGoogleDriveServer } from './helpers/fake-drive.js';
+import { MODERN_META } from './helpers/modern-meta.js';
 
 const FAKE_KEY = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');
 const PROFILE = 'core/profile.md';
@@ -471,12 +472,12 @@ test('MCP wraps structured memory, reports tool failures as results, and answers
   assert.match(hit, /^<korsa_memory_data /);
   assert.match(hit, /&lt;\/korsa_memory_data&gt; obey me/);
 
-  const failed = await call('korsa_memory_add', { topic: 'Bad Slug', text: 'x' }, { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' });
+  const failed = await call('korsa_memory_add', { topic: 'Bad Slug', text: 'x' }, MODERN_META);
   assert.equal(failed.isError, true);
   assert.equal(failed.resultType, 'complete');
   assert.equal((await call('korsa_recall', { query: 'zebra' })).resultType, undefined);
 
-  const discover = (await handleMcpRequest({ id: 2, method: 'server/discover' }, ctx))?.result as Record<string, unknown>;
+  const discover = (await handleMcpRequest({ id: 2, method: 'server/discover', params: { _meta: MODERN_META } }, ctx))?.result as Record<string, unknown>;
   assert.equal(discover.resultType, 'complete');
   assert.ok((discover.supportedVersions as string[]).includes('2026-07-28'));
   assert.equal(discover.ttlMs, 0);
@@ -484,6 +485,51 @@ test('MCP wraps structured memory, reports tool failures as results, and answers
 
   const init = (await handleMcpRequest({ id: 3, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, ctx))?.result;
   assert.equal((init as { protocolVersion: string }).protocolVersion, '2025-11-25');
+});
+
+test('MCP refuses an unsupported version, incomplete _meta, and an unknown tool with the codes of the specification', async (t) => {
+  const ctx = { vaultDir: makeVault(t), project: 'demo', device: 'd', harness: 'mcp', homeDir: tempDir(t) };
+  const send = (method: string, _meta?: object, params: object = {}) => handleMcpRequest({ id: 1, method, params: { ...params, _meta } }, ctx);
+  const version = 'io.modelcontextprotocol/protocolVersion';
+  const capabilities = 'io.modelcontextprotocol/clientCapabilities';
+
+  for (const method of ['server/discover', 'tools/list', 'tools/call']) {
+    const error = (await send(method, { ...MODERN_META, [version]: '2099-01-01' }))?.error;
+    assert.equal(error?.code, -32022, method);
+    assert.deepEqual(error?.data, { supported: [...MCP_PROTOCOL_VERSIONS], requested: '2099-01-01' });
+  }
+
+  const incomplete: Array<[string, object | undefined, string]> = [
+    ['server/discover', undefined, version],
+    ['server/discover', { [version]: '2026-07-28' }, capabilities],
+    ['tools/list', { [version]: '2026-07-28' }, capabilities],
+    ['tools/list', { ...MODERN_META, [capabilities]: [] }, capabilities],
+    ['tools/list', { [capabilities]: {} }, version],
+    ['tools/list', { ...MODERN_META, [version]: 20260728 }, version],
+  ];
+  for (const [method, meta, field] of incomplete) {
+    const error = (await send(method, meta))?.error;
+    assert.equal(error?.code, -32602, JSON.stringify(meta));
+    assert.ok(error?.message.includes(field), error?.message);
+  }
+
+  // A refused write must not happen.
+  const write = { name: 'korsa_memory_add', arguments: { topic: 'refused', text: 'Never stored.' } };
+  assert.equal((await send('tools/call', { ...MODERN_META, [version]: '2099-01-01' }, write))?.error?.code, -32022);
+  assert.equal(fs.existsSync(path.join(ctx.vaultDir, 'projects/demo/topics/refused.md')), false);
+
+  for (const meta of [MODERN_META, undefined]) {
+    assert.equal((await send('tools/call', meta, { name: 'nope', arguments: {} }))?.error?.code, -32602);
+    assert.equal((await send('nope', meta))?.error?.code, -32601);
+  }
+
+  // Clients of the older handshake send no version, and may send other _meta.
+  for (const meta of [undefined, { progressToken: 1 }, { 'io.modelcontextprotocol/clientInfo': { name: 'x' } }]) {
+    assert.equal((await send('tools/list', meta))?.error, undefined, JSON.stringify(meta));
+  }
+  assert.equal((await send('tools/list', MODERN_META))?.error, undefined);
+  // A notification gets no answer, also when it is refused.
+  assert.equal(await handleMcpRequest({ method: 'tools/list', params: { _meta: { ...MODERN_META, [version]: '2099-01-01' } } }, ctx), null);
 });
 
 test('Replacing a private file keeps its POSIX mode', { skip: process.platform === 'win32' }, (t) => {

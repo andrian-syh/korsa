@@ -15,6 +15,7 @@ import { writeWorkingHandoff } from '../src/core/memory.js';
 import { getVisibleMcpTools } from '../src/mcp/server.js';
 import { patchTargets } from '../src/plugins/hook-core.js';
 import { createOpenCodePlugin } from '../src/plugins/opencode.js';
+import { MODERN_META } from './helpers/modern-meta.js';
 
 const FAKE_KEY = ['sk-proj-', '1234567890abcdefghijklmnop'].join('');
 
@@ -231,7 +232,7 @@ test('Guard hooks are fail-closed and Codex commands expand on Windows', (t) => 
   const server = readJson(path.join(codexDir, 'mcp.json')).mcpServers.korsa;
   const args = server.args.map((a: string) => a.replace('${PLUGIN_ROOT}', codexDir));
   const reply = spawnSync(server.command, args, {
-    cwd: codexDir, input: '{"jsonrpc":"2.0","id":1,"method":"server/discover"}\n', encoding: 'utf8',
+    cwd: codexDir, input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: MODERN_META } })}\n`, encoding: 'utf8',
   });
   assert.equal(JSON.parse(reply.stdout).result.serverInfo.name, 'korsa', reply.stderr);
 });

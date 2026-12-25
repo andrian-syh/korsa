@@ -7,6 +7,7 @@ import { runCli } from '../src/cli.js';
 import { parseArgs } from '../src/cli/args.js';
 import { connectHarnessMcp } from '../src/cli/connect.js';
 import { handleMcpRequest } from '../src/mcp/server.js';
+import { MODERN_META } from './helpers/modern-meta.js';
 
 test('CLI arg parser rejects unknown flags and parses valid flags cleanly', () => {
   assert.throws(() => parseArgs(['sync', '--dryrun']), /Unknown flag "--dryrun"/);
@@ -72,7 +73,7 @@ test('Dual-Era MCP handler supports both 2026-07-28 stateless and legacy 2025-11
     const ctx = { vaultDir: vault, project: 'demo', device: 'testbox', harness: 'mcp' };
 
     // 1. MCP 2026-07-28 stateless discovery without prior initialize.
-    const discover = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'server/discover' }, ctx);
+    const discover = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: MODERN_META } }, ctx);
     assert.ok(discover && !discover.error);
     const discRes = discover.result as { protocolVersion: string; stateless: boolean; tools: Array<{ name: string; _meta?: Record<string, unknown> }> };
     assert.equal(discRes.protocolVersion, '2026-07-28');
