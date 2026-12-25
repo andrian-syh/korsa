@@ -143,6 +143,10 @@ test('Files of other agents become rules, skills, and agents with the same reach
   assert.ok(fs.existsSync(path.join(vault, 'skills/deploy/run.sh')) && fs.existsSync(path.join(vault, 'projects/demo/agents/critic.md')));
 
   assert.deepEqual(plan(up('Team Notes.md', '# How we ship\n\nOn Mondays.\n')), [['create', 'projects/demo/rules/team-notes.md', 'new']]);
+  assert.equal(plan(up('résumé-tips.md', '# Tips\n\nShort.\n'))[0][1], 'projects/demo/rules/resume-tips.md');
+  const [first, second] = ['規則.md', '命名.md'].map((name) => plan(up(name, '# Rule\n\nText.\n'))[0][1]);
+  assert.match(String(first), /rules\/imported-\w{6}\.md$/);
+  assert.notEqual(first, second, 'names without Latin letters stay apart');
   assert.deepEqual(plan(up('x.md', '---\nid: auth\ntype: topic\n---\n')), [['create', 'projects/demo/topics/auth.md', 'new']]);
   assert.deepEqual(plan(up('my-skill/SKILL.md', 'x'), up('my-skill/a/b.md', 'y')).map((r) => r[1]), ['skills/my-skill/SKILL.md', 'skills/my-skill/a/b.md']);
   assert.deepEqual(plan(up('SKILL.md', '---\nname: solo\n---\n')).map((r) => r[1]), ['skills/solo/SKILL.md']);

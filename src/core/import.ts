@@ -48,7 +48,7 @@ const IGNORED_FOLDER = /(^|\/)(node_modules|\.git|__MACOSX)\//;
 /** Files whose content an agent runs, or starts a program from. */
 
 const slugOf = (name: string) =>
-  name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-$/, '') || 'imported';
+  name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-$/, '') || `imported-${sha256(name).slice(0, 6)}`;
 
 // --- Reading exports ---
 

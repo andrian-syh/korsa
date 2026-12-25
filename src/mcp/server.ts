@@ -363,10 +363,15 @@ interface ArgumentSchema {
   required?: readonly string[];
 }
 
-/** Refuses arguments that do not fit the schema. Dropping them would report a write as done with a part missing. */
+/** Refuses arguments that are unknown or do not fit the schema. Dropping them would report a write as done with a part missing. */
 function checkArguments(schema: ArgumentSchema, args: Record<string, unknown>): void {
   const fits = (value: unknown, { type, enum: options }: { type: string; enum?: readonly string[] }) =>
     (type === 'array' ? Array.isArray(value) : typeof value === type) && (!options || options.includes(value as string));
+  // Every tool takes a project, also when the schema leaves it out because only one is open.
+  const unknown = Object.keys(args).filter((name) => name !== 'project' && args[name] != null && !Object.hasOwn(schema.properties, name));
+  if (unknown.length > 0) {
+    throw new VaultDocError('invalid', `Unknown argument: ${unknown.join(', ')}. This tool takes: ${Object.keys(schema.properties).join(', ') || 'none'}`);
+  }
   for (const [name, spec] of Object.entries(schema.properties)) {
     const value = args[name];
     if (value === undefined || value === null) {
@@ -513,6 +518,11 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
 
   const ok = (result: Record<string, unknown>): JsonRpcResponse | null =>
     isNotification ? null : { jsonrpc: '2.0', id, result: isModernRequest(req) ? withModernFields(req.method, result) : result };
+  /** The answer to a memory write. The write is done, so a problem after it is a remark and never a failure that an agent would try again. */
+  const saved = (res: Record<string, unknown>, project: string): JsonRpcResponse | null => {
+    const problem = refreshProjectCatalog(ctx.vaultDir, project);
+    return ok({ content: [JSON.stringify(res), problem].filter(Boolean).map((text) => ({ type: 'text', text })), structuredContent: res });
+  };
   const err = (code: number, message: string): JsonRpcResponse | null =>
     isNotification ? null : { jsonrpc: '2.0', id, error: { code, message } };
 
@@ -672,8 +682,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           tags: asStringArray(args.tags),
           aliases: asStringArray(args.aliases),
         });
-        refreshProjectCatalog(ctx.vaultDir, project);
-        return ok({ content: [{ type: 'text', text: JSON.stringify(res) }], structuredContent: res });
+        return saved(res, project);
       }
 
       if (toolName === 'korsa_memory_patch') {
@@ -691,8 +700,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           supersedes,
           retract: args.retract === true,
         });
-        refreshProjectCatalog(ctx.vaultDir, project);
-        return ok({ content: [{ type: 'text', text: JSON.stringify(res) }], structuredContent: res });
+        return saved(res, project);
       }
 
       if (toolName === 'korsa_decision_add') {
@@ -718,8 +726,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           tags: asStringArray(args.tags),
           scope: args.shared === true ? 'shared' : 'project',
         });
-        refreshProjectCatalog(ctx.vaultDir, project);
-        return ok({ content: [{ type: 'text', text: JSON.stringify(res) }], structuredContent: res });
+        return saved(res, project);
       }
 
       if (toolName === 'korsa_handoff_set') {
@@ -738,8 +745,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           activeFiles: asStringArray(args.activeFiles),
           blockers: asStringArray(args.blockers),
         });
-        refreshProjectCatalog(ctx.vaultDir, project);
-        return ok({ content: [{ type: 'text', text: JSON.stringify(res) }], structuredContent: res });
+        return saved(res, project);
       }
 
       if (toolName === 'korsa_file_read') {

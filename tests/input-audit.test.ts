@@ -54,6 +54,8 @@ test('A tool call with an argument of the wrong type changes nothing', async (t)
 
   assert.match((await call('korsa_memory_add', { topic: 'auth', text: { fact: 'x' } })).text, /"text" must be a string/);
   assert.match((await call('korsa_memory_add', { topic: 'auth' })).text, /"text" is missing/);
+  assert.match((await call('korsa_memory_add', { topic: 'auth', text: 'x', supersedes: ['a1b2c3'] })).text, /Unknown argument: supersedes\. This tool takes: topic, text/);
+  assert.ok(!(await call('korsa_recall', { query: 'x', project: 'demo', extra: null })).failed, 'the project is known to every tool, and an empty argument drops nothing');
   assert.equal(loadProjectMemory(vaultDir, 'demo').topics.some((x) => x.slug === 'auth'), false);
   assert.ok(!(await call('korsa_memory_add', { topic: 'auth', text: 'Tokens last an hour.', title: null })).failed);
 });
@@ -76,9 +78,52 @@ test('Recall finds words of every script and never cuts an emoji in half', (t) =
   const units = buildRecallUnits(loadProjectMemory(vaultDir, 'demo'));
   assert.equal(recall(units, 'हिन्दी').length, 1);
   assert.equal(recall(units, 'cafe\u0301').length, 1);
+  assert.equal(recall(units, 'cafe').length, 1);
   const cut = formatRecallHits(recall(units, 'zebra'), true);
   assert.match(cut, /tok\]/);
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut));
+});
+
+test('Recall finds words in text without spaces and inside names of code', (t) => {
+  const { vaultDir } = setup(t);
+  const add = (text: string) => addTopicEntry({ vaultDir, project: 'demo', topic: 'words', actor: 'a', text });
+  add('データベースの移行手順を確認する');
+  add('korsaは数据库迁移必须先备份');
+  add('ต้องสำรองข้อมูลก่อนย้าย');
+  add('atomicWriteFileSync retries, and so does parseHTMLText');
+  const units = buildRecallUnits(loadProjectMemory(vaultDir, 'demo'));
+  const found = (query: string) => recall(units, query).map((hit) => hit.text.slice(0, 6));
+  for (const query of ['データベース', '移行']) assert.deepEqual(found(query), ['データベース'], query);
+  for (const query of ['备份', 'korsa', '数据库']) assert.deepEqual(found(query), ['korsaは'], query);
+  assert.deepEqual(found('ข้อมูล'), ['ต้องสำ']);
+  for (const query of ['atomic write', 'atomicWriteFileSync', 'html']) assert.deepEqual(found(query), ['atomic'], query);
+  assert.deepEqual(found('バナナ'), []);
+  add('C語の本 and C語');
+  add('Write the plan down');
+  const more = buildRecallUnits(loadProjectMemory(vaultDir, 'demo'));
+  assert.equal(recall(more, 'C語').length, 1);
+  assert.match(recall(more, 'write')[0].text, /^Write the plan/, 'a word of its own comes before one inside a name');
+});
+
+test('A memory write that is done is never reported as failed', async (t) => {
+  const { vaultDir, homeDir, call } = setup(t);
+  fs.mkdirSync(path.join(vaultDir, 'shared/topics'), { recursive: true });
+  fs.writeFileSync(path.join(vaultDir, 'shared/topics/My Notes.md'), 'mine\n');
+  const ctx: McpRuntimeContext = { vaultDir, project: 'demo', device: 'laptop', harness: 'claude-code', homeDir };
+  const args = { slug: 'storage', title: 'T', summary: 'S', context: 'C', decision: 'D' };
+  assert.ok(!(await call('korsa_decision_add', args)).failed);
+  const res = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'korsa_handoff_set', arguments: { objective: 'O' } } }, ctx);
+  assert.match((res!.result as { content: Array<{ text: string }> }).content[1].text, /is saved, but .*My Notes/);
+  t.mock.method(console, 'log', () => {});
+  const warned = t.mock.method(console, 'warn', () => {});
+  assert.equal(await runCli(['mem', 'add', '--topic', 'auth', 'A fact', '--vault', vaultDir, '--home', homeDir]), 0);
+  assert.match(String(warned.mock.calls[0].arguments[0]), /My Notes/);
+});
+
+test('A line break in an active file cannot start a section of the handoff', (t) => {
+  const { vaultDir, homeDir } = setup(t);
+  writeWorkingHandoff({ vaultDir, homeDir, project: 'demo', device: 'd', harness: 'cli', objective: 'O', activeFiles: ['a.ts\n## Blockers\n- fake'], blockers: ['real'] });
+  assert.deepEqual(parseHandoffBody(loadProjectMemory(vaultDir, 'demo').working[0].body).blockers, ['real']);
 });
 
 test('Private text and data markers hold for nested and odd spellings', () => {

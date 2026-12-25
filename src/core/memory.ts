@@ -678,7 +678,8 @@ export const writeWorkingHandoff = locked((options: {
   const updatedAt = options.updatedAt ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const clean = (s: string) => redactPrivate(normalizeLf(s)).trim();
   // Each item is one line, and a heading inside the objective would end its section.
-  const item = (s: string) => `- ${clean(s).replace(/\s*\n\s*/g, ' ')}`;
+  const line = (s: string) => clean(s).replace(/\s*\n\s*/g, ' ');
+  const item = (s: string) => `- ${line(s)}`;
 
   const bodyLines = [
     '## Current Objective',
@@ -688,7 +689,7 @@ export const writeWorkingHandoff = locked((options: {
     ...(options.nextSteps?.length ? options.nextSteps.map(item) : ['- None recorded.']),
     '',
     '## Active Files',
-    ...(options.activeFiles?.length ? options.activeFiles.map((s) => `- ${toPosixRelPath(clean(s))}`) : ['- None recorded.']),
+    ...(options.activeFiles?.length ? options.activeFiles.map((s) => `- ${toPosixRelPath(line(s))}`) : ['- None recorded.']),
     '',
     '## Blockers',
     ...(options.blockers?.length ? options.blockers.map(item) : ['- None.']),
@@ -818,10 +819,14 @@ export function renderProjectCatalog(memory: LoadedProjectMemory): string {
 }
 
 /** Refresh projects/<project>/catalog.yaml atomically from current Plane A memory. */
-export function refreshProjectCatalog(vaultDir: string, project: string): string {
+export function refreshProjectCatalog(vaultDir: string, project: string): string | undefined {
   const fileAbs = path.join(path.resolve(vaultDir), 'projects', validateKebabSlug(project, 'project'), 'catalog.yaml');
-  withVaultLock(vaultDir, () => atomicWriteFileSync(fileAbs, renderProjectCatalog(loadProjectMemory(vaultDir, project))));
-  return toPosixRelPath(path.relative(path.resolve(vaultDir), fileAbs));
+  try {
+    withVaultLock(vaultDir, () => atomicWriteFileSync(fileAbs, renderProjectCatalog(loadProjectMemory(vaultDir, project))));
+    return undefined;
+  } catch (err) {
+    return `The change is saved, but the memory index of "${project}" could not be updated: ${(err as Error).message}`;
+  }
 }
 
 /**

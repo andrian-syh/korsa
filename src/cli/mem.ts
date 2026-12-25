@@ -24,6 +24,11 @@ function resolveMemContext(flags: Record<string, string | boolean>) {
   return { vaultDir, homeDir, project, device, harness, actor };
 }
 
+/** Tells about a problem after a write that is done, which must not look like a failed one. */
+const warnOf = (problem: string | undefined) => {
+  if (problem) console.warn(`WARN ${problem}`);
+};
+
 export function cmdMem(args: ParsedArgs): number {
   const sub = args.positional[0];
   const asJson = boolFlag(args.flags, 'json');
@@ -69,7 +74,7 @@ export function cmdMem(args: ParsedArgs): number {
       supersedes,
       retract: sub === 'retract',
     });
-    refreshProjectCatalog(vaultDir, project);
+    warnOf(refreshProjectCatalog(vaultDir, project));
     if (asJson) {
       console.log(JSON.stringify(res, null, 2));
     } else {
@@ -108,7 +113,7 @@ export function cmdMem(args: ParsedArgs): number {
       tags: csvFlag(args.flags, 'tags'),
       scope: boolFlag(args.flags, 'shared') ? 'shared' : 'project',
     });
-    refreshProjectCatalog(vaultDir, project);
+    warnOf(refreshProjectCatalog(vaultDir, project));
     if (asJson) console.log(JSON.stringify(res, null, 2));
     else console.log(`created decision ${res.id} -> ${res.relPath}`);
     return 0;
@@ -134,7 +139,7 @@ export function cmdMem(args: ParsedArgs): number {
       activeFiles: csvFlag(args.flags, 'files'),
       blockers: csvFlag(args.flags, 'blockers'),
     });
-    refreshProjectCatalog(vaultDir, project);
+    warnOf(refreshProjectCatalog(vaultDir, project));
     if (asJson) console.log(JSON.stringify(res, null, 2));
     else console.log(`updated working handoff -> ${res.relPath}`);
     return 0;
@@ -172,7 +177,7 @@ export function cmdMem(args: ParsedArgs): number {
       topic,
       scope: boolFlag(args.flags, 'shared') ? 'shared' : 'project',
     });
-    refreshProjectCatalog(vaultDir, project);
+    warnOf(refreshProjectCatalog(vaultDir, project));
     if (asJson) console.log(JSON.stringify(res, null, 2));
     else console.log(`compacted ${res.relPath}: removed ${res.removed} superseded, kept ${res.kept} live`);
     return 0;

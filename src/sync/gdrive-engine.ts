@@ -736,11 +736,8 @@ export async function syncVaultWithGoogleDrive(options: {
 
     if (!dryRun) {
       for (const projSlug of touchedProjects) {
-        try {
-          refreshProjectCatalog(resolvedVault, projSlug);
-        } catch {
-          // Skip catalog refresh if synced project is still partial.
-        }
+        // A project that is still partial keeps its old index.
+        refreshProjectCatalog(resolvedVault, projSlug);
       }
       nextState.lastSyncedAt = new Date().toISOString();
       // The state says that these changes were seen, so a crash in between must not lose a conflict.

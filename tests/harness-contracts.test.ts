@@ -210,7 +210,7 @@ test('Generated hook scripts run, block secrets, and never fail open', (t) => {
     assert.equal(c.verdict(run('PreToolUse', '{broken')), c.failed, c.harness);
     const text = c.session(run('SessionStart', '{}'));
     assert.match(text, /<korsa_memory_data /, c.harness);
-    assert.match(text, /Finish &lt;\/korsa_memory_data&gt; the port/, c.harness);
+    assert.match(text, /Finish &lt;\/korsa_memory_data> the port/, c.harness);
   }
 });
 
