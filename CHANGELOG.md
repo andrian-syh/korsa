@@ -4,6 +4,36 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [1.0.0-beta.9] - 2026-12-25
+
+### Added
+
+- Memory search finds words in text without spaces, such as Japanese, Chinese, and Thai. It also finds the words inside a name of code, so `atomic write` finds `atomicWriteFileSync`, and it ignores accents of Latin letters.
+- **Discard edits** in the file view of the Antigravity panel loads the saved text again.
+
+### Changed
+
+- **Breaking:** an MCP tool refuses an argument it does not know, and names the ones it takes. Before, it dropped the argument and reported success, so `supersedes` on `korsa_memory_add` left the old fact in force. To update, remove such arguments from your own prompts and scripts, and correct facts with `korsa_memory_patch`.
+- `korsa git install-hooks` refuses a repository that sets `core.hooksPath`. Git never runs hooks in `.git/hooks` there, so the guard was reported as installed and did nothing.
+
+### Security
+
+- Text in the memory can no longer close the block that marks it as data for an agent, also when it nests one marker in another.
+
+### Fixed
+
+- A memory write that succeeded is no longer reported as failed when another file in the vault is broken. Agents repeated such a write and made a second decision. The answer now names the broken file.
+- A line break in an active file of a handoff no longer hides its blockers.
+- MCP servers for Cursor and VS Code get `${env:NAME}` in every field. Before, Cursor received `${NAME}`, and VS Code did in the address and the arguments, which neither of them replaces.
+- `korsa connect claude-code` and `korsa sync --global` write to the `.claude.json` in the folder that `CLAUDE_CONFIG_DIR` names, where Claude Code reads it.
+- A dry run of `korsa git sync` or `korsa cloud sync` says that nothing was changed, and no longer suggests to resolve a conflict that is not recorded.
+- An import keeps accented letters in file names as plain letters, and files with names without Latin letters no longer take the place of each other.
+- The dashboard keeps working with seven or more tabs open.
+- Turning a sync provider or the start at login on or off keeps the keyboard focus.
+- A form names the field when a title has no letter from a to z and no number, or holds only spaces.
+- Long names no longer make a page of the dashboard scroll sideways on a small screen.
+- Text that is not saved yet stays in the Antigravity panel while another file is open.
+
 ## [1.0.0-beta.8] - 2026-12-25
 
 ### Added
@@ -223,6 +253,7 @@ The first public release. [Beta status](README.md#beta-status) lists what has no
 - The dashboard answers only on this device, to browsers that opened a one-time link, with a token for every change and a strict Content Security Policy.
 - The Google sign-in is stored outside the vault, readable only by your user on Linux and macOS.
 
+[1.0.0-beta.9]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.8...v1.0.0-beta.9
 [1.0.0-beta.8]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.7...v1.0.0-beta.8
 [1.0.0-beta.7]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.6...v1.0.0-beta.7
 [1.0.0-beta.6]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.5...v1.0.0-beta.6
