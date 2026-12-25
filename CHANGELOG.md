@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The Files page shows the reports in the `research` folder of a project, or of the shared files, in a group of their own.
+
 ### Fixed
 
 - The MCP server refuses a request for a protocol version it does not support, and names the versions it does. Before, it answered as if it supported the version.

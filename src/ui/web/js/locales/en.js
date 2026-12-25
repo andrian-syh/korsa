@@ -234,6 +234,7 @@ export default {
   'files.folder.rules': 'Rules',
   'files.folder.topics': 'Topics',
   'files.folder.decisions': 'Decisions',
+  'files.folder.research': 'Research',
   'files.folder.working': 'Handoffs',
   'files.folder.recall': 'Logs',
   'files.folder.agents': 'Agents',

@@ -32,7 +32,7 @@ function openSync(sync, path) {
 }
 
 /** Folders inside a project and in shared/, in the order a person looks for them. */
-const FOLDERS = ['rules', 'topics', 'decisions', 'working', 'recall', 'agents'];
+const FOLDERS = ['rules', 'topics', 'decisions', 'research', 'working', 'recall', 'agents'];
 
 /** Groups follow the vault: settings, then everything global, per project, shared, and skills. Projects have one group for each folder. */
 function groupFiles({ files, projects }, sync) {

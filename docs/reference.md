@@ -145,6 +145,7 @@ After an update, the Overview page offers to restart a dashboard that still runs
 | `projects/<project>/agents/*.md`, `shared/agents/*.md` | Custom agents |
 | `projects/<project>/topics/*.md`, `shared/topics/*.md` | Facts, one per line |
 | `projects/<project>/decisions/*.md`, `shared/decisions/*.md` | Decisions |
+| `projects/<project>/research/*.md`, `shared/research/*.md` | Research reports. Search finds them only through a fact that names the file |
 | `projects/<project>/working/<device>.md` | The handoff of one device |
 | `projects/<project>/recall/*.jsonl` | Logs |
 | `projects/<project>/catalog.yaml` | Generated index. Do not edit |

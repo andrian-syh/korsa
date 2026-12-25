@@ -139,6 +139,15 @@ test('Every message key in the client exists, and every message is used', async 
   }
 });
 
+test('Every folder group of the Files page has a name, and every name has a group', async () => {
+  const messages = ((await import(pathToFileURL(path.join(WEB_DIR, 'js', 'locales', 'en.js')).href)) as { default: Record<string, unknown> }).default;
+  const list = /const FOLDERS = \[(.+)\]/.exec(fs.readFileSync(path.join(WEB_DIR, 'js', 'views', 'files.js'), 'utf8'))?.[1] ?? '';
+  const folders = [...list.matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+  assert.ok(folders.includes('research'));
+  const named = Object.keys(messages).filter((k) => k.startsWith('files.folder.')).map((k) => k.slice('files.folder.'.length));
+  assert.deepEqual([...folders].sort(), named.sort());
+});
+
 test('Line diff rebuilds both versions exactly', async () => {
   const { lineDiff } = (await import(pathToFileURL(path.join(WEB_DIR, 'js', 'diff.js')).href)) as {
     lineDiff: (a: string, b: string) => Array<{ type: string; text: string }> | null;
