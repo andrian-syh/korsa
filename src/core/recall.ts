@@ -67,9 +67,9 @@ export function tokenize(text: string): string[] {
   return (plain.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).flatMap((word) => (/[^\x00-\x7f]/.test(word) ? pairsOf(word) : [word])).filter(isSearchWord);
 }
 
-/** The words inside names of code, such as atomic, write, and file in atomicWriteFile. */
+/** The words inside names of code, such as atomic, write, and file in atomicWriteFile. A match starts only at the start of a word, or a long one would take quadratic time. */
 const wordsInNames = (text: string): string[] =>
-  (text.match(/[A-Za-z0-9]*[a-z0-9][A-Z][A-Za-z0-9]*|[A-Z]{2,}[a-z][A-Za-z0-9]*/g) ?? [])
+  (text.match(/(?<![A-Za-z0-9])(?:[A-Za-z0-9]*[a-z0-9][A-Z][A-Za-z0-9]*|[A-Z]{2,}[a-z][A-Za-z0-9]*)/g) ?? [])
     .flatMap((name) => name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)).map((word) => word.toLowerCase()).filter(isSearchWord);
 
 /** One form for the singular and the plural of an English word. It only has to be the same for both, not a real word. */

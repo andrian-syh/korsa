@@ -98,6 +98,13 @@ test('Recall finds words in text without spaces and inside names of code', (t) =
   assert.deepEqual(found('ข้อมูล'), ['ต้องสำ']);
   for (const query of ['atomic write', 'atomicWriteFileSync', 'html']) assert.deepEqual(found(query), ['atomic'], query);
   assert.deepEqual(found('バナナ'), []);
+
+  const [unit] = units;
+  for (const char of ['a', 'A', '語']) {
+    const start = performance.now();
+    recall([{ ...unit, searchText: `zebra ${char.repeat(200_000)}` }], 'zebra');
+    assert.ok(performance.now() - start < 3000, `a long run of ${char} stays fast`);
+  }
   add('C語の本 and C語');
   add('Write the plan down');
   const more = buildRecallUnits(loadProjectMemory(vaultDir, 'demo'));
