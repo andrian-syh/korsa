@@ -36,6 +36,7 @@ function control(field, id, value) {
 
 /**
  * fields: [{ name, label, help, value, optional, secret, multiline, options: [{ value, label }], when(values) }]
+ * A field with `slug` names a file, so it needs a letter or a number that korsa can use there.
  * A field with `checks: [text]` is a list to choose several from. A field with `when` is shown, and required, only while that returns true.
  * `base` is the hash the text starts from. A draft keeps the one it began with, and `submit` receives it.
  * `nested` leaves out the card, for a form that already stands in one. `submit` receives the values by name. When it fails, the text stays and the reason appears above it.
@@ -55,23 +56,24 @@ export function form({ id, fields, label, cancel, submit, base, transient = fals
       h(field.checks ? 'span' : 'label', { class: 'control-label', for: field.checks ? null : fieldId }, field.optional ? t('form.optional', { label: field.label }) : field.label),
       field.help && h('p', { class: 'muted', id: `${fieldId}-help` }, field.help),
       h('div', { class: 'control' }, field.options ? h('span', { class: 'select' }, el, icon('chevron')) : el, error));
-    return { row, el, error, when: field.when, optional: field.optional };
+    return { row, el, error, when: field.when, optional: field.optional, slug: field.slug };
   });
   const values = () => Object.fromEntries([...controls].map(([name, el]) => [name, el.value]));
   const adapt = () => {
     for (const { row, el, when } of rows) if (when) row.hidden = el.disabled = !when(values());
   };
   adapt();
-  /** Marks each required field that is empty, and returns the first. With `fixedOnly` it can only take a mark away. */
+  /** Marks each field that is empty or cannot name a file, and returns the first. With `fixedOnly` it can only take a mark away. */
   const check = (fixedOnly = false) => {
     let first;
-    for (const { el, error, optional } of rows) {
-      const isEmpty = !optional && !el.disabled && el.value === '';
-      if (isEmpty && fixedOnly) continue;
-      error.textContent = isEmpty ? t('form.required') : '';
+    for (const { el, error, optional, slug } of rows) {
+      const isEmpty = !optional && !el.disabled && el.value.trim() === '';
+      const isWrong = isEmpty || (slug && !el.disabled && !slugify(el.value));
+      if (isWrong && fixedOnly) continue;
+      error.textContent = isEmpty ? t('form.required') : isWrong ? t('form.needsLatin') : '';
       // A group of checkboxes cannot carry aria-invalid; its description names the error.
-      if (el.matches('.input')) el.setAttribute('aria-invalid', String(isEmpty));
-      if (isEmpty) first ??= el;
+      if (el.matches('.input')) el.setAttribute('aria-invalid', String(isWrong));
+      if (isWrong) first ??= el;
     }
     return first;
   };

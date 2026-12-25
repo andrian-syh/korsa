@@ -36,7 +36,7 @@ function newItem(library, app) {
     nested: true, id: 'new-file', label: t('files.create'), cancel: link('files'),
     fields: [
       { name: 'kind', label: t('files.kind'), options: ['rule', 'skill', 'agent'].map((value) => ({ value, label: t(`files.kind.${value}`) })) },
-      { name: 'name', label: t('files.name'), help: t('files.nameHelp') },
+      { name: 'name', label: t('files.name'), help: t('files.nameHelp'), slug: true },
       { name: 'description', label: t('files.description'), help: t('files.descriptionHelp'), multiline: true },
       { name: 'scope', label: t('scope.label'), help: t('files.scopeHelp'), value: `project/${firstProject(library)}`, options: [...library.projects.map((name) => ({ value: `project/${name}`, label: t('scope.project', { project: name }) })), { value: 'shared', label: t('scope.shared') }] },
     ],
@@ -59,7 +59,7 @@ function rename(doc, { linkedFrom: links }, app) {
     links.length > 0 && notice('warn', t('files.linkedRename', { files: listOf(links) })),
     form({
       nested: true, id: `rename-${doc.path}`, label: t('files.rename'), cancel: back,
-      fields: [{ name: 'name', label: t('files.newName'), help: t('files.nameHelp'), value: doc.item.slug }],
+      fields: [{ name: 'name', label: t('files.newName'), help: t('files.nameHelp'), value: doc.item.slug, slug: true }],
       submit: async ({ name }, done) => {
         const { path, linkedFrom } = await mutate('POST', '/api/files/rename', { path: doc.path, slug: slugify(name) });
         done();

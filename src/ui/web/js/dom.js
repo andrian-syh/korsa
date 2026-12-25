@@ -60,6 +60,16 @@ export function actionButton(label, busyLabel, action, attrs = {}) {
   return button;
 }
 
+/** Runs the change of a checkbox, which ignores input until the page is drawn again. It is never `disabled`, which would drop the focus. */
+export const onSwitch = (action) => async ({ target: box }) => {
+  if (box.hasAttribute('aria-disabled')) {
+    box.checked = !box.checked;
+    return;
+  }
+  box.setAttribute('aria-disabled', 'true');
+  await action(box);
+};
+
 /** Runs a change to the look of the whole page as one fade, where the browser can. */
 export async function crossfade(update) {
   if (!document.startViewTransition) return update();

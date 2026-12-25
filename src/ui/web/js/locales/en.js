@@ -19,6 +19,7 @@ export default {
   'form.optional': '{label} (optional)',
   'form.lines': 'One per line.',
   'form.required': 'This field is required.',
+  'form.needsLatin': 'Use at least one letter from a to z or one number, because the file gets its name from this.',
   'form.failed': 'Not saved, and your text is still here. {reason}',
 
   'scope.label': 'Where it applies',

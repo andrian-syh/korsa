@@ -20,7 +20,7 @@
   a:hover { color: var(--text-heading); }
   [hidden] { display: none !important; }
 
-  h1, h2, h3 { color: var(--text-heading); text-wrap: balance; }
+  h1, h2, h3 { color: var(--text-heading); text-wrap: balance; overflow-wrap: anywhere; }
   h1 { font-size: var(--text-title); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
   h2 { font-size: var(--text-lg); font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; }
 

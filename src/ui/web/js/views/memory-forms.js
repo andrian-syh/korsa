@@ -21,7 +21,7 @@ function topicFields(topics, project) {
   const choices = topics.map((x) => ({ value: x.path, label: x.scope === 'shared' ? t('memory.sharedTopic', { title: x.title }) : x.title }));
   return [
     ...(topics.length ? [{ name: 'topic', label: t('memory.topic'), options: [{ value: '', label: t('memory.chooseTopic') }, ...choices, { value: NEW_TOPIC, label: t('memory.newTopic') }] }] : []),
-    { name: 'title', label: t('memory.topicName'), help: t('memory.topicHelp'), when: isNew },
+    { name: 'title', label: t('memory.topicName'), help: t('memory.topicHelp'), when: isNew, slug: true },
     { ...scopeField(project), when: isNew },
   ];
 }
@@ -87,7 +87,7 @@ function decision({ decisions, project }, _params, app) {
     form({
       id: `decision-${project}`, label: t('memory.addDecision'), cancel: link('memory'),
       fields: [
-        { name: 'title', label: t('memory.title') },
+        { name: 'title', label: t('memory.title'), slug: true },
         { name: 'context', label: t('memory.context'), help: t('memory.contextHelp'), multiline: true },
         { name: 'decision', label: t('memory.decision'), multiline: true },
         { name: 'options', label: t('memory.options'), help: t('form.lines'), multiline: true, optional: true },
@@ -155,7 +155,7 @@ function newProject(_data, _params, app) {
     pageHead(t('project.new'), t('project.newText')),
     form({
       id: 'project', label: t('project.create'), cancel: link('memory'),
-      fields: [{ name: 'name', label: t('files.name'), help: t('files.nameHelp') }],
+      fields: [{ name: 'name', label: t('files.name'), help: t('files.nameHelp'), slug: true }],
       submit: async ({ name }, done) => {
         const { project } = await mutate('POST', '/api/projects', { name: slugify(name) });
         done();

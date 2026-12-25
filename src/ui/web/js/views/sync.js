@@ -1,6 +1,6 @@
 import { get, mutate } from '../api.js';
 import { renderDiff } from '../diff.js';
-import { actionButton, confirmAction, h, icon, notice, pageHead, status } from '../dom.js';
+import { actionButton, confirmAction, h, icon, notice, onSwitch, pageHead, status } from '../dom.js';
 import { form } from '../form.js';
 import { bytes, dateTime, link, listOf, modeName } from '../format.js';
 import { errorText, rich, t } from '../i18n.js';
@@ -44,9 +44,7 @@ async function change(app, run, done) {
 
 function switchRow(id, { enabled, folders, lastSyncedAt, lastError }, ready, app) {
   const name = modeName(id);
-  const toggle = async (event) => {
-    const box = event.target;
-    box.disabled = true;
+  const toggle = onSwitch(async (box) => {
     try {
       await mutate('POST', '/api/sync/provider', { provider: id, enabled: box.checked });
       switched.delete(id);
@@ -54,7 +52,7 @@ function switchRow(id, { enabled, folders, lastSyncedAt, lastError }, ready, app
       switched.set(id, errorText(err));
     }
     await app.redraw();
-  };
+  });
   const problem = switched.get(id) ?? (enabled && lastError?.message);
   const text = [
     enabled && folders.length > 0 && t('sync.folders', { folders: listOf(folders.map((f) => `${f}/`)) }),

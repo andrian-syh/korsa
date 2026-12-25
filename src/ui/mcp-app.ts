@@ -82,6 +82,7 @@ export function renderMcpAppHtml(): string {
   let activeTab = 'overview';
   let overview = null;
   let activeDoc = null;
+  const docs = new Map();
 
   const viewEl = document.getElementById('view');
   const metaEl = document.getElementById('meta');
@@ -234,7 +235,9 @@ export function renderMcpAppHtml(): string {
       const b = el('button', 'btn', f.relPath);
       b.addEventListener('click', async () => {
         try {
-          activeDoc = await callTool('korsa_app_doc_read', { path: f.relPath });
+          // Text that is not saved yet stays with its file while another one is open.
+          if (docs.get(f.relPath)?.draft === undefined) docs.set(f.relPath, await callTool('korsa_app_doc_read', { path: f.relPath }));
+          activeDoc = docs.get(f.relPath);
           renderFiles();
         } catch (e) {
           statusEl.textContent = 'Read failed: ' + e.message;
@@ -249,7 +252,7 @@ export function renderMcpAppHtml(): string {
     const ta = document.createElement('textarea');
     // Another tab or a refresh draws this again, so what was typed stays with the document.
     ta.value = activeDoc.draft ?? activeDoc.content ?? '';
-    ta.addEventListener('input', () => { activeDoc.draft = ta.value; });
+    ta.addEventListener('input', () => { activeDoc.draft = ta.value === activeDoc.content ? undefined : ta.value; });
     ta.setAttribute('aria-label', 'Contents of ' + activeDoc.path);
     const saveBtn = el('button', 'btn primary', 'Save');
     saveBtn.addEventListener('click', async () => {
@@ -266,10 +269,21 @@ export function renderMcpAppHtml(): string {
         statusEl.textContent = 'Not saved. ' + e.message;
       }
     });
+    const discardBtn = el('button', 'btn', 'Discard edits');
+    discardBtn.addEventListener('click', async () => {
+      try {
+        const path = activeDoc.path;
+        activeDoc = await callTool('korsa_app_doc_read', { path });
+        docs.set(path, activeDoc);
+        renderFiles();
+      } catch (e) {
+        statusEl.textContent = 'Read failed: ' + e.message;
+      }
+    });
     const openBtn = el('button', 'btn', 'Open File');
     openBtn.addEventListener('click', () => openInAuxPane(activeDoc.fileUri));
     const editor = el('div', 'card', null, [
-      el('div', 'row', null, [el('strong', '', activeDoc.path), saveBtn, openBtn]),
+      el('div', 'row', null, [el('strong', '', activeDoc.path), saveBtn, discardBtn, openBtn]),
       ta,
     ]);
     viewEl.replaceChildren(list, editor);

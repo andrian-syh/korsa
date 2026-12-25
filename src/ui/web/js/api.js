@@ -57,6 +57,15 @@ export async function mutate(method, path, body, options) {
   }
 }
 
+/** Listens only while the tab is visible, because a browser opens at most six connections to one address over all tabs. */
 export function subscribe(onEvent) {
-  new EventSource('/api/events').onmessage = onEvent;
+  let source;
+  const follow = () => {
+    source?.close();
+    if (document.hidden) return;
+    source = new EventSource('/api/events');
+    source.onmessage = onEvent;
+  };
+  document.addEventListener('visibilitychange', follow);
+  follow();
 }

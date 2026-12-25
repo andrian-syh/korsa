@@ -148,6 +148,35 @@ test('Every folder group of the Files page has a name, and every name has a grou
   assert.deepEqual([...folders].sort(), named.sort());
 });
 
+test('A waiting checkbox keeps the focus, and ignores input until its change is done', async () => {
+  const { onSwitch } = (await import(pathToFileURL(path.join(WEB_DIR, 'js', 'dom.js')).href)) as { onSwitch: (run: () => Promise<void>) => (event: { target: unknown }) => Promise<void> };
+  const attrs = new Set<string>();
+  const box = { checked: true, disabled: false, hasAttribute: (name: string) => attrs.has(name), setAttribute: (name: string) => attrs.add(name) };
+  let runs = 0;
+  const change = onSwitch(async () => { runs++; });
+  await change({ target: box });
+  box.checked = false;
+  await change({ target: box });
+  assert.deepEqual([runs, box.checked, box.disabled], [1, true, false]);
+});
+
+test('A hidden tab gives its live connection back', async (t) => {
+  const open = new Set<object>();
+  let changed = () => {};
+  const page = { hidden: false, addEventListener: (_name: string, run: () => void) => { changed = run; } };
+  Object.assign(globalThis, { document: page, EventSource: class { constructor() { open.add(this); } close() { open.delete(this); } } });
+  t.after(() => { for (const name of ['document', 'EventSource']) delete (globalThis as Record<string, unknown>)[name]; });
+  const { subscribe } = (await import(pathToFileURL(path.join(WEB_DIR, 'js', 'api.js')).href)) as { subscribe: (run: () => void) => void };
+  const sizes: number[] = [];
+  subscribe(() => {});
+  for (const hidden of [false, true, false]) {
+    page.hidden = hidden;
+    changed();
+    sizes.push(open.size);
+  }
+  assert.deepEqual(sizes, [1, 0, 1]);
+});
+
 test('Line diff rebuilds both versions exactly', async () => {
   const { lineDiff } = (await import(pathToFileURL(path.join(WEB_DIR, 'js', 'diff.js')).href)) as {
     lineDiff: (a: string, b: string) => Array<{ type: string; text: string }> | null;

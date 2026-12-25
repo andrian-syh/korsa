@@ -1,5 +1,5 @@
 import { get, mutate } from '../api.js';
-import { actionButton, crossfade, h, icon, notice, pageHead } from '../dom.js';
+import { actionButton, crossfade, h, icon, notice, onSwitch, pageHead } from '../dom.js';
 import { clock, harnessName } from '../format.js';
 import { errorText, has, rich, t } from '../i18n.js';
 
@@ -108,9 +108,7 @@ function openProjects({ key, value }, projects, app) {
 
 export function autostart({ enabled, available, problems }, app) {
   const key = 'autostart';
-  const toggle = async (event) => {
-    const box = event.target;
-    box.disabled = true;
+  const toggle = onSwitch(async (box) => {
     try {
       await mutate('POST', '/api/autostart', { enabled: box.checked });
       outcome.set(key, { text: t('files.savedAt', { time: clock() }) });
@@ -118,7 +116,7 @@ export function autostart({ enabled, available, problems }, app) {
       outcome.set(key, { failed: true, text: t('settings.failed', { reason: errorText(err) }) });
     }
     await app.redraw();
-  };
+  });
   return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
     h('legend', {}, t('settings.autostart')),
     h('p', { class: 'muted', id: `${key}-help` }, available ? t('settings.autostart.help') : rich('settings.autostart.temporary')),
