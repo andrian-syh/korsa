@@ -61,14 +61,15 @@ export async function cmdGit(args: ParsedArgs): Promise<number> {
   }
 
   if (sub === 'sync') {
+    const dryRun = boolFlag(args.flags, 'dry-run');
     const runs = await syncProviders({
       vaultDir,
       homeDir,
       device: defaultDeviceSlug(stringFlag(args.flags, 'device-id'), machine.deviceId),
       message: stringFlag(args.flags, 'summary'),
-      dryRun: boolFlag(args.flags, 'dry-run'),
+      dryRun,
     }, 'git');
-    return printRuns(runs, asJson);
+    return printRuns(runs, asJson, dryRun);
   }
 
   if (sub === 'check-commit') {

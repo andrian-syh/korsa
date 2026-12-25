@@ -20,14 +20,14 @@ import { openInBrowser } from './browser.js';
 const PROVIDER_NAMES = { gdrive: 'Google Drive', git: 'Git' } as const;
 
 /** Prints the outcome of each provider. Exits 1 when one failed or left a conflict, so a script notices. */
-export function printRuns(runs: readonly ProviderRun[], asJson: boolean): number {
+export function printRuns(runs: readonly ProviderRun[], asJson: boolean, dryRun: boolean): number {
   if (asJson) console.log(JSON.stringify(runs, null, 2));
   for (const { provider, report, error } of asJson ? [] : runs) {
     const name = PROVIDER_NAMES[provider];
     if (error) console.error(`${name}: ${error.message}`);
     if (!report) continue;
-    console.log(`${name}: ${report.sent.length} sent, ${report.received.length} received, ${report.merged.length} merged, ${report.conflicts.length} conflict(s).`);
-    for (const c of report.conflicts) console.warn(`CONFLICT ${c.relPath}: ${c.reason}. Run "korsa cloud resolve ${c.relPath} --keep local|remote".`);
+    console.log(`${name}${dryRun ? ' (dry run, nothing was changed)' : ''}: ${report.sent.length} sent, ${report.received.length} received, ${report.merged.length} merged, ${report.conflicts.length} conflict(s).`);
+    for (const c of report.conflicts) console.warn(`CONFLICT ${c.relPath}: ${c.reason}.${dryRun ? '' : ` Run "korsa cloud resolve ${c.relPath} --keep local|remote".`}`);
   }
   return runs.some((r) => r.error || r.report?.conflicts.length) ? 1 : 0;
 }
@@ -149,7 +149,8 @@ export async function cmdCloud(args: ParsedArgs): Promise<number> {
   }
 
   if (sub === 'sync') {
-    return printRuns(await syncProviders({ vaultDir, homeDir, device, dryRun: boolFlag(args.flags, 'dry-run') }), asJson);
+    const dryRun = boolFlag(args.flags, 'dry-run');
+    return printRuns(await syncProviders({ vaultDir, homeDir, device, dryRun }), asJson, dryRun);
   }
 
   if (sub === 'resolve') {

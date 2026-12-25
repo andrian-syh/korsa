@@ -60,6 +60,11 @@ test('A provider turns on only after its connection test, and the vault keeps wo
   git(gitHome, 'init', '-q', '--bare', bare);
   assert.equal(await runCli(['git', 'connect', bare, '--vault', vaultDir, '--home', d.homeDir]), 0);
   await enableProvider(d.ctx, 'git', true);
+  const printed = t.mock.method(console, 'log', () => {});
+  assert.equal(await runCli(['git', 'sync', '--dry-run', '--vault', vaultDir, '--home', d.homeDir]), 0);
+  assert.match(String(printed.mock.calls.at(-1)?.arguments[0]), /dry run, nothing was changed.*[1-9]\d* sent/);
+  printed.mock.restore();
+  assert.equal(git(bare, 'for-each-ref'), '');
   assert.equal(await runCli(['cloud', 'sync', '--vault', vaultDir, '--home', d.homeDir]), 0);
   assert.match(git(bare, 'ls-tree', '-r', '--name-only', 'main'), /korsa\.yaml/);
   fs.rmSync(bare, { recursive: true });

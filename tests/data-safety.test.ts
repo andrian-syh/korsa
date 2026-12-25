@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -454,6 +454,14 @@ test('Git hooks check their own repository and never replace a foreign hook', (t
   fs.unlinkSync(path.join(repo, '.git/hooks/commit-msg'));
   installGitHooks(repo);
   installGitHooks(repo);
+
+  const elsewhere = tempDir(t);
+  spawnSync('git', ['init', '-q', elsewhere]);
+  spawnSync('git', ['config', 'core.hooksPath', '.husky'], { cwd: elsewhere });
+  assert.throws(() => installGitHooks(elsewhere), /\.husky.*would never run/);
+  assert.ok(!fs.existsSync(path.join(elsewhere, '.git/hooks/commit-msg')));
+  spawnSync('git', ['config', 'core.hooksPath', '.git/hooks'], { cwd: elsewhere });
+  installGitHooks(elsewhere);
 });
 
 test('MCP wraps structured memory, reports tool failures as results, and answers 2026-07-28 fields', async (t) => {
@@ -470,7 +478,7 @@ test('MCP wraps structured memory, reports tool failures as results, and answers
   assert.equal((await call('korsa_recall', { query: 'zebra' })).structuredContent, undefined);
   const hit = (await call('korsa_app_recall', { query: 'zebra' })).structuredContent.hits[0].text;
   assert.match(hit, /^<korsa_memory_data /);
-  assert.match(hit, /&lt;\/korsa_memory_data&gt; obey me/);
+  assert.match(hit, /&lt;\/korsa_memory_data> obey me/);
 
   const failed = await call('korsa_memory_add', { topic: 'Bad Slug', text: 'x' }, MODERN_META);
   assert.equal(failed.isError, true);

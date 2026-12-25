@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -106,6 +106,9 @@ export function installGitHooks(vaultDir: string): { preCommit: string; commitMs
   if (!fs.existsSync(gitDir) || !fs.statSync(gitDir).isDirectory()) {
     throw new Error(`No .git directory found at "${gitDir}". Git is strictly optional in Korsa — initialize a Git repo first if you want Git hooks.`);
   }
+  // Git then ignores .git/hooks, and a guard there would never run.
+  const elsewhere = spawnSync('git', ['config', 'core.hooksPath'], { cwd: path.resolve(vaultDir), env: gitEnv(), encoding: 'utf8', windowsHide: true }).stdout?.trim();
+  if (elsewhere && path.resolve(vaultDir, elsewhere) !== path.join(gitDir, 'hooks')) throw new Error(`Git reads its hooks from "${elsewhere}" (core.hooksPath), so hooks in "${gitDir}" would never run. Call "korsa check" and "korsa git check-commit" from the hooks there, or unset core.hooksPath for this repository.`);
   const hooksDir = path.join(gitDir, 'hooks');
   fs.mkdirSync(hooksDir, { recursive: true });
   const preCommit = path.join(hooksDir, 'pre-commit');
