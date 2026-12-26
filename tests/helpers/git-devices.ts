@@ -57,6 +57,22 @@ export async function twoDevices(t: TestContext, sync: SyncProviderId[] = ['git'
   return { a, b, bare, remote: (rel: string) => git(bare, 'show', `main:${rel}`), log: () => git(bare, 'log', '--format=%s', 'main').split('\n') };
 }
 
+/** Lets one file arrive in a vault and then fails, as a full disk does. */
+export async function withFullDisk(vaultDir: string, run: () => Promise<unknown>): Promise<void> {
+  const rename = fs.renameSync;
+  let arrived = 0;
+  fs.renameSync = (from, to) => {
+    const rel = path.relative(vaultDir, String(to));
+    if (!rel.startsWith('..') && !rel.startsWith('.git') && ++arrived > 1) throw new Error('disk full');
+    rename(from, to);
+  };
+  try {
+    await run();
+  } finally {
+    fs.renameSync = rename;
+  }
+}
+
 export function vaultIdOf(vaultDir: string): string {
   return /id: (\S+)/.exec(fs.readFileSync(path.join(vaultDir, 'korsa.yaml'), 'utf8'))![1];
 }

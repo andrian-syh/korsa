@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadVaultConfig } from '../core/config.js';
+import { loadVaultConfig, parseVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
 import { atomicWriteFileSync, sha256 } from '../core/fs-atomic.js';
 import { keepVersions } from '../core/history.js';
@@ -13,7 +13,7 @@ import { mergeMemoryFile, refreshProjectCatalog } from '../core/memory.js';
 import { assertNoSymlinkEscape, detectCaseCollisions, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { isDerivedCatalogRelPath, isIgnoredName, isPlaneARelPath, isTextFile } from '../core/plane-a.js';
 import { assertNoSecrets, assertNoSecretsInBytes, findSecrets } from '../core/secrets.js';
-import { ownsVaultPath, planSync, type SyncPlan } from '../core/sync-plan.js';
+import { ownsVaultPath, planSync, VAULT_TIERS, type SyncPlan } from '../core/sync-plan.js';
 import type { KorsaVaultConfig } from '../core/types.js';
 import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
@@ -25,6 +25,9 @@ const NETWORK_TIMEOUT_MS = 120_000;
 const MIN_GIT = [2, 38] as const;
 const PUSH_ATTEMPTS = 3;
 const DELETED = 'deleted';
+/** Names the vault in its commits, because korsa.yaml can be with another provider. */
+const VAULT_TRAILER = 'Korsa-Vault';
+const EXECUTABLE_MODE = '100755';
 const SYMLINK_MODE = '120000';
 const SUBMODULE_MODE = '160000';
 
@@ -49,7 +52,7 @@ function git(cwd: string, args: readonly string[], { input, env, network = false
       windowsHide: true,
       timeout: network ? NETWORK_TIMEOUT_MS : LOCAL_TIMEOUT_MS,
       // Background work must fail with a reason instead of waiting for a password nobody sees.
-      env: { ...gitEnv(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...env },
+      env: { ...gitEnv(), LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', KORSA_SYNC: '1', ...env },
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -76,11 +79,14 @@ function git(cwd: string, args: readonly string[], { input, env, network = false
 
 function gitError(command: string, stderr: string): SyncError {
   const text = withoutPassword(stderr);
+  if (command === 'commit' && /failed to sign|cannot spawn \S*gpg|took too long/i.test(text)) {
+    return new SyncError('signing', `Git could not finish the commit, most likely because it signs commits and the key is locked or missing. Unlock the key, or run "git config commit.gpgsign false" in the vault folder. ${text}`);
+  }
   if (/could not resolve|unable to access|connection (timed out|refused|reset)|network is unreachable|took too long/i.test(text) && !/40[13]/.test(text)) {
     return new SyncError('offline', `Git cannot reach the remote: ${text}`);
   }
-  if (/authentication failed|could not read (username|password)|permission denied|terminal prompts disabled|repository not found|error: 40[13]/i.test(text)) {
-    return new SyncError('auth', `The remote refused the sign-in of Git. Sign in once with "git push" in a terminal, then try again. ${text}`);
+  if (/authentication failed|host key verification failed|could not read (username|password)|permission denied|terminal prompts disabled|repository not found|error: 40[13]/i.test(text)) {
+    return new SyncError('auth', `The remote refused the sign-in of Git. Run "git ls-remote" once in a terminal in the vault folder to sign in, then try again. ${text}`);
   }
   if (/does not appear to be a git repository|repository .* does not exist/i.test(text)) {
     return new SyncError('not-found', 'There is no Git repository at the saved address. Check the address and whether it was moved');
@@ -153,9 +159,10 @@ export async function checkGit(vaultDir: string, config: KorsaVaultConfig): Prom
   if (!fs.existsSync(path.join(dir, '.git'))) {
     throw new SyncError('no-repo', 'The vault is not a Git repository yet. Enter the address of your repository, or run "korsa git connect <url>"');
   }
+  // First, because it says why Git refuses a folder, such as one that belongs to another user.
+  const gitDir = await gitDirOf(dir);
   const head = await maybe(dir, ['symbolic-ref', '--short', 'HEAD']);
   if (head !== branch) throw new SyncError('wrong-branch', `The repository is on ${head ? `branch "${head}"` : 'no branch'}, and sync uses "${branch}"`);
-  const gitDir = path.resolve(dir, await text(dir, ['rev-parse', '--git-dir']));
   if (['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'].some((f) => fs.existsSync(path.join(gitDir, f)))) {
     throw new SyncError('unfinished', 'A merge or rebase is unfinished in this repository. Finish or abort it first');
   }
@@ -169,6 +176,8 @@ export async function checkGit(vaultDir: string, config: KorsaVaultConfig): Prom
   const found = await text(dir, [...(await sshOptions(dir)), 'ls-remote', '--heads', remote, ref], { network: true });
   return found ? found.split(/\s/)[0] : null;
 }
+
+const gitDirOf = async (dir: string): Promise<string> => path.resolve(dir, await text(dir, ['rev-parse', '--git-dir']));
 
 /** SSH asks on the terminal itself, so it gets its own switch, unless the user configured SSH. */
 async function sshOptions(dir: string): Promise<string[]> {
@@ -191,6 +200,8 @@ export interface GitSyncOptions {
   homeDir?: string;
   message?: string;
   dryRun?: boolean;
+  /** Replaces the plan that the settings of the vault give. */
+  plan?: SyncPlan;
 }
 
 interface Run {
@@ -239,7 +250,7 @@ export async function openForGit(vaultDir: string, config: KorsaVaultConfig): Pr
   if (!fs.existsSync(path.join(dir, '.git'))) return { waiting: [], left: [] };
   const plan = planSync(config.storage);
   const { remote, branch } = config.storage.providers.git;
-  const [index, tracking] = await Promise.all([text(dir, ['rev-parse', '--git-path', 'index']), revision(dir, `refs/remotes/${remote}/${branch}`)]);
+  const [index, bases, tracking] = await Promise.all([text(dir, ['rev-parse', '--git-path', 'index']), loadBases(dir), revision(dir, `refs/remotes/${remote}/${branch}`)]);
   // A fetch moves the remote branch before its files arrive here, so only the commit both sides share tells what this device changed.
   const shared = tracking && (await maybe(dir, ['merge-base', 'HEAD', tracking]));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-index-'));
@@ -259,7 +270,9 @@ export async function openForGit(vaultDir: string, config: KorsaVaultConfig): Pr
       list(...others),
       list(...others, '--ignored', '--', ...ownRoots(plan)),
     ]);
-    return { waiting: [...new Set([...known, ...untracked])], left: ignored.map((relPath) => ({ relPath, reason: 'ignored' })) };
+    // In a folder that Git just got, a missing file is one that did not arrive yet.
+    const waiting = [...new Set([...known, ...untracked])].filter((p) => bases?.[rootOf(p)] === undefined || fs.existsSync(path.join(dir, p)));
+    return { waiting, left: ignored.map((relPath) => ({ relPath, reason: 'ignored' })) };
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -290,21 +303,17 @@ interface Side {
   oid: string;
 }
 
-/** Result of merging two commits without touching a file: a tree, and the paths Git could not decide. */
+/** Result of merging two commits without touching a file: a tree, and the paths Git could not decide. Without a shared history, every file counts as new on both sides. */
 async function mergeTrees(dir: string, ours: string, theirs: string): Promise<{ tree: string; undecided: Map<string, { ours?: Side; theirs?: Side }> }> {
   // Without rename detection a renamed file is one removed and one added file, as in every other provider.
-  const { stdout, stderr, code } = await git(dir, ['-c', 'merge.renames=false', 'merge-tree', '--write-tree', '-z', '--no-messages', ours, theirs], { allow: [1, 128] });
-  if (code === 128) {
-    if (/unrelated histories/.test(stderr)) {
-      throw new SyncError('unrelated', 'This vault and the repository were started separately. To use the vault of the repository on this device, clone it and run "korsa setup --vault <folder>"');
-    }
-    throw gitError('merge-tree', stderr);
-  }
+  const { stdout } = await git(dir, ['-c', 'merge.renames=false', 'merge-tree', '--write-tree', '--allow-unrelated-histories', '-z', '--no-messages', ours, theirs], { allow: [1] });
   const [tree, ...entries] = fields(stdout);
   const undecided = new Map<string, { ours?: Side; theirs?: Side }>();
   for (const entry of entries) {
     const m = /^(\d+) ([a-f0-9]+) ([123])\t([\s\S]+)$/.exec(entry);
     if (!m) continue;
+    const clash = /^([\s\S]+)~[a-f0-9]{40,64}(?:_\d+)?$/.exec(m[4]);
+    if (clash) throw new SyncError('name-clash', `"${clash[1]}" is a file on one device and a folder on another. Rename or remove one of them, then sync again`);
     const sides = undecided.get(m[4]) ?? {};
     if (m[3] === '2') sides.ours = { mode: m[1], oid: m[2] };
     if (m[3] === '3') sides.theirs = { mode: m[1], oid: m[2] };
@@ -313,19 +322,110 @@ async function mergeTrees(dir: string, ours: string, theirs: string): Promise<{ 
   return { tree, undecided };
 }
 
-/** Writes decided files into a tree, through an index of its own. */
-async function editTree(dir: string, tree: string, decisions: ReadonlyMap<string, Side | null>): Promise<string> {
-  if (decisions.size === 0) return tree;
+/** Changes a tree through an index of its own, and returns the new tree. */
+async function changeTree(dir: string, tree: string, change: (env: Record<string, string>) => Promise<unknown>): Promise<string> {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-index-'));
   try {
     const env = { GIT_INDEX_FILE: path.join(temp, 'index') };
     await git(dir, ['read-tree', tree], { env });
-    const input = [...decisions].map(([p, side]) => (side ? `${side.mode} ${side.oid}\t${p}\0` : `0 ${'0'.repeat(tree.length)}\t${p}\0`)).join('');
-    await git(dir, ['update-index', '-z', '--add', '--index-info'], { env, input });
+    await change(env);
     return await text(dir, ['write-tree'], { env });
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
+}
+
+/** Writes decided files into a tree. */
+async function editTree(dir: string, tree: string, decisions: ReadonlyMap<string, Side | null>): Promise<string> {
+  if (decisions.size === 0) return tree;
+  const input = [...decisions].map(([p, side]) => (side ? `${side.mode} ${side.oid}\t${p}\0` : `0 ${'0'.repeat(tree.length)}\t${p}\0`)).join('');
+  return changeTree(dir, tree, (env) => git(dir, ['update-index', '-z', '--add', '--index-info'], { env, input }));
+}
+
+const listed = (files: readonly string[]) => files.map((p) => `${p}\0`).join('');
+const FROM_INPUT = ['--pathspec-from-file=-', '--pathspec-file-nul'];
+
+/** Puts files as they are on disk into an index. */
+async function stage(dir: string, files: readonly string[], env?: Record<string, string>): Promise<void> {
+  const present = files.filter((p) => fs.existsSync(path.join(dir, p)));
+  const gone = files.filter((p) => !present.includes(p));
+  if (present.length > 0) await git(dir, ['add', '-A', ...FROM_INPUT], { env, input: listed(present) });
+  // "git add" fails for a deleted file that is no longer in the index.
+  if (gone.length > 0) await git(dir, ['update-index', '--remove', '-z', '--stdin'], { env, input: listed(gone) });
+}
+
+const emptyTree = (dir: string) => text(dir, ['mktree'], { input: '' });
+const commitTree = (dir: string, tree: string, parents: readonly string[], message: string) =>
+  text(dir, ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', message]);
+const moveBranch = ({ dir, branch }: Run, next: string, head: string) =>
+  git(dir, ['update-ref', '-m', 'korsa: sync', `refs/heads/${branch}`, next, head || '0'.repeat(next.length)]);
+
+// --- Folders that change their owner ---
+
+/** For korsa.yaml and each folder that another provider owns: the last commit that this device and the remote shared when Git last owned it, or '' when it never did. */
+type Bases = Record<string, string>;
+
+const rootOf = (relPath: string): string => relPath.split('/')[0];
+const pick = (bases: Bases, wanted: (root: string) => boolean): Bases => Object.fromEntries(Object.entries(bases).filter(([root]) => wanted(root)));
+
+/** Lies in the repository, because a copy of the vault has files and commits of its own. */
+const basesFile = async (dir: string) => path.join(await gitDirOf(dir), 'korsa-folders.json');
+
+async function loadBases(dir: string): Promise<Bases | null> {
+  const file = await basesFile(dir);
+  if (!fs.existsSync(file)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as Bases;
+  } catch {
+    return null;
+  }
+}
+
+const saveBases = async (dir: string, bases: Bases) => atomicWriteFileSync(await basesFile(dir), `${JSON.stringify(bases, null, 2)}\n`);
+
+/**
+ * Merges the files here into folders that Git owns again. Commits of other devices moved HEAD on while another
+ * provider wrote these files, so a plain commit would put older files over newer ones. The merge starts from
+ * the last version both had, and without one every difference becomes a union or a conflict.
+ */
+async function takeOver(run: Run, head: string, bases: Bases, files: readonly string[], message: readonly string[]): Promise<MergeOutcome & { sent: string[] }> {
+  const { dir } = run;
+  const before = new Map<string, Side | null>();
+  for (const [root, commit] of Object.entries(bases)) {
+    const from = (commit && (await revision(dir, `${commit}^{tree}`))) || (await emptyTree(dir));
+    const raw = fields((await git(dir, ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--full-index', from, head, '--', root])).stdout);
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const [mode, , oid] = raw[i].slice(1).split(' ');
+      before.set(raw[i + 1], /^0+$/.test(oid) ? null : { mode, oid });
+    }
+  }
+  const headTree = await revision(dir, `${head}^{tree}`);
+  const local = await changeTree(dir, headTree, (env) => stage(dir, files, env));
+  // Commits that no branch keeps give the merge its starting point.
+  const base = await commitTree(dir, await editTree(dir, headTree, before), [], 'base');
+  const { tree, merged, conflicts } = await decide(run, await commitTree(dir, local, [base], 'here'), await commitTree(dir, headTree, [base], 'git'));
+  if (conflicts.length > 0) return { head, sent: [], received: [], merged: [], conflicts };
+  await stage(dir, files);
+  const received = (await checkOut(run, local, tree)).filter((p) => !merged.includes(p));
+  if (tree === headTree) return { head, sent: [], received, merged, conflicts };
+  const next = await text(dir, ['commit-tree', tree, '-p', head, ...message.flatMap((m) => ['-m', m])]);
+  await moveBranch(run, next, head);
+  const sent = fields((await git(dir, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', head, next])).stdout).filter((p) => !merged.includes(p));
+  return { head: next, sent, received, merged, conflicts };
+}
+
+/** Whether every file that Git has for this vault is missing here. That is a lost folder and never a wish to delete the vault. */
+async function lostEveryFile({ dir, plan }: Run, head: string): Promise<boolean> {
+  const tracked = fields((await git(dir, ['ls-tree', '-r', '-z', '--name-only', head])).stdout).filter((p) => p !== 'korsa.yaml' && isOwn(plan, p));
+  return tracked.length > 0 && !tracked.some((p) => fs.existsSync(path.join(dir, p)));
+}
+
+/** A repository without a shared history may join only when nothing says that it holds another vault. */
+async function assertSameVault({ dir, vaultId }: Run, theirs: string): Promise<void> {
+  const settings = await maybe(dir, ['show', `${theirs}:korsa.yaml`]);
+  const signed = await maybe(dir, ['log', '-1', `--grep=^${VAULT_TRAILER}: `, `--format=%(trailers:key=${VAULT_TRAILER},valueonly)`, theirs]);
+  const other = [settings && parseVaultConfig(settings).vault.id, signed].find((id) => id && id !== vaultId);
+  if (other) throw new SyncError('unrelated', `The repository holds another vault (${other}). Use an empty repository for this one, or copy korsa.yaml of the other vault into an empty folder and run "korsa setup --vault <folder>" to open that one here`);
 }
 
 interface MergeOutcome {
@@ -335,12 +435,10 @@ interface MergeOutcome {
   conflicts: ConflictRecord[];
 }
 
-async function mergeRemote(run: Run, head: string, theirs: string): Promise<MergeOutcome> {
+/** Merges two commits. Memory files merge by themselves, and every other double change is recorded as a conflict. */
+async function decide(run: Run, ours: string, theirs: string): Promise<{ tree: string; merged: string[]; conflicts: ConflictRecord[] }> {
   const { dir, homeDir, vaultId, plan } = run;
-  const none = { received: [], merged: [], conflicts: [] };
-  if (head === theirs || (await git(dir, ['merge-base', '--is-ancestor', theirs, head], { allow: [1] })).code === 0) return { head, ...none };
-
-  const { tree, undecided } = await mergeTrees(dir, head, theirs);
+  const { tree, undecided } = await mergeTrees(dir, ours, theirs);
   const known = new Map(loadConflicts(vaultId, homeDir).filter((c) => c.provider === 'git').map((c) => [c.relPath, c]));
   const rejected = loadSyncStatus(vaultId, homeDir).git?.rejected ?? {};
   const decisions = new Map<string, Side | null>();
@@ -374,20 +472,34 @@ async function mergeRemote(run: Run, head: string, theirs: string): Promise<Merg
       localSha256: local ? sha256(local) : '', remoteId, remote, homeDir,
     }));
   }
-  if (conflicts.length > 0) return { head, received: [], merged: [], conflicts };
+  return { tree: conflicts.length > 0 ? tree : await editTree(dir, tree, decisions), merged, conflicts };
+}
 
-  const result = await editTree(dir, tree, decisions);
-  const received = await checkOut(run, head, result);
-  const isFastForward = (await git(dir, ['merge-base', '--is-ancestor', head, theirs], { allow: [1] })).code === 0;
-  const next = isFastForward ? theirs : await text(dir, ['commit-tree', result, '-p', head, '-p', theirs, '-m', 'chore(korsa): merge vault changes']);
-  await git(dir, ['update-ref', '-m', 'korsa: sync', `refs/heads/${run.branch}`, next, head]);
+async function mergeRemote(run: Run, head: string, theirs: string): Promise<MergeOutcome> {
+  const { dir } = run;
+  const none = { received: [], merged: [], conflicts: [] };
+  const isAncestor = async (a: string, b: string) => (await git(dir, ['merge-base', '--is-ancestor', a, b], { allow: [1] })).code === 0;
+  if (!head) {
+    await assertSameVault(run, theirs);
+    const received = await checkOut(run, await emptyTree(dir), await revision(dir, `${theirs}^{tree}`));
+    await moveBranch(run, theirs, head);
+    return { ...none, head: theirs, received };
+  }
+  if (head === theirs || (await isAncestor(theirs, head))) return { head, ...none };
+  if (!(await maybe(dir, ['merge-base', head, theirs]))) await assertSameVault(run, theirs);
+
+  const { tree, merged, conflicts } = await decide(run, head, theirs);
+  if (conflicts.length > 0) return { ...none, head, conflicts };
+  const received = await checkOut(run, head, tree);
+  const next = (await isAncestor(head, theirs)) ? theirs : await commitTree(dir, tree, [head, theirs], 'chore(korsa): merge vault changes');
+  await moveBranch(run, next, head);
   return { head: next, received: received.filter((p) => !merged.includes(p)), merged, conflicts: [] };
 }
 
 /** Brings the working tree and the index from one commit to a tree. Checks everything before the first write. */
 async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string): Promise<string[]> {
   const raw = fields((await git(dir, ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--full-index', from, tree])).stdout);
-  const changes: Array<{ relPath: string; abs: string; oldOid?: string; newOid?: string }> = [];
+  const changes: Array<{ relPath: string; abs: string; mode: string; oldOid?: string; newOid?: string }> = [];
   for (let i = 0; i + 1 < raw.length; i += 2) {
     const [, mode, oldOid, newOid] = raw[i].slice(1).split(' ');
     const relPath = raw[i + 1];
@@ -398,7 +510,7 @@ async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string)
     const abs = resolveInside(dir, relPath, 'Vault sync file');
     assertNoSymlinkEscape(dir, abs, 'Vault sync file');
     const oid = (value: string) => (/^0+$/.test(value) ? undefined : value);
-    changes.push({ relPath, abs, oldOid: oid(oldOid), newOid: oid(newOid) });
+    changes.push({ relPath, abs, mode, oldOid: oid(oldOid), newOid: oid(newOid) });
   }
   const blobs = await readBlobs(dir, changes.flatMap((c) => [c.oldOid, c.newOid].filter((oid) => oid !== undefined)));
   const blob = (oid: string | undefined) => (oid === undefined ? null : blobs.get(oid)!);
@@ -441,6 +553,8 @@ async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string)
     keepVersions({ vaultDir: dir, homeDir }, writes.flatMap((w) => (w.current && isPlaneARelPath(w.relPath) ? [{ relPath: w.relPath, content: w.current }] : [])));
     for (const { abs, content } of writes) if (!content) removeWithEmptyFolders(dir, abs);
     for (const { abs, content } of writes) if (content) atomicWriteFileSync(abs, content);
+    // Without its mode a script would count as changed here, and the devices would send it back and forth.
+    if (process.platform !== 'win32') for (const { abs, mode, newOid } of changes) if (newOid) setExecutable(abs, mode === EXECUTABLE_MODE);
     return null;
   });
   if (changedSince !== null) {
@@ -449,6 +563,12 @@ async function checkOut({ dir, homeDir, plan }: Run, from: string, tree: string)
   }
   await git(dir, ['update-index', '-q', '--refresh'], { allow: [1] });
   return writes.map((w) => w.relPath);
+}
+
+function setExecutable(abs: string, on: boolean): void {
+  const { mode } = fs.statSync(abs);
+  // Whoever may read the file may then run it, as after a checkout by Git.
+  fs.chmodSync(abs, on ? mode | ((mode & 0o444) >> 2) : mode & ~0o111);
 }
 
 function isSameFile(a: string, b: string): boolean {
@@ -486,9 +606,10 @@ async function assertNoSecretsInCommits(dir: string, range: string[]): Promise<v
 export async function syncWithGit(options: GitSyncOptions): Promise<GitSyncReport> {
   const dir = path.resolve(options.vaultDir);
   const config = loadVaultConfig(dir);
-  const plan = planSync(config.storage);
+  const plan = options.plan ?? planSync(config.storage);
   if (!plan.active.includes('git')) throw new SyncError('off', 'Git sync is off. Turn it on with "korsa config set storage.providers.git.enabled true".');
   const message = commitMessage(config, options.message);
+  const signed = [message, `${VAULT_TRAILER}: ${config.vault.id}`];
   const { remote, branch } = config.storage.providers.git;
   const run: Run = { dir, homeDir: options.homeDir, vaultId: config.vault.id, plan, remote, branch };
   const tracking = `refs/remotes/${remote}/${branch}`;
@@ -496,32 +617,51 @@ export async function syncWithGit(options: GitSyncOptions): Promise<GitSyncRepor
   const unlock = acquireSyncLock(run.vaultId, options.homeDir);
   try {
     let remoteHead = await checkGit(dir, config);
-    const changed = await changedFiles(run);
-    if (options.dryRun) return { sent: changed, received: [], merged: [], conflicts: [], message };
+    const all = await changedFiles(run);
+    let head = await revision(dir, 'HEAD');
 
+    // Before anything moves HEAD, note what this device has of the folders that another provider owns.
+    const known = await loadBases(dir);
+    const bases: Bases = { ...known };
+    const owned = ownRoots(plan);
+    // Not HEAD: a commit that never reached the remote is an edit of this device, which a merge has to see.
+    const shared = known && head ? await maybe(dir, ['merge-base', 'HEAD', tracking]) : '';
+    for (const root of [...VAULT_TIERS, 'korsa.yaml']) if (!owned.includes(root)) bases[root] ??= shared;
+    // Saved below, so that a restore that stops halfway goes on instead of sending the rest as deleted.
+    if (head && (await lostEveryFile(run, head))) for (const folder of plan.folders.git) bases[folder] = '';
+    const taken = head ? pick(bases, (root) => owned.includes(root)) : {};
+    const isTaken = (p: string) => taken[rootOf(p)] !== undefined;
+    if (options.dryRun) return { sent: all.filter((p) => !isTaken(p) || fs.existsSync(path.join(dir, p))), received: [], merged: [], conflicts: [], message };
+    await saveBases(dir, bases);
+
+    const changed = all.filter((p) => !isTaken(p));
     let sent: string[] = [];
     if (changed.length > 0) {
-      const listed = (files: string[]) => ({ input: files.map((p) => `${p}\0`).join('') });
-      const present = changed.filter((p) => fs.existsSync(path.join(dir, p)));
-      const gone = changed.filter((p) => !present.includes(p));
-      const fromInput = ['--pathspec-from-file=-', '--pathspec-file-nul'];
-      if (present.length > 0) await git(dir, ['add', '-A', ...fromInput], listed(present));
-      // "git add" fails for a deleted file that is no longer in the index.
-      if (gone.length > 0) await git(dir, ['update-index', '--remove', '-z', '--stdin'], listed(gone));
+      await stage(dir, changed);
       // Line ends that Git converts, or a new file that was staged and then deleted, leave nothing to commit.
       const staged = new Set(fields((await git(dir, ['diff', '--cached', '--name-only', '--no-renames', '-z'])).stdout));
       sent = changed.filter((p) => staged.has(p));
       // --only leaves whatever the user staged outside these files out of the commit, and staged.
-      if (sent.length > 0) await git(dir, ['commit', '-q', '--only', '-m', message, ...fromInput], listed(sent));
+      if (sent.length > 0) await git(dir, ['commit', '-q', '--only', ...signed.flatMap((m) => ['-m', m]), ...FROM_INPUT], { input: listed(sent) });
+      head = await revision(dir, 'HEAD');
     }
-    let head = await revision(dir, 'HEAD');
     const report: GitSyncReport = { sent, received: [], merged: [], conflicts: [], message };
+    if (all.some(isTaken)) {
+      const outcome = await takeOver(run, head, taken, all.filter(isTaken), signed);
+      report.conflicts = outcome.conflicts;
+      saveConflicts(run.vaultId, 'git', outcome.conflicts, options.homeDir);
+      if (outcome.conflicts.length > 0) return report;
+      head = outcome.head;
+      report.sent.push(...outcome.sent);
+      report.received.push(...outcome.received);
+      report.merged.push(...outcome.merged);
+    }
+    await saveBases(dir, pick(bases, (root) => !owned.includes(root)));
 
     for (let attempt = 1; ; attempt++) {
       if (remoteHead) {
         await git(dir, [...(await sshOptions(dir)), 'fetch', '-q', '--no-tags', remote, `+refs/heads/${branch}:${tracking}`], { network: true });
         const theirs = await revision(dir, tracking);
-        if (!head) throw new SyncError('unrelated', 'This vault has nothing to commit yet, and the repository already has a history. Clone it instead');
         const outcome = await mergeRemote(run, head, theirs);
         report.conflicts = outcome.conflicts;
         saveConflicts(run.vaultId, 'git', outcome.conflicts, options.homeDir);

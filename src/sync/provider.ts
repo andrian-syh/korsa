@@ -9,10 +9,11 @@ import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '.
 import { assertNoSecretsInBytes } from '../core/secrets.js';
 import { changeSetting } from '../core/settings-store.js';
 import { compareAscii } from '../core/sort.js';
-import { ownsVaultPath, planSync } from '../core/sync-plan.js';
+import { ownsVaultPath, planSync, settingsOnly, SYNC_PROVIDER_IDS, type SyncPlan } from '../core/sync-plan.js';
 import type { KorsaVaultConfig, SyncProviderId } from '../core/types.js';
 import { removeVaultFile } from '../core/vault-doc.js';
 import { withVaultLock } from '../core/vault-lock.js';
+import { noteWriter } from '../core/writers.js';
 import { GoogleDriveClient } from './gdrive-api.js';
 import { openForDrive, resolveDriveConflict, syncVaultWithGoogleDrive } from './gdrive-engine.js';
 import { getValidAccessToken, loadStoredDriveAuth, scopeForDriveSpace, type OAuthFetchLike } from './gdrive-oauth.js';
@@ -40,7 +41,8 @@ export interface SyncReport {
 interface SyncProvider {
   /** Proves that a sync could run now, over the network, and changes nothing. */
   check: (ctx: SyncContext, config: KorsaVaultConfig) => Promise<unknown>;
-  sync: (ctx: SyncContext) => Promise<SyncReport>;
+  /** `plan` replaces the one that the settings of the vault give. */
+  sync: (ctx: SyncContext, plan?: SyncPlan) => Promise<SyncReport>;
   /** Compares the files here with the last sync, without asking the network. */
   open: (ctx: SyncContext, config: KorsaVaultConfig) => OpenFiles | Promise<OpenFiles>;
   resolve: (ctx: SyncContext, conflict: ConflictRecord, keep: 'local' | 'remote') => Promise<unknown>;
@@ -64,8 +66,8 @@ function driveClient(ctx: SyncContext, config: KorsaVaultConfig): GoogleDriveCli
 const PROVIDERS: Record<SyncProviderId, SyncProvider> = {
   gdrive: {
     check: (ctx, config) => driveClient(ctx, config).getStartPageToken(),
-    sync: async (ctx) => {
-      const r = await syncVaultWithGoogleDrive({ ...ctx, client: driveClient(ctx, loadVaultConfig(ctx.vaultDir)) });
+    sync: async (ctx, plan) => {
+      const r = await syncVaultWithGoogleDrive({ ...ctx, plan, client: driveClient(ctx, loadVaultConfig(ctx.vaultDir)) });
       return { sent: [...r.uploaded, ...r.trashedRemote], received: [...r.downloaded, ...r.trashedLocal], merged: r.autoMerged, conflicts: r.conflicts };
     },
     open: ({ vaultDir, homeDir }, config) => openForDrive(vaultDir, config, homeDir),
@@ -73,7 +75,7 @@ const PROVIDERS: Record<SyncProviderId, SyncProvider> = {
   },
   git: {
     check: (ctx, config) => checkGit(ctx.vaultDir, config),
-    sync: (ctx) => syncWithGit(ctx),
+    sync: (ctx, plan) => syncWithGit({ ...ctx, plan }),
     open: ({ vaultDir }, config) => openForGit(vaultDir, config),
     resolve: async (ctx, conflict, keep) => {
       const unlock = acquireSyncLock(conflict.vaultId, ctx.homeDir);
@@ -176,19 +178,77 @@ export async function syncProviders(ctx: SyncContext, only?: SyncProviderId): Pr
 async function runProviders(ctx: SyncContext, vaultId: string, providers: readonly SyncProviderId[]): Promise<ProviderRun[]> {
   const runs: ProviderRun[] = [];
   for (const provider of providers) {
+    // The provider before this one can have brought settings that turn it off.
+    if (runs.length > 0 && !planSync(loadVaultConfig(ctx.vaultDir).storage).active.includes(provider)) continue;
     const at = new Date().toISOString();
+    const ownsSettings = !ctx.dryRun && planSync(loadVaultConfig(ctx.vaultDir).storage).settings === provider;
     try {
       const report = await PROVIDERS[provider].sync(ctx);
       if (!ctx.dryRun) updateSyncStatus(vaultId, provider, { lastSyncedAt: at, lastError: undefined }, ctx.homeDir);
+      if (!ctx.dryRun) {
+        const arrived = [...report.received, ...report.merged].map((relPath) => ({ relPath, abs: path.join(ctx.vaultDir, relPath) }));
+        noteWriter({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir }, `sync:${provider}`, arrived.map(({ relPath, abs }) => ({ relPath, content: fs.existsSync(abs) ? fs.readFileSync(abs) : null })));
+      }
+      if (ownsSettings && report.conflicts.length === 0) noteSettings(ctx, vaultId, provider, settingsSha(ctx));
       runs.push({ provider, report });
     } catch (err) {
       const error = describe(err);
+      if (ownsSettings && error.code === ALL_BUT_LARGE) noteSettings(ctx, vaultId, provider, settingsSha(ctx));
       // A second run that finds the first still busy says nothing about the provider.
       if (!ctx.dryRun && error.code !== 'busy') updateSyncStatus(vaultId, provider, { lastError: { ...error, at } }, ctx.homeDir);
       runs.push({ provider, error });
     }
   }
+  if (!ctx.dryRun) await handOverSettings(ctx, vaultId, runs);
   return runs;
+}
+
+const settingsSha = ({ vaultDir }: SyncContext): string => sha256(fs.readFileSync(path.join(vaultDir, 'korsa.yaml'), 'utf8'));
+
+/** Remembers which korsa.yaml a provider has from this vault folder, or forgets it. */
+function noteSettings(ctx: SyncContext, vaultId: string, provider: SyncProviderId, sha: string | undefined): void {
+  const settings = { ...loadSyncStatus(vaultId, ctx.homeDir)[provider]?.settings, [path.resolve(ctx.vaultDir)]: sha };
+  updateSyncStatus(vaultId, provider, { settings: JSON.parse(JSON.stringify(settings)) as Record<string, string> }, ctx.homeDir);
+}
+
+/** Code of a sync that left only files behind that are too large. */
+const ALL_BUT_LARGE = 'too-large';
+/** Codes of a provider that was taken away for good, and not only for a while. */
+const GONE = ['signed-out', 'no-repo', 'no-remote', 'not-found'];
+
+/**
+ * Sends korsa.yaml once more to the provider that had it before. The other devices still look there, and
+ * would otherwise never learn that a folder has a new owner.
+ */
+async function handOverSettings(ctx: SyncContext, vaultId: string, runs: ProviderRun[]): Promise<void> {
+  const plan = planSync(loadVaultConfig(ctx.vaultDir).storage);
+  const status = loadSyncStatus(vaultId, ctx.homeDir);
+  const had = (provider: SyncProviderId) => status[provider]?.settings?.[path.resolve(ctx.vaultDir)];
+  const current = settingsSha(ctx);
+  // The new owner has to hold them first, or the other devices would move to a place that is still empty.
+  if (!plan.settings || had(plan.settings) !== current) return;
+  for (const provider of SYNC_PROVIDER_IDS) {
+    if (provider === plan.settings || had(provider) === undefined) continue;
+    const forget = () => noteSettings(ctx, vaultId, provider, undefined);
+    if (had(provider) === current) {
+      forget();
+      continue;
+    }
+    const earlier = runs.find((r) => r.provider === provider);
+    // An open conflict comes first: this short sync would settle the other files without asking.
+    if ((earlier?.error && earlier.error.code !== ALL_BUT_LARGE) || loadConflicts(vaultId, ctx.homeDir).some((c) => c.provider === provider)) continue;
+    try {
+      const report = await PROVIDERS[provider].sync(ctx, settingsOnly(provider));
+      if (report.conflicts.length === 0) forget();
+      if (earlier?.report) for (const key of ['sent', 'received', 'merged'] as const) earlier.report[key].push(...report[key]);
+      if (earlier?.report) earlier.report.conflicts.push(...report.conflicts);
+      else runs.push({ provider, report });
+    } catch (err) {
+      const { code, message } = describe(err);
+      if (!plan.active.includes(provider) && GONE.includes(code)) forget();
+      if (code !== 'busy') runs.push({ provider, error: { code, message: `Devices that still sync here do not know the new sync settings. ${message}` } });
+    }
+  }
 }
 
 /** Throws a SyncError with the reason when the provider could not sync now. */

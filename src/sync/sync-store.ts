@@ -41,6 +41,8 @@ export interface ProviderStatus {
   lastError?: { code: string; message: string; at: string };
   /** Git blobs a person rejected in favor of the local file, by path. */
   rejected?: Record<string, string>;
+  /** Hash of the korsa.yaml that this provider last had, by vault folder, because a copy of the vault shares this file. */
+  settings?: Record<string, string>;
 }
 
 /** What a provider still has to send from this device, and what it never sends and why. */

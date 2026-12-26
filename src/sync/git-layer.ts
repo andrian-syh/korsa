@@ -24,6 +24,8 @@ export function generatePreCommitHook(): string {
     '#!/bin/sh',
     '# Managed by Korsa (optional Git guard — blocks secrets & budget drift)',
     'set -eu',
+    '# A sync scans for secrets itself, and agent files that are not written yet must not stop it.',
+    '[ -z "${KORSA_SYNC:-}" ] || exit 0',
     'if command -v korsa >/dev/null 2>&1; then',
     '  korsa check --vault "$(git rev-parse --show-toplevel)"',
     'fi',

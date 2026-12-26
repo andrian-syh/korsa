@@ -322,12 +322,14 @@ export async function syncVaultWithGoogleDrive(options: {
   homeDir?: string;
   dryRun?: boolean;
   concurrency?: number;
+  /** Replaces the plan that the settings of the vault give. */
+  plan?: SyncPlan;
 }): Promise<DriveSyncSummary> {
   const resolvedVault = path.resolve(options.vaultDir);
   const config = loadVaultConfig(resolvedVault);
   const vaultId = config.vault.id;
   if (!vaultId) throw new Error('Google Drive sync requires a stable vault.id in korsa.yaml');
-  const plan = planSync(config.storage);
+  const plan = options.plan ?? planSync(config.storage);
   if (!plan.active.includes('gdrive')) {
     throw new SyncError('off', 'Google Drive sync is off. Turn it on with "korsa config set storage.providers.gdrive.enabled true".');
   }
@@ -476,6 +478,11 @@ export async function syncVaultWithGoogleDrive(options: {
     const lostOneSide =
       tracked.length > 0 && (!tracked.some((p) => localFiles.has(p)) || !tracked.some((p) => remoteByPath.has(p)));
     const baseFiles: Record<string, SyncStateEntry> = lostOneSide ? {} : prevState.files;
+    if (lostOneSide) {
+      // A restore that stops halfway starts over with the full list, and never takes the rest for deleted.
+      for (const p of tracked) delete nextState.files[p];
+      prevState.startPageToken = undefined;
+    }
 
     // Step 3: Classify actions across union of local, remote, and previously synced paths.
     const allPaths = [...new Set([...localFiles.keys(), ...remoteByPath.keys(), ...Object.keys(prevState.files)])].sort(
@@ -746,7 +753,7 @@ export async function syncVaultWithGoogleDrive(options: {
       completedCleanly = true;
     }
     if (tooLarge.length > 0) {
-      throw new SyncError('failed', `Everything else is synced, but these files are larger than the 5 MB that Drive sync can send: ${tooLarge.sort(compareAscii).join(', ')}`);
+      throw new SyncError('too-large', `Everything else is synced, but these files are larger than the 5 MB that Drive sync can send: ${tooLarge.sort(compareAscii).join(', ')}`);
     }
 
     summary.uploaded.sort(compareAscii);

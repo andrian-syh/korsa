@@ -27,7 +27,7 @@ export interface FileVersion {
 const keyOf = (text: string) => sha256(text).slice(0, 24);
 
 /** Keyed by folder and not by vault.id, because history must work while korsa.yaml cannot be read. */
-function vaultHistoryDir(ctx: HistoryContext): string {
+export function vaultHistoryDir(ctx: HistoryContext): string {
   const root = path.resolve(ctx.vaultDir);
   return path.join(resolvePlaneBPaths({ homeDir: ctx.homeDir }).historyDir, keyOf(process.platform === 'win32' ? root.toLowerCase() : root));
 }
