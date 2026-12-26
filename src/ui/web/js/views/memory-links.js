@@ -27,8 +27,9 @@ export const loadLinks = (ref) =>
 
 const short = (text) => {
   // A drawing has one font, so the marks around code would only take space.
-  const chars = [...text.replaceAll('`', '')];
-  return chars.length > MAX_CHARS ? `${chars.slice(0, MAX_CHARS - 1).join('')}…` : text;
+  const plain = text.replaceAll('`', '');
+  const chars = [...plain];
+  return chars.length > MAX_CHARS ? `${chars.slice(0, MAX_CHARS - 1).join('')}…` : plain;
 };
 
 function box(node, x, y, note, isCenter) {

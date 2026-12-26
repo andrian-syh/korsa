@@ -414,10 +414,10 @@ async function takeOver(run: Run, head: string, bases: Bases, files: readonly st
   return { head: next, sent, received, merged, conflicts };
 }
 
-/** Whether every file that Git has for this vault is missing here. That is a lost folder and never a wish to delete the vault. */
+/** Whether every file that Git has for this vault is missing here. That is a lost folder and never a wish to delete the vault. A single file can be deleted on purpose. */
 async function lostEveryFile({ dir, plan }: Run, head: string): Promise<boolean> {
   const tracked = fields((await git(dir, ['ls-tree', '-r', '-z', '--name-only', head])).stdout).filter((p) => p !== 'korsa.yaml' && isOwn(plan, p));
-  return tracked.length > 0 && !tracked.some((p) => fs.existsSync(path.join(dir, p)));
+  return tracked.length > 1 && !tracked.some((p) => fs.existsSync(path.join(dir, p)));
 }
 
 /** A repository without a shared history may join only when nothing says that it holds another vault. */
@@ -684,7 +684,8 @@ export async function syncWithGit(options: GitSyncOptions): Promise<GitSyncRepor
         remoteHead = await checkGit(dir, config);
       }
     }
-    updateSyncStatus(run.vaultId, 'git', { rejected: {} }, options.homeDir);
+    // A sync of the settings alone has not merged the files these choices are about.
+    if (!options.plan) updateSyncStatus(run.vaultId, 'git', { rejected: {} }, options.homeDir);
     for (const project of new Set([...report.received, ...report.merged].flatMap((p) => /^projects\/([^/]+)\//.exec(p)?.[1] ?? []))) {
       // The last file of a project may just have been removed.
       if (fs.existsSync(path.join(dir, 'projects', project))) refreshProjectCatalog(dir, project);

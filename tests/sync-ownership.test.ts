@@ -245,6 +245,15 @@ describe('Folders with a new owner', { concurrency: 4 }, () => {
     for (const rel of [PROFILE, RULE, 'shared/rules/team.md']) assert.equal(b.read(rel), a.read(rel));
   });
 
+  test('The only file in the folders of Git can be deleted', async (t) => {
+    const { a, b, hybrid } = pair(t);
+    await hybrid({ 'folders.skills': 'gdrive' });
+    a.rm('shared/rules/team.md');
+    await a.ok();
+    await b.ok();
+    assert.deepEqual([a, b].map((d) => d.has('shared/rules/team.md')), [false, false]);
+  });
+
   test('A provider that is gone is told nothing, says so once, and stops nothing', async (t) => {
     const { a, hybrid } = pair(t);
     await hybrid();
