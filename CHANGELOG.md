@@ -4,14 +4,14 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
-## [Unreleased]
+## [1.0.0-beta.10] - 2026-12-26
 
 ### Added
 
 - The **Changes** page shows what agents, other devices, and other programs changed in the vault since you last looked, with the writer, the time, and the differences. A change of a rule, skill, or other file can be undone there. `korsa changes` lists the same in a terminal.
 - **Connections** on the Memory page shows what an entry mentions, what mentions it, and what it replaced, as a small map and as a list. Select an entry to go on from there. The links come from references in the text, such as `auth#a1b2c3`, the ID of a decision, or a file path.
 - Overview and `korsa budget` show how many tokens korsa adds to the start of a session of each agent, and what a memory search adds.
-- A new device joins a vault with a copy of `korsa.yaml`, for Google Drive, Git, and both. [Add another device](INSTALL.md#add-another-device) lists the steps.
+- A new device joins a vault with a copy of `korsa.yaml`, for Google Drive, Git, and both. [Add another device](https://github.com/andrian-syh/korsa/blob/main/INSTALL.md#add-another-device) lists the steps.
 - `korsa git connect` and Git sync accept a repository that already holds this vault, or only files such as a README. Files that differ become conflicts. A repository of another vault is still refused.
 
 ### Changed
@@ -287,6 +287,7 @@ The first public release. [Beta status](README.md#beta-status) lists what has no
 - The dashboard answers only on this device, to browsers that opened a one-time link, with a token for every change and a strict Content Security Policy.
 - The Google sign-in is stored outside the vault, readable only by your user on Linux and macOS.
 
+[1.0.0-beta.10]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.9...v1.0.0-beta.10
 [1.0.0-beta.9]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.8...v1.0.0-beta.9
 [1.0.0-beta.8]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.7...v1.0.0-beta.8
 [1.0.0-beta.7]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.6...v1.0.0-beta.7

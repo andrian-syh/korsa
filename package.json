@@ -1,6 +1,6 @@
 {
   "name": "@andrian-syh/korsa",
-  "version": "1.0.0-beta.9",
+  "version": "1.0.0-beta.10",
   "description": "One plain-text source for the rules, skills, and memory that your AI coding agents read.",
   "license": "MIT",
   "type": "module",
