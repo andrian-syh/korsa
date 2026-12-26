@@ -7,6 +7,7 @@ import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '.
 import { isAlias, isDerivedCatalogRelPath, isIgnoredName, isPlaneARelPath } from './plane-a.js';
 import { assertNoSecretsInBytes } from './secrets.js';
 import { withVaultLock } from './vault-lock.js';
+import { noteWriter } from './writers.js';
 
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
 
@@ -78,6 +79,8 @@ export function readVaultBytes(vaultDir: string, relPath: string): Buffer | null
 export interface VaultWriteContext extends HistoryContext {
   /** Compiles the vault as it is on disk and rejects when it cannot. */
   validate: () => Promise<unknown>;
+  /** Who makes the change, as `<agent>:<device>`. The list of changes shows it. */
+  by?: string;
 }
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -139,14 +142,15 @@ export async function changeVaultFiles(
     return theirs.map((f) => f.rel);
   });
   const failure = () => ctx.validate().then(() => null, messageOf);
+  const note = () => noteWriter(ctx, ctx.by, files.map((f) => ({ relPath: f.rel, content: f.next })));
   const after = await failure();
-  if (after === null) return;
+  if (after === null) return note();
   const kept = swap('next', 'previous');
   // With two broken files, fixing either one still leaves an error, so an error elsewhere must not block the fix.
   const before = await failure();
   if (before !== null && (after === before || !files.some((f) => after.includes(f.rel)))) {
     swap('previous', 'next');
-    return;
+    return note();
   }
   throw new VaultDocError('invalid', `Save rolled back: ${after}${kept.length > 0 ? `. Not rolled back, because it changed again since: ${kept.join(', ')}` : ''}`);
 }

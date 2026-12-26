@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { boolFlag, parseArgs } from './cli/args.js';
+import { cmdChanges } from './cli/changes.js';
 import { cmdCloud } from './cli/cloud.js';
 import { cmdBudget, cmdBuild, cmdCheck, cmdDoctor, cmdInit, cmdSync } from './cli/commands.js';
 import { cmdConfig } from './cli/config.js';
@@ -29,6 +30,7 @@ Usage:
   korsa config <list|get|set|unset> ...
   korsa mem <add|patch|retract|compact|decide|handoff|log> ...
   korsa file <list|read|write|new|rename|delete|history|restore> ...
+  korsa changes [--seen]
   korsa export <folder|file.zip|file.md|file.json> [--scope vault|project|memory] [--files a,b] [--force]
   korsa import <file|folder> ... [--replace] [--dry-run]
   korsa recall <query> [--limit n] [--max-tokens n] [--branch <name>] [--compact] [--refs a,b]
@@ -105,6 +107,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       return cmdMem(subArgs);
     case 'file':
       return await cmdFile(subArgs);
+    case 'changes':
+      return cmdChanges(subArgs);
     case 'export':
       return cmdExport(subArgs);
     case 'import':

@@ -8,7 +8,7 @@ import { resolvePlaneAPaths, toPosixRelPath } from '../core/paths.js';
 import type { ArchiveFile } from '../core/zip.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
 import { importValidator } from './pipeline.js';
-import { projectFlag } from './project.js';
+import { commandAuthor, projectFlag } from './project.js';
 
 function resolveContext(args: ParsedArgs, mayCreate = false) {
   const homeDir = path.resolve(stringFlag(args.flags, 'home') ?? os.homedir());
@@ -94,7 +94,7 @@ export async function cmdImport(args: ParsedArgs): Promise<number> {
   const dryRun = boolFlag(args.flags, 'dry-run');
   const result = dryRun
     ? { ...planImport(vaultDir, options), written: [] }
-    : await applyImport({ vaultDir, homeDir, validate: importValidator({ vaultDir, homeDir, project }, first.rows) }, options);
+    : await applyImport({ vaultDir, homeDir, by: commandAuthor(args.flags, homeDir), validate: importValidator({ vaultDir, homeDir, project }, first.rows) }, options);
   if (boolFlag(args.flags, 'json')) {
     console.log(JSON.stringify(result, null, 2));
   } else {

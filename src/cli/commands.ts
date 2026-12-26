@@ -11,6 +11,7 @@ import type { CompileScope, Diagnostic, HarnessId } from '../core/types.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
 import { initVault, parseProviders } from './init.js';
 import { runCompilePipeline } from './pipeline.js';
+import { measureSession } from './session-cost.js';
 import { projectFlag } from './project.js';
 
 function resolvePaths(flags: Record<string, string | boolean>) {
@@ -260,8 +261,9 @@ export async function cmdBudget(args: ParsedArgs): Promise<number> {
     refreshCatalog: false,
   });
 
+  const session = measureSession({ ...opts, project: compiled.ir.project, targets: compiled.ir.config.targets, writes: compiled.writes });
   if (opts.asJson) {
-    console.log(JSON.stringify(compiled.budget, null, 2));
+    console.log(JSON.stringify({ ...compiled.budget, session }, null, 2));
   } else {
     const m = compiled.budget.metrics;
     const l = compiled.budget.limits;
@@ -274,6 +276,11 @@ export async function cmdBudget(args: ParsedArgs): Promise<number> {
     if (compiled.budget.demoted.length > 0) {
       console.log(`  Demoted rules:    ${compiled.budget.demoted.join(', ')}`);
     }
+    console.log('Added to the start of a session, in estimated tokens:');
+    for (const { harness, instructions, skills, tools } of session.agents) {
+      console.log(`  ${`${harness}:`.padEnd(17)} ${instructions + skills + tools} (instructions ${instructions}, skill list ${skills}, korsa tools ${tools})`);
+    }
+    console.log(`  A memory search adds about ${session.memory.perSearch}. The whole memory of the project has ${session.memory.all}.`);
     printDiagnostics(compiled.budget.diagnostics);
   }
   return compiled.budget.ok ? 0 : 1;

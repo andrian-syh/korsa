@@ -83,7 +83,7 @@
   .card { padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-card); }
   .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
   /* The title takes the free space. A button that no longer fits beside it fills the next row. */
-  .card-head > h2 { flex: 1000 1 auto; }
+  .card-head > :is(h2, p) { flex: 1000 1 auto; }
   .card-head > .btn { flex: 1 1 auto; }
   .card > h2 { margin-block-end: var(--space-4); }
 
@@ -230,10 +230,12 @@
   /* The title has a fixed share, so the details stand in the same place in every row of a list. */
   .row-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); }
   .row-head .muted { font-size: var(--text-xs); }
+  /* Details of one entry, with a dot between them. A dot never starts a line. */
+  .meta > * + *::before { content: "·" / ""; margin-inline: 0.375em; color: var(--text-muted); display: inline-block; }
   .row-head + p { margin-block-start: var(--space-1); }
   .row-title { flex: 1 1 8rem; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-inline-size: 0; font-weight: 600; overflow-wrap: anywhere; }
   .row-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-  .row-action > div { flex: 1 1 10rem; min-inline-size: 0; overflow-wrap: anywhere; }
+  .row-action > div:not(.actions) { flex: 1 1 10rem; min-inline-size: 0; overflow-wrap: anywhere; }
 
   .up-link { display: inline-flex; align-items: center; gap: var(--space-2); min-block-size: 2rem; margin-block-end: var(--space-2); font-weight: 600; overflow-wrap: anywhere; }
   .up-link .icon { inline-size: 1rem; block-size: 1rem; }
@@ -246,9 +248,16 @@
   .file-groups { flex: 1; min-block-size: 0; overflow-y: auto; }
   /* The list scrolls and would cut a ring outside the row. */
   .file-groups :is(a, summary):focus-visible { outline-offset: -2px; }
-  .file-groups details + details { margin-block-start: var(--space-3); }
+  /* Closed groups form one list. An open one stands apart from its neighbors. */
+  .file-groups details + details { margin-block-start: var(--space-1); }
+  .file-groups > details[open] + details, .file-groups > details + details[open] { margin-block-start: var(--space-3); }
+  .file-groups li + li { margin-block-start: var(--space-1); }
   .file-groups summary { min-block-size: 2rem; padding-inline: var(--space-2); border-radius: var(--radius-row); color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
   /* A group inside a group stands one step in. */
+  .file-groups .group-name { flex: 1; min-inline-size: 0; }
+  /* Ends on the line of the badges below it. */
+  .file-groups .group-count { margin-inline-end: var(--space-1); font-variant-numeric: tabular-nums; }
+  .file-groups summary:hover { background: var(--surface-hover); }
   .file-groups details details { --inset: calc(var(--space-2) + var(--arrow)); margin-block-start: 0; }
   .file-groups details details > summary { padding-inline-start: calc(2 * var(--space-2) + var(--arrow)); }
   .file-groups a {
@@ -266,11 +275,23 @@
   }
   .file-groups a:hover { background: var(--surface-hover); }
   .file-groups a[aria-current] { background: var(--surface-selected); color: var(--text-heading); }
+  /* The current row has a mark of its own, because the color of a hovered row beside it is close. */
+  :is(.file-groups, .versions) a { position: relative; }
+  :is(.file-groups, .versions) a[aria-current]::before {
+    content: "";
+    position: absolute;
+    inset-block: var(--space-2);
+    inset-inline-start: 0;
+    inline-size: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--link);
+  }
   .file-name { font-weight: 500; overflow-wrap: anywhere; }
-  .file-dir { grid-column: 1; color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .file-groups a[aria-current] .file-name { font-weight: 600; }
+  .file-dir { grid-column: 1 / -1; color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
   .file-groups .badge { grid-area: 1 / 2; }
   /* The selected row has the colour of a plain badge. */
-  .file-groups a[aria-current] .badge:not(.is-warn) { background: var(--surface-card); }
+  :is(.file-groups, .nav) a[aria-current] .badge:not(.is-warn) { background: var(--surface-card); }
 
   .detail { container-type: inline-size; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; padding: 0; overflow: hidden; }
   .detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5); border-block-end: 1px solid var(--border); }
@@ -353,7 +374,7 @@
     .shell { display: block; }
     .brand { padding-inline: 0; }
     .sidebar { position: static; block-size: auto; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-inline-end: 0; border-block-end: 1px solid var(--border); }
-    .nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .nav { grid-template-columns: repeat(7, minmax(0, 1fr)); }
     .nav a { position: relative; flex-direction: column; justify-content: center; gap: 2px; min-block-size: 3.25rem; padding: var(--space-1); font-size: var(--text-xs); text-align: center; }
     .nav .count { position: absolute; inset: 0 0 auto auto; padding-inline: 0.4375rem; }
     .vault-meta { display: none; }
@@ -374,6 +395,8 @@
   @media (max-width: 40em) {
     /* Three columns, or two where a label would not fit. */
     .nav { grid-template-columns: repeat(auto-fit, minmax(max(6.75rem, 30%), 1fr)); }
+    /* The seventh page would stand alone beside a hole. */
+    .nav li:last-child { grid-column: 1 / -1; }
     .card:not(.detail) { padding: var(--space-4); }
     .detail :is(.detail-head, .detail-body, .detail-scroll) { padding-inline: var(--space-4); }
     /* Buttons fill the row in equal halves, so their edges meet those of the cards. */

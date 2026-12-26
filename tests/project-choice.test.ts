@@ -38,6 +38,8 @@ test('An agent chooses among the projects a person opened, and the default stays
   open('work, gone');
   assert.deepEqual(choices('korsa_recall'), ['home', 'work']);
   assert.equal(choices('korsa_file_read'), undefined);
+  // The list stands once. The other tools take the same names, and the server checks them.
+  assert.equal(choices('korsa_memory_add'), undefined);
 
   assert.match((await call('korsa_recall', { query: 'zebra' })).text, /home zebra/);
   const work = (await call('korsa_recall', { query: 'zebra', project: 'work' })).text;
@@ -88,7 +90,7 @@ test('korsa connect saves the list, and connecting again keeps it', async (t) =>
   await assert.rejects(connect('--projects', 'work,typo'), /no project typo/);
   assert.equal(await connect('--projects', 'work'), 0);
   assert.equal(await connect(), 0);
-  assert.deepEqual(choices('korsa_get'), ['home', 'work']);
+  assert.deepEqual(choices('korsa_recall'), ['home', 'work']);
 });
 
 test('Each project of a new vault starts its own memory server', async (t) => {

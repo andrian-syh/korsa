@@ -16,7 +16,7 @@
     /* Surfaces */
     --surface-page: light-dark(#f9f8f6, #10121c);
     --surface-card: light-dark(#ffffff, #191c2a);
-    --surface-hover: light-dark(#f0e9e1, #262a3d);
+    --surface-hover: light-dark(#f0e9e1, #212536);
     --surface-selected: color-mix(in srgb, var(--accent-link) 12%, var(--surface-card));
     --surface-inverse: light-dark(#0c1754, #242c57);
 

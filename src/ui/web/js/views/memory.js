@@ -1,28 +1,32 @@
 import { get, mutate } from '../api.js';
-import { actionButton, empty, h, icon, notice, pageHead } from '../dom.js';
-import { dateTime, link } from '../format.js';
+import { actionButton, empty, h, icon, metaLine, notice, pageHead, richText } from '../dom.js';
+import { authorName, dateTime, day, link } from '../format.js';
 import { errorText, t } from '../i18n.js';
 import { chooseProject, chosenProject, projectSelect } from '../project.js';
 import { renderForm, topicLink } from './memory-forms.js';
+import { linksTo, loadLinks, refOf, renderLinks } from './memory-links.js';
 
 const DEBOUNCE_MS = 200;
 const LIMIT = 20;
+/** Rows of a list before the rest folds away, so that one long list does not push the others off the page. */
+const VISIBLE_ROWS = 10;
 
 const find = (q) => (q ? get('/api/recall', { q, limit: LIMIT, project: chosenProject() }) : Promise.resolve({ query: '', hits: [] }));
 
-export async function load({ params }) {
+export async function load({ path, params }) {
   if (params.get('project')) chooseProject(params.get('project'));
   const [memory, found] = await Promise.all([get('/api/memory', { project: chosenProject() }), find((params.get('q') ?? '').trim())]);
   // The server answers with the default when the project is gone.
   chooseProject(memory.project);
-  return { memory, found };
+  const ref = refOf(path);
+  return { memory, found, links: ref === null ? undefined : await loadLinks(ref) };
 }
 
 /** Wraps each query word found in the text in <mark>. */
 function highlight(text, query) {
   const words = (query.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter((w) => w.length > 1);
-  if (words.length === 0) return [text];
-  return text.split(new RegExp(`(${words.join('|')})`, 'giu')).map((part, i) => (i % 2 ? h('mark', {}, part) : part));
+  const mark = (part) => part.split(new RegExp(`(${words.join('|')})`, 'giu')).map((piece, i) => (i % 2 ? h('mark', {}, piece) : piece));
+  return richText(text, words.length > 0 ? mark : undefined);
 }
 
 function results({ query, hits }, { topics }) {
@@ -38,21 +42,27 @@ function results({ query, hits }, { topics }) {
   }));
 }
 
+/** Leads to what an entry mentions and what mentions it. Without any there is nothing to follow. */
+const linksLink = (ref, count) => count > 0 && h('a', { href: linksTo(ref) }, t('memory.links', { count }));
+
 const sharedBadge = (item) => item.scope === 'shared' && h('span', { class: 'badge' }, t('scope.sharedBadge'));
 
 function section(title, action, rows, emptyText) {
+  const items = rows.map((row) => h('li', {}, row));
+  const rest = items.slice(VISIBLE_ROWS);
   return h('section', { class: 'card' },
     h('div', { class: 'card-head' }, h('h2', {}, title), h('a', { class: 'btn', href: action.href }, action.label)),
-    rows.length ? h('ul', { class: 'rows' }, rows.map((row) => h('li', {}, row))) : h('p', { class: 'muted' }, emptyText));
+    items.length ? h('ul', { class: 'rows' }, items.slice(0, VISIBLE_ROWS)) : h('p', { class: 'muted' }, emptyText),
+    rest.length > 0 && h('details', { class: 'disclosure' }, h('summary', {}, icon('chevron'), t('overview.showMore', { count: rest.length })), h('ul', { class: 'rows' }, rest)));
 }
 
 function browse({ topics, decisions, handoffs, logs, device }) {
-  const row = (title, meta, text) => [h('div', { class: 'row-head' }, h('div', { class: 'row-title' }, title), h('span', { class: 'muted' }, meta)), text && h('p', {}, text)];
+  const row = (title, meta, text) => [h('div', { class: 'row-head' }, h('div', { class: 'row-title' }, title), metaLine(...[meta].flat())), text && h('p', {}, richText(text))];
   return h('div', { class: 'memory' },
     section(t('memory.topics'), { href: link('memory', 'new/fact'), label: t('memory.addFact') },
       topics.map((x) => row([h('a', { href: topicLink(x) }, x.title), sharedBadge(x)], t('memory.facts', { count: x.facts.length }))), t('memory.noTopics')),
     section(t('memory.decisions'), { href: link('memory', 'new/decision'), label: t('memory.addDecision') },
-      decisions.map((d) => row([h('a', { href: link('files', d.path) }, d.title), sharedBadge(d)], d.date)), t('memory.noDecisions')),
+      decisions.map((d) => row([h('a', { href: link('files', d.path) }, d.title), sharedBadge(d), d.isReplaced && h('span', { class: 'badge' }, t('memory.replaced'))], [linksLink(`decision:${d.id}`, d.links), day(d.date)])), t('memory.noDecisions')),
     section(t('memory.handoffs'), { href: link('memory', 'new/handoff'), label: t('memory.editHandoff') },
       handoffs.map((w) => row(h('a', { href: link('files', w.path) }, t(w.device === device ? 'memory.thisDevice' : 'memory.otherDevice', { device: w.device })),
         t('memory.handoffMeta', { status: t(`memory.status.${w.status}`), time: dateTime(w.time) }), w.summary)), t('memory.noHandoffs')),
@@ -76,12 +86,13 @@ function topicPage(topic, project, app) {
     pageHead(topic.title, t('memory.topicMeta', { facts: t('memory.facts', { count: topic.facts.length }), scope: t(`scope.${topic.scope}`, { project }) }),
       h('div', { class: 'actions' },
         h('a', { class: 'btn', href: link('files', topic.path) }, t('memory.openFile')),
+        h('a', { class: 'btn', href: linksTo(`topic:${topic.slug}`) }, t('memory.connections')),
         h('a', { class: 'btn btn-primary', href: link('memory', 'new/fact', named) }, t('memory.addFact')))),
     topic.replaced > 0 && notice('info', t('memory.replacedCount', { count: topic.replaced }), actionButton(t('memory.tidy'), t('common.saving'), tidy)),
     topic.facts.length === 0
       ? empty(t('memory.noFacts'), t('memory.noFactsText'))
       : h('ul', { class: 'card rows' }, topic.facts.map((f) => h('li', { class: 'row-action' },
-        h('div', {}, h('p', {}, f.text), h('p', { class: 'muted' }, t('memory.factMeta', { by: f.by, time: dateTime(f.time) }))),
+        h('div', {}, h('p', {}, richText(f.text)), metaLine(authorName(f.by), dateTime(f.time), linksLink(`${topic.slug}#${f.id}`, f.links))),
         h('div', { class: 'actions' },
           h('a', { class: 'btn', href: link('memory', 'new/fact', { ...named, replaces: f.id }), 'aria-label': t('memory.correctNamed', { text: f.text }) }, t('memory.correct')),
           h('a', { class: 'btn', href: link('memory', 'new/retract', { ...named, replaces: f.id }), 'aria-label': t('memory.retractNamed', { text: f.text }) }, t('memory.retract')))))));
@@ -125,6 +136,7 @@ function home({ memory, found: first }, app) {
 
   return h('div', {},
     pageHead(t('nav.memory'), t('memory.text'), h('div', { class: 'actions' },
+      h('a', { class: 'btn', href: link('memory', 'links') }, t('memory.connections')),
       h('a', { class: 'btn', href: `${link('files')}?view=export&scope=memory` }, t('files.export')),
       h('a', { class: 'btn', href: `${link('files')}?view=import` }, t('files.import')),
       h('a', { class: 'btn', href: link('memory', 'new/project') }, t('project.new')))),
@@ -141,6 +153,7 @@ export function render(data, { path, params }, app) {
     const view = renderForm(name, data.memory, params, app);
     if (view) return view;
   }
+  if (data.links !== undefined) return renderLinks(data.links, data.memory);
   if (page === 'topic') {
     const topic = data.memory.topics.find((x) => x.scope === name && x.slug === slug);
     return topic ? topicPage(topic, data.memory.project, app) : h('div', { class: 'card' }, empty(t('memory.topicGone'), t('memory.topicGoneText'), h('a', { class: 'btn', href: link('memory') }, t('memory.back', { project: data.memory.project }))));

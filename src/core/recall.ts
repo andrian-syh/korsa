@@ -30,6 +30,8 @@ export interface RecallOptions {
   kinds?: RecallKind[];
   /** Also finds words that only start with a query word, for a search that runs while a person types. */
   prefix?: boolean;
+  /** Keeps weak hits too, for a person who looks through the list. */
+  weak?: boolean;
 }
 
 const K1 = 1.2;
@@ -39,6 +41,10 @@ const WORKING_WEIGHT = 0.5;
 /** A plural, or a word inside a name of code, counts for less than the word itself, so an exact match still comes first. */
 const OTHER_FORM_WEIGHT = 0.5;
 const PREVIEW_CHARS = 140;
+/** Hits below this share of the best score match only a common word, and cost an agent tokens for nothing. */
+const MIN_SCORE_SHARE = 0.4;
+/** In a longer query one entry can match many words and hide the one that answers the rest, so the share falls fast from here on. */
+const SHORT_QUERY_WORDS = 3;
 const STOPWORDS = new Set(
   'a an and are as at be by for from has in is it its of on or that the this to was were will with not no'.split(' '),
 );
@@ -139,7 +145,7 @@ export function buildRecallUnits(memory: LoadedProjectMemory): RecallUnit[] {
 }
 
 export function recall(units: readonly RecallUnit[], query: string, options: RecallOptions = {}): RecallHit[] {
-  const { limit = 5, maxTokens = 2000, branch, kinds, prefix = false } = options;
+  const { limit = 5, maxTokens = 2000, branch, kinds, prefix = false, weak = false } = options;
   const terms = [...new Map(tokenize(query).map((word) => [stem(word), word] as const))];
   if (terms.length === 0) return [];
 
@@ -172,10 +178,11 @@ export function recall(units: readonly RecallUnit[], query: string, options: Rec
 
   scored.sort((a, b) => b.score - a.score || compareAscii(b.time, a.time) || compareAscii(a.ref, b.ref));
 
+  const floor = weak ? 0 : (scored[0]?.score ?? 0) * MIN_SCORE_SHARE * Math.min(1, SHORT_QUERY_WORDS / terms.length) ** 2;
   const hits: RecallHit[] = [];
   let usedTokens = 0;
   for (const hit of scored) {
-    if (hits.length >= limit) break;
+    if (hits.length >= limit || hit.score < floor) break;
     const cost = estimateTokens(hit.text);
     if (usedTokens + cost > maxTokens && hits.length > 0) continue;
     usedTokens += cost;

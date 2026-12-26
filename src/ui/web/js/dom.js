@@ -3,8 +3,12 @@
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** h('a', { href, class, onclick }, 'text', node, ...). Empty children (null, false) are skipped. */
-export function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
+export const h = (tag, attrs, ...children) => build(document.createElement(tag), attrs, children);
+
+/** The same for the elements of a drawing. */
+export const svg = (tag, attrs, ...children) => build(document.createElementNS(SVG, tag), attrs, children);
+
+function build(el, attrs = {}, children = []) {
   for (const [key, value] of Object.entries(attrs)) {
     if (value === null || value === undefined || value === false) continue;
     if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
@@ -14,19 +18,14 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-export function icon(name) {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS(SVG, 'use');
-  use.setAttribute('href', `/icons.svg#${name}`);
-  svg.append(use);
-  return svg;
-}
+export const icon = (name) => svg('svg', { class: 'icon', 'aria-hidden': 'true' }, svg('use', { href: `/icons.svg#${name}` }));
 
-/** Turns `code` spans in a message from the server into <code> elements. */
-export const richText = (text) =>
-  text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? h('code', {}, part) : part));
+/** Turns `code` spans in a message from the server into <code> elements. `mark` can change the text of each part. */
+export const richText = (text, mark = (part) => [part]) =>
+  text.split(/`([^`]+)`/).flatMap((part, i) => (i % 2 ? [h('code', {}, mark(part))] : mark(part)));
+
+/** Details of an entry in one muted line. Empty ones are left out. */
+export const metaLine = (...parts) => h('span', { class: 'muted meta' }, parts.filter(Boolean).map((part) => h('span', {}, part)));
 
 /** A tone is ok, warn, error, or info, and has an icon of the same name. */
 export const status = (tone, label, iconName = tone) => h('span', { class: `status is-${tone}` }, icon(iconName), label);

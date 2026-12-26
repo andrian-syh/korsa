@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { loadVaultConfig } from '../core/config.js';
-import { resolvePlaneAPaths, validateKebabSlug } from '../core/paths.js';
+import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
+import { defaultDeviceSlug, resolvePlaneAPaths, validateKebabSlug } from '../core/paths.js';
 import { listProjects } from '../core/plane-a.js';
 import { stringFlag } from './args.js';
 
@@ -18,6 +18,10 @@ export function assertProjects(vaultDir: string, names: readonly string[]): void
   if (missing.length === 0) return;
   throw new Error(`The vault has no project ${missing.join(', ')}. It has: ${known.join(', ') || 'none'}. Create one with: korsa init "${vaultDir}" --project ${missing[0]}`);
 }
+
+/** The name under which a command changes files, as the list of changes shows it. */
+export const commandAuthor = (flags: Record<string, string | boolean>, homeDir: string): string =>
+  `cli:${defaultDeviceSlug(stringFlag(flags, 'device-id'), loadMachineConfig(homeDir).deviceId)}`;
 
 /** The project named by --project, or undefined when the flag is not there. */
 export function projectFlag(flags: Record<string, string | boolean>, vaultDir: string): string | undefined {

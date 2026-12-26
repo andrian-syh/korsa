@@ -5,6 +5,7 @@ import { ApiError, get, mutate, subscribe } from './api.js';
 import { actionButton, empty, h, icon, notice } from './dom.js';
 import { link, modeName } from './format.js';
 import { errorText, t } from './i18n.js';
+import * as changes from './views/changes.js';
 import * as files from './views/files.js';
 import * as memory from './views/memory.js';
 import * as output from './views/output.js';
@@ -13,7 +14,7 @@ import * as settings from './views/settings.js';
 import * as sync from './views/sync.js';
 
 /** Add a screen by adding one entry: the navigation and the router both read this table. */
-const VIEWS = { overview, memory, files, output, sync, settings };
+const VIEWS = { overview, changes, memory, files, output, sync, settings };
 const SKELETON_DELAY_MS = 250;
 
 const mainEl = document.getElementById('main');
@@ -111,6 +112,8 @@ async function updateShell(route) {
     const open = o.conflictsCount + o.syncProblems;
     counts.sync.textContent = open || '';
     counts.sync.hidden = open === 0;
+    counts.changes.textContent = o.changesCount || '';
+    counts.changes.hidden = !o.changesCount;
   } catch (err) {
     metaEl.textContent = t(err.status === 0 ? 'shell.disconnected' : 'shell.vaultError');
   }
@@ -188,7 +191,8 @@ async function show({ quiet = false } = {}) {
 }
 
 document.getElementById('nav').append(...Object.keys(VIEWS).map((name) => {
-  counts[name] = h('span', { class: 'count badge is-warn', hidden: true });
+  // New changes are news, and open sync problems are a warning.
+  counts[name] = h('span', { class: `count badge${name === 'sync' ? ' is-warn' : ''}`, hidden: true });
   return h('li', {}, h('a', { href: link(name), 'data-view': name }, icon(name), t(`nav.${name}`), counts[name]));
 }));
 

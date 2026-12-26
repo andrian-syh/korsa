@@ -10,6 +10,7 @@ import { isTextFile, listProjects } from './plane-a.js';
 import { assertNoSecrets, redactPrivate } from './secrets.js';
 import { compareAscii } from './sort.js';
 import { withVaultLock } from './vault-lock.js';
+import { noteWriter } from './writers.js';
 
 export const SIMILAR_ENTRY_THRESHOLD = 0.6;
 /** The summary of a topic that nobody described. It says nothing a search could use. */
@@ -180,7 +181,7 @@ function countUnparsedTopicLines(body: string): number {
   return count;
 }
 
-function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: string[] } {
+export function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: string[] } {
   const byId = new Map<string, TopicEntry>();
   const collisions = new Set<string>();
   for (const rawLine of body.split('\n')) {
@@ -247,6 +248,15 @@ function listMarkdownFiles(dirAbs: string, vaultDir: string): string[] {
   return files.sort((a, b) => compareAscii(path.basename(a), path.basename(b)));
 }
 
+const SUMMARY_CHARS = 160;
+
+/** The start of a long text, cut between two words. */
+function shorten(text: string): string {
+  if (text.length <= SUMMARY_CHARS) return text;
+  const start = clip(text, SUMMARY_CHARS - 1);
+  return `${start.slice(0, Math.max(start.lastIndexOf(' '), SUMMARY_CHARS / 2)).trimEnd()}…`;
+}
+
 function extractWorkingSummary(body: string): string {
   const lines = body.split('\n').map((l) => l.trim());
   let inObjective = false;
@@ -260,10 +270,10 @@ function extractWorkingSummary(body: string): string {
       if (inObjective) break;
       continue;
     }
-    if (inObjective) return clip(line.replace(/^[-*]\s+/, ''), 160);
+    if (inObjective) return shorten(line.replace(/^[-*]\s+/, ''));
   }
   const fallback = lines.find((l) => l && !l.startsWith('#'));
-  return clip((fallback ?? 'No active summary').replace(/^[-*]\s+/, ''), 160);
+  return shorten((fallback ?? 'No active summary').replace(/^[-*]\s+/, ''));
 }
 
 export function loadProjectMemory(vaultDir: string, project: string): LoadedProjectMemory {
@@ -709,6 +719,7 @@ export const writeWorkingHandoff = locked((options: {
   assertNoSymlinkEscape(options.vaultDir, fileAbs, relPath);
   if (fs.existsSync(fileAbs)) keepVersions(options, [{ relPath, content: fs.readFileSync(fileAbs) }]);
   atomicWriteFileSync(fileAbs, rendered);
+  noteWriter(options, `${harness}:${device}`, [{ relPath, content: Buffer.from(rendered) }]);
   return { relPath };
 });
 

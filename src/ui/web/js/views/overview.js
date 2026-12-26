@@ -114,6 +114,15 @@ function meterRow({ name, unit, value, max }) {
     h('div', { class: 'meter-line' }, status(tone, t(`meter.${word}`)), h('span', { class: 'muted numbers' }, t(`meter.${unit}`, { used: value, max }))));
 }
 
+/** What korsa puts into every session of each agent, before the first question. */
+function sessionCard({ agents, memory }) {
+  return h('section', { class: 'card' }, h('h2', {}, t('overview.session')), h('p', { class: 'muted card-note' }, t('overview.sessionHelp')),
+    h('dl', { class: 'vault-facts' }, agents.map(({ harness, instructions, skills, tools }) => h('div', {}, h('dt', {}, harnessName(harness)),
+      h('dd', {}, h('b', {}, t('overview.tokens', { count: instructions + skills + tools }))),
+      h('dd', { class: 'muted' }, t('overview.sessionParts', { instructions, skills, tools }))))),
+    h('p', { class: 'muted session-memory' }, t('overview.sessionMemory', { search: memory.perSearch, all: memory.all })));
+}
+
 export function render(o, _route, app) {
   const top = verdict(o, app);
   const issues = ['error', 'warn'].flatMap((s) => o.diagnostics.filter((d) => d.severity === s));
@@ -136,6 +145,7 @@ export function render(o, _route, app) {
         h('p', {}, t(`overview.${top.kind}Text`)), h('p', { class: 'checked' }, t('overview.checked', { time: clock() }))),
       top.action),
     o.update && updateCard(o.update, app),
+    o.changesCount > 0 && h('section', { class: 'card card-head' }, h('p', {}, t('overview.changes', { count: o.changesCount })), h('a', { class: 'btn', href: link('changes') }, t('overview.changesAction'))),
     o.setup && guideCard(o.setup, app),
     o.conflictsCount > 0 && top.kind !== 'conflicts' && h('section', { class: 'card' },
       h('h2', {}, t('overview.conflictsCard')),
@@ -143,6 +153,7 @@ export function render(o, _route, app) {
     issues.length > 0 && h('section', { class: 'card' }, h('h2', {}, t('overview.attention', { count: issues.length })), issueList(issues)),
     !o.drift.ok && driftCard(o.drift, app, top.kind === 'conflicts'),
     h('section', { class: 'card' }, h('h2', {}, t('overview.size')), h('p', { class: 'muted card-note' }, t('overview.sizeHelp')), h('ul', { class: 'meters' }, meters.map(meterRow))),
+    o.session?.agents.length > 0 && sessionCard(o.session),
     h('section', { class: 'card' }, h('h2', {}, t('overview.vault')),
       h('dl', { class: 'vault-facts' },
         Object.entries(facts).map(([name, value]) => h('div', {}, h('dt', {}, t(`overview.${name}`)), h('dd', {}, value))),

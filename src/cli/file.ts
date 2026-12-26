@@ -7,7 +7,7 @@ import { readVaultDoc } from '../core/vault-doc.js';
 import { createVaultItem, deleteVaultItem, listFolder, NEW_ITEM_KINDS, renameVaultItem, restoreVaultItem, writeVaultFile, type NewItemKind } from '../core/vault-files.js';
 import { boolFlag, stringFlag, type ParsedArgs } from './args.js';
 import { vaultValidator } from './pipeline.js';
-import { projectFlag } from './project.js';
+import { commandAuthor, projectFlag } from './project.js';
 
 const USAGE = [
   'Usage:',
@@ -52,7 +52,7 @@ export async function cmdFile(args: ParsedArgs): Promise<number> {
     return 0;
   }
   if (!target) throw new Error(`korsa file ${sub} needs more arguments.\n${USAGE}`);
-  const ctx = { vaultDir, homeDir, validate: vaultValidator({ vaultDir, homeDir, project }, target) };
+  const ctx = { vaultDir, homeDir, by: commandAuthor(args.flags, homeDir), validate: vaultValidator({ vaultDir, homeDir, project }, target) };
 
   switch (sub) {
     case 'read': {

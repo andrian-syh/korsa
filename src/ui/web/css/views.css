@@ -62,6 +62,35 @@
   .memory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(24rem, 40%)), 1fr)); gap: var(--space-5); }
   .memory .card-head { margin-block-end: var(--space-4); }
 
+  /* Changes */
+  .change-groups { display: grid; gap: var(--space-5); }
+  .entry-changes { margin-block-start: var(--space-3); padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--border); }
+  .change-groups .link-button { min-block-size: 1.5rem; }
+  .change-groups .disclosure .diff { margin-block-end: var(--space-2); }
+
+  /* Connections */
+  .links-page { display: grid; gap: var(--space-5); }
+  .links-page > .up-link { justify-self: start; margin-block-end: calc(-1 * var(--space-3)); }
+  .links-page > .page-head { margin-block-end: 0; }
+  .links-page h1 { max-inline-size: var(--reading-width); font-size: var(--text-lg); line-height: 1.4; }
+  .links-lists { display: grid; gap: var(--space-5); container-type: inline-size; }
+  /* Below this width the text of the map would be too small to read, and the lists hold the same entries. */
+  .link-card { display: none; }
+  .link-card > p { margin-block-start: var(--space-3); }
+  .link-map { display: block; inline-size: 100%; block-size: auto; }
+  @container (inline-size >= 49rem) { .link-card { display: block; } }
+  @container (inline-size < 36rem) { .links-lists .row-title { flex-basis: 100%; } }
+  .link-line { fill: none; stroke: var(--border-control); stroke-width: 1.5; }
+  .link-box { cursor: pointer; }
+  .link-box rect { fill: var(--surface-page); stroke: var(--border-control); transition: fill var(--transition); }
+  .link-box:hover rect { fill: var(--surface-hover); }
+  .link-box.is-center { cursor: default; }
+  .link-box.is-center rect { fill: var(--surface-selected); stroke: var(--link); stroke-width: 2; }
+  .link-note { fill: var(--text-muted); font-size: 0.8125rem; }
+  .link-title { fill: var(--text); font-size: 0.875rem; font-weight: 600; }
+
+  .session-memory { margin-block-start: var(--space-4); }
+
   /* Import */
   .import { display: grid; gap: var(--space-4); }
   .drop { display: grid; justify-items: center; gap: var(--space-4); padding: var(--space-7) var(--space-5); border: 2px dashed var(--border-control); border-radius: var(--radius-card); text-align: center; transition: background-color var(--transition), border-color var(--transition); }

@@ -1,5 +1,5 @@
 import { h, icon } from './dom.js';
-import { t } from './i18n.js';
+import { number, t } from './i18n.js';
 
 /** Groups the user opened or closed. The others start as `closed` says. */
 const toggled = new Map();
@@ -36,7 +36,7 @@ export function fileList({ id, label, groups, activePath, hint = t('list.filter'
     if (all.length === 0) return null;
     const isOpen = () => toggled.get(key) ?? !group.closed;
     const element = h('details', {},
-      h('summary', { onclick: () => toggled.set(key, !element.open) }, icon('chevron'), t('list.group', { name: group.name, count: all.length })),
+      h('summary', { onclick: () => toggled.set(key, !element.open) }, icon('chevron'), h('span', { class: 'group-name' }, group.name), h('span', { class: 'group-count' }, number(all.length))),
       own.length > 0 && h('ul', {}, own.map(({ row }) => row)), inner.map((g) => g.element));
     const section = { element, all, key, isOpen };
     sections.push(section);
@@ -76,7 +76,10 @@ export function fileList({ id, label, groups, activePath, hint = t('list.filter'
     h('nav', { class: 'file-groups', 'aria-label': label, 'data-scroll-key': id }, tree.map((s) => s.element)));
 }
 
+/** The name of a file, and the folder it is in. Every skill is a SKILL.md, so its folder names it. */
 export function splitName(path) {
+  const skill = /([^/]+)\/SKILL\.md$/.exec(path);
+  if (skill) return { name: skill[1], dir: path };
   const cut = path.lastIndexOf('/') + 1;
   return { name: path.slice(cut), dir: path.slice(0, cut).replace(/\/$/, '') };
 }

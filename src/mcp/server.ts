@@ -440,8 +440,13 @@ export function getVisibleMcpTools(ctx: McpRuntimeContext): VisibleTool[] {
   const visible = (rendersMcpApps(ctx.harness) ? MCP_TOOLS : MCP_TOOLS.filter((t) => !t.name.startsWith('korsa_app_'))) as readonly VisibleTool[];
   const open = openProjects(ctx);
   if (open.length === 1) return [...visible];
-  const project = { type: 'string', enum: open, description: `Project the work belongs to. Default: ${ctx.project}` };
-  return visible.map((t) => (PROJECT_TOOLS.has(t.name) ? { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, project } } } : t));
+  const description = `Project the work belongs to. Default: ${ctx.project}`;
+  // One tool names the choices, the one that agents load first. Six copies of the list would cost each session hundreds of tokens.
+  const choice = { type: 'string', enum: open, description };
+  const same = { type: 'string', description: `${description}. korsa_recall lists the choices` };
+  return visible.map((t) => (PROJECT_TOOLS.has(t.name)
+    ? { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, project: t.name === 'korsa_recall' ? choice : same } } }
+    : t));
 }
 
 /** Methods whose 2026-07-28 results must carry `ttlMs` and `cacheScope`. */
@@ -642,6 +647,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           maxTokens: Math.max(50, Math.min(32_000, rawMaxTokens)),
           branch: typeof args.branch === 'string' ? args.branch : undefined,
           kinds: kinds.length > 0 ? kinds : undefined,
+          weak: toolName === 'korsa_app_recall',
         });
         const formatted = hits.length > 0 ? formatRecallHits(hits, args.compact !== false) : 'No matching memory entries.';
         return ok({
@@ -764,7 +770,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         if (!relPath || (args.action !== 'save' && args.action !== 'delete')) return err(-32602, 'Expected path and action ("save" | "delete")');
         assertAgentMayChange(relPath);
         assertOpenPath(ctx, relPath);
-        const write = { vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, validate: vaultValidator({ ...ctx, project }, relPath) };
+        const write = { vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, by: actor, validate: vaultValidator({ ...ctx, project }, relPath) };
         if (args.action === 'delete') {
           requireBase(ctx.vaultDir, relPath, baseSha256);
           const res = await deleteVaultItem(write, relPath, baseSha256);
@@ -806,7 +812,7 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
         assertAgentMayChange(args.path);
         assertOpenPath(ctx, args.path);
         const saved = await writeVaultFile(
-          { vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, validate: vaultValidator({ ...ctx, project }, args.path) },
+          { vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, by: actor, validate: vaultValidator({ ...ctx, project }, args.path) },
           { relPath: args.path, content: args.content, baseSha256: typeof args.baseSha256 === 'string' ? args.baseSha256 : undefined },
         );
         const data = { ok: true, ...saved };

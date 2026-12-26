@@ -2,17 +2,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { connectHarnessMcp, CONNECTABLE_AGENTS } from '../cli/connect.js';
 import { importValidator, runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
+import { measureSession } from '../cli/session-cost.js';
 import { autostartState, disableAutostart, enableAutostart, isTemporaryInstall, type RunCommand } from '../core/autostart.js';
 import { measureWrite } from '../core/budget.js';
+import { changedText, listChanges, markSeen, undoChange } from '../core/changes.js';
 import { loadVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
 import { applyPlannedWrites, checkDrift, sha256 } from '../core/fs-atomic.js';
 import { collectExport, EXPORT_SCOPES, EXPORT_SHAPES, exportName, packExport } from '../core/export.js';
 import { applyImport, IMPORT_LIMITS, planImport } from '../core/import.js';
 import { listDeleted, listVersions, readVersion } from '../core/history.js';
+import { buildLinkGraph, connectionsOf, countNamedLinks } from '../core/links.js';
 import {
   addTopicEntry, appendRecallLog, compactTopic, createDecision, loadProjectMemory, parseHandoffBody,
-  refreshProjectCatalog, supersededIds, liveEntries, writeWorkingHandoff,
+  refreshProjectCatalog, supersededIds, liveDecisions, liveEntries, writeWorkingHandoff,
 } from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
 import { isDerivedCatalogRelPath, listPlaneAFiles, listProjects } from '../core/plane-a.js';
@@ -207,6 +210,7 @@ const SCOPES = ['project', 'shared'] as const;
 const writeContext = (ctx: ApiContext, relPath: string): VaultWriteContext => ({
   vaultDir: ctx.vaultDir,
   homeDir: ctx.homeDir,
+  by: `${UI_HARNESS}:${ctx.device}`,
   validate: vaultValidator(ctx, relPath),
 });
 
@@ -248,6 +252,15 @@ function hasGoogleClient(ctx: ApiContext): boolean {
   }
 }
 
+/** For parts that Overview can do without. An error there must not hide the rest of the page. */
+function orNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
 /** The installed version when it is not the running one. */
 function updateOf(ctx: ApiContext): { from: string; to: string } | null {
   const to = ctx.restart && ctx.installedVersion();
@@ -283,6 +296,8 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         syncMode: planSync(cfg.storage).mode,
         targets: compiled.ir.config.targets,
         budget: { metrics: compiled.budget.metrics, limits: compiled.budget.limits },
+        session: orNull(() => measureSession({ ...ctx, project: compiled.ir.project, targets: compiled.ir.config.targets, writes: compiled.writes })),
+        changesCount: orNull(() => listChanges(ctx).changes.length),
         drift: driftOf(ctx, compiled),
         diagnostics: compiled.allDiagnostics,
         conflictsCount: loadConflicts(cfg.vault.id, ctx.homeDir).length,
@@ -291,6 +306,27 @@ export const API_ROUTES: Record<string, ApiHandler> = {
         update: updateOf(ctx),
       },
     };
+  },
+
+  'GET /api/changes': (ctx) => ({ body: listChanges(ctx) }),
+
+  'GET /api/changes/file': (ctx, { query }) => ({ body: changedText(ctx, query.get('path') ?? '') }),
+
+  'POST /api/changes/seen': (ctx, { body }) => {
+    const { files } = body;
+    if (!files || typeof files !== 'object' || Array.isArray(files) || Object.values(files).some((v) => typeof v !== 'string')) {
+      throw new ApiError(400, 'bad-request', 'Expected { files: { path: sha256 } } with the versions that were shown');
+    }
+    const left = markSeen(ctx, new Map(Object.entries(files as Record<string, string>)));
+    ctx.broadcast('changes-seen');
+    return { body: { left: left.changes.length } };
+  },
+
+  'POST /api/changes/undo': (ctx, { body }) => {
+    const relPath = text(body, 'path');
+    if (typeof body.sha256 !== 'string') throw new ApiError(400, 'bad-request', 'Expected the "sha256" of the version that was shown');
+    const hash = body.sha256;
+    return changeFiles(ctx, relPath, (write) => undoChange(write, relPath, hash).then(() => ({ path: relPath })));
   },
 
   'GET /api/settings': (ctx) => ({ body: { settings: listSettings(ctx).map(({ type, ...s }) => ({ ...s, kind: type.kind, options: 'options' in type ? type.options : null, min: 'min' in type ? type.min : null })), connectable: CONNECTABLE_AGENTS, autostart: describeAutostart(ctx), projects: readableProjects(ctx).projects } }),
@@ -409,13 +445,16 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     const plan = planImport(ctx.vaultDir, options);
     if (body.apply !== true) return { body: { ...plan, written: null } };
     const result = await ctx.enqueue(() =>
-      applyImport({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, validate: importValidator({ ...ctx, project }, plan.rows) }, options));
+      applyImport({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir, by: `${UI_HARNESS}:${ctx.device}`, validate: importValidator({ ...ctx, project }, plan.rows) }, options));
     ctx.broadcast('files-changed');
     return { body: result };
   },
 
   'GET /api/memory': (ctx, { query }) => {
-    const { project, topics, decisions, working, recall: logs } = loadProjectMemory(ctx.vaultDir, shownProject(ctx, query));
+    const memory = loadProjectMemory(ctx.vaultDir, shownProject(ctx, query));
+    const { project, topics, decisions, working, recall: logs } = memory;
+    const live = new Set(liveDecisions(decisions));
+    const linked = countNamedLinks(buildLinkGraph(ctx.vaultDir, memory));
     const { device } = ctx;
     const mine = working.find((w) => w.device === device);
     return {
@@ -428,15 +467,22 @@ export const API_ROUTES: Record<string, ApiHandler> = {
           const facts = liveEntries(t.entries).reverse();
           return {
             slug: t.slug, scope: t.scope, title: t.title, path: t.relPath, replaced: t.entries.filter((e) => replaced.has(e.id)).length,
-            facts: facts.map((e) => ({ id: e.id, text: e.text, by: e.by, time: e.timestamp })),
+            facts: facts.map((e) => ({ id: e.id, text: e.text, by: e.by, time: e.timestamp, links: linked.get(`${t.slug}#${e.id}`) ?? 0 })),
           };
         }),
-        decisions: decisions.map((d) => ({ id: d.id, title: d.title, status: d.status, date: d.date, scope: d.scope, path: d.relPath })).reverse(),
+        decisions: decisions.map((d) => ({ id: d.id, title: d.title, status: d.status, date: d.date, scope: d.scope, path: d.relPath, isReplaced: !live.has(d), links: linked.get(`decision:${d.id}`) ?? 0 })).reverse(),
         handoffs: working.map((w) => ({ device: w.device, status: w.status, time: w.updatedAt, summary: w.summary, path: w.relPath })),
         handoff: mine ? { ...parseHandoffBody(mine.body), branch: mine.branch, status: mine.status, sha256: readVaultDoc(ctx.vaultDir, mine.relPath).sha256 } : null,
         logs: logs.slice(0, RECENT_LOGS).map((l) => ({ id: l.id, kind: l.kind, text: l.text, time: l.timestamp, device: l.device })),
       },
     };
+  },
+
+  'GET /api/connections': (ctx, { query }) => {
+    const memory = loadProjectMemory(ctx.vaultDir, shownProject(ctx, query));
+    const found = connectionsOf(buildLinkGraph(ctx.vaultDir, memory), query.get('ref') || `project:${memory.project}`);
+    if (!found) throw new ApiError(404, 'not-found', 'This entry is no longer in the memory of the project');
+    return { body: { project: memory.project, ...found } };
   },
 
   'POST /api/memory/fact': (ctx, { body }) =>
@@ -481,7 +527,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
     const q = (query.get('q') ?? '').trim();
     const project = shownProject(ctx, query);
     const limit = Math.min(20, Math.max(1, Number(query.get('limit') ?? '5') || 5));
-    const hits = q ? recall(buildRecallUnits(loadProjectMemory(ctx.vaultDir, project)), q, { limit, maxTokens: Infinity, prefix: true }) : [];
+    const hits = q ? recall(buildRecallUnits(loadProjectMemory(ctx.vaultDir, project)), q, { limit, maxTokens: Infinity, prefix: true, weak: true }) : [];
     return { body: { project, query: q, hits } };
   },
 
