@@ -10,7 +10,7 @@ Data is kept in three places with different owners. The code uses these names.
 | :--- | :--- | :--- |
 | A | The vault: rules, skills, agents, and memory | The user edits it, and it syncs between devices |
 | B | Sign-in, caches, sync state, conflicts | One device, in the folders of its operating system |
-| C | The generated agent files | korsa writes them, and a sync can rebuild them |
+| C | The generated agent files | korsa writes them, and `korsa sync` can rebuild them |
 
 A sync key or cache never enters Plane A, and a generated file is never read back as a source.
 
@@ -28,7 +28,7 @@ A sync key or cache never enters Plane A, and a generated file is never read bac
 
 The core never imports an adapter, a plugin, or a user interface.
 
-## How a sync runs
+## How the agent files are written
 
 `runCompilePipeline` in `src/cli/pipeline.ts` is the only path from the vault to agent files. The command line, the dashboard, and the MCP server all use it.
 
@@ -40,6 +40,8 @@ The core never imports an adapter, a plugin, or a user interface.
 6. **Write.** Replace each file atomically and record it in `korsa.lock.json`.
 
 An error in steps 1 to 5 stops the run before step 6.
+
+`src/cli/session-cost.ts` estimates what the planned files, the skill list, and the MCP tools add to a session of each agent. Claude Code loads only the tools marked with `alwaysLoad`, and the others count in full.
 
 ## Ownership of files
 
@@ -65,21 +67,27 @@ Before it writes, `src/core/history.ts` keeps the bytes that are about to be rep
 
 Several agents, the dashboard, and a sync can write to one vault at the same moment. `withVaultLock` in `src/core/vault-lock.ts` lets one process at a time read a file and write it back, through a short-lived `.korsa.lock` in the vault. The lock names its process, so a slow writer keeps it and a crashed one loses it. It is never held while the vault compiles or a network answers. When a save has to be undone, only files that nobody changed since then go back.
 
+`src/core/changes.ts` answers what changed since the person last looked. It compares the vault with a copy from that moment, so it also finds edits that no korsa command made. Facts and log entries carry their author in their own line. For every other file `src/core/writers.ts` remembers the last writer together with the hash that was written, and a different hash on disk means that the name no longer holds. Both records lie beside the history of the vault in Plane B.
+
 `src/core/memory-guide.ts` is the one text that tells agents how to do all this. The starter skill and every plugin carry it.
 
 ## Import and export
 
-`src/core/export.ts` collects vault files and packs them, and `src/core/import.ts` reads them back. `planImport` gives every file one result and writes nothing. `applyImport` builds the same plan again from the current vault and hands it to `changeVaultFiles`. Topics and logs merge through `mergeMemoryFile` in `memory.ts`, which Drive sync also uses. `src/core/zip.ts` reads and writes ZIP on `node:zlib`. [Vault and export format](format.md) owns the rules.
+`src/core/export.ts` collects vault files and packs them, and `src/core/import.ts` reads them back. `planImport` gives every file one result and writes nothing. `applyImport` builds the same plan again from the current vault and hands it to `changeVaultFiles`. Topics and logs merge through `mergeMemoryFile` in `memory.ts`, which both sync providers also use. `src/core/zip.ts` reads and writes ZIP on `node:zlib`. [Vault and export format](format.md) owns the rules.
 
 ## Memory
 
 A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, and so is a fact taken back, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.
 
-Search uses BM25 over those files. There is no index to build or keep current. `stem` in `src/core/recall.ts` gives the singular and the plural of a word one form, and an exact word counts double.
+Search uses BM25 over those files. There is no index to build or keep current. `stem` in `src/core/recall.ts` gives the singular and the plural of a word one form, and an exact word counts double. Text in a script without spaces, such as Japanese, is matched by pairs of characters. Hits below 40 percent of the best score are left out for agents, because they cost tokens and match only a common word. The share falls with the length of the query, where one entry can match many words.
+
+`src/core/links.ts` reads the connections between entries from references in their text, and keeps the last result in memory until a file changes. Nothing is stored and nothing is guessed, so a link is always one that a person or an agent wrote.
 
 ## Sync providers
 
-`src/sync/provider.ts` lists every provider with three functions: `check`, `sync`, and `resolve`. A new provider is one entry there, one ID in `sync-plan.ts`, and its settings. `syncProviders` runs those that are on. When one fails, its folders pause, and no other provider takes them over, because two devices could then disagree about the owner.
+`src/sync/provider.ts` lists every provider with four functions: `check` tests the connection, `sync` runs, `open` lists what still waits, and `resolve` settles a conflict. A new provider is one entry there, one ID in `sync-plan.ts`, and its settings. `syncProviders` runs those that are on. When one fails, its folders pause, and no other provider takes them over, because two devices could then disagree about the owner.
+
+`korsa.yaml` names the owners and has one itself, the owner of `core/`. When that changes, `handOverSettings` sends the file once more to the earlier owner, after the new one has it. Without this, a device that still asks the earlier owner would never learn about the change.
 
 `sync-store.ts` holds what they share: a lock for each vault, the queue of conflicts, and the outcome of the last run. `auto-sync.ts` repeats a sync while the dashboard runs, waits longer after each failure, and skips a provider with open conflicts.
 
@@ -92,6 +100,8 @@ The engine compares three versions of a file: the local one, the remote one, and
 ### Git
 
 `git-engine.ts` commits only the folders Git owns, and leaves other staged files alone. It merges with `git merge-tree`, which works on commits and touches no file. Only when every path is decided does it check that the working files are unchanged, write them, move the branch, and push. When another device pushed first, it fetches and merges again, up to three times.
+
+The branch also carries folders that another provider owns now, and a merge moves them on without touching the files here. So `korsa-folders.json` in the `.git` folder keeps, for each of them, the last commit that this device and the remote shared. When Git gets such a folder back, `takeOver` merges from that commit instead of reading older files as new edits. A device that joins a repository without a shared history merges from nothing: each difference becomes a union or a conflict. The commits name the vault in a `Korsa-Vault` line, so a repository of another vault is refused. When every file that Git tracks is missing, they are restored, as with Google Drive.
 
 ## Running dashboard
 

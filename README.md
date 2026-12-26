@@ -72,8 +72,9 @@ These parts have not been tried in real use yet:
 | :--- | :--- | :--- |
 | Operating systems | Automated tests on Windows, macOS, and Linux; used by hand on Windows | Daily use on macOS and Linux |
 | Google Drive sync | Against a simulated Drive server, and with two copies of a vault on one computer and a real account | Two computers |
-| Git sync | Against local repositories | A hosted server such as GitHub |
-| Agent plugins | Manifests checked with the Claude Code and Antigravity CLIs, and loading with the OpenCode CLI | The Codex plugin in Codex, and in live sessions, whether each agent asks before it changes a rule |
+| Git sync | With two copies of a vault on one computer and a local repository | A hosted server such as GitHub, and two computers |
+| Agent plugins | Manifests checked with the Claude Code and Antigravity CLIs. OpenCode and the Antigravity CLI saved and found memory in live sessions | The Codex plugin in Codex, the Antigravity app and its panel, and whether each agent asks before it changes a rule |
+| Editors without a plugin | The format of the files korsa writes | Cursor and GitHub Copilot reading those files |
 | Dashboard | Chrome, in desktop and phone sizes | Firefox, Safari, phones, and screen readers |
 
 Before you turn on sync or update, save a copy of the vault with `korsa export backup.zip`. If something breaks, or if one of these areas works for you, [open an issue](https://github.com/andrian-syh/korsa/issues/new/choose).
@@ -102,7 +103,7 @@ To write the agent files into an existing repository, add `--workspace <dir>` to
 <summary><strong>Other ways in</strong></summary>
 
 - Give an agent the memory tools: `korsa connect claude-code --plugin`, or `antigravity`, `codex`, or `opencode` in place of `claude-code`.
-- Sync is off until you choose it. Turn on Google Drive, Git, or both on the Sync page of `korsa ui`, or follow the [install guide](INSTALL.md#sync-between-devices).
+- Sync is off until you choose it. Turn on Google Drive, Git, or both on the Sync page of `korsa ui`, or follow the [install guide](INSTALL.md#sync-between-devices). It also shows how to [add another device](INSTALL.md#add-another-device).
 - Run from source: `npm ci`, `npm run build`, then `node dist/cli.js --help`.
 - Steps for each agent, updates, and removal are in [INSTALL.md](INSTALL.md).
 
@@ -141,6 +142,7 @@ A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled t
 
 **Known limits:**
 
+- Token counts are estimates. No measurement shows yet that memory lowers the cost of a whole session.
 - Search matches words, tags, and aliases, in the singular and the plural. It does not know synonyms or other word forms, so `expiry` does not find a fact that says only `expires`.
 - Google Drive sync needs your own OAuth client. The [install guide](INSTALL.md#create-a-google-oauth-client) takes about 5 minutes.
 - Rules with `trigger: always_on` do not reach Codex, Cursor, or Copilot. `korsa check` warns about them; put such text in `invariants.md`.
@@ -151,10 +153,12 @@ A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled t
 
 `korsa ui` opens a local dashboard. Open the link it prints once, and that browser keeps its access. `korsa ui autostart on` has it ready after every login.
 
-- See what needs attention and preview what each agent reads.
+- See what needs attention, preview what each agent reads, and how many tokens korsa adds to a session.
+- See what agents, other devices, and other programs changed since you last looked, and undo a change of a rule or skill.
 - Find any vault file with `Ctrl+K`. Create, edit, rename, delete, and restore files. A save that breaks the vault is rolled back, and the last 20 versions of a file stay on this device.
 - Import and export a ZIP, a folder, or single files, with every change shown first.
 - Search the memory of each project, add and correct facts, and record decisions, handoffs, and log entries.
+- Follow the connections of an entry: what it mentions, what mentions it, and what it replaced.
 - Add projects, and choose which of them agents may use.
 - Connect Google Drive and Git, choose who syncs which folder, and compare both sides of a conflict.
 - Follow a short guide on the first visit, and skip any part of it.
@@ -168,13 +172,14 @@ korsa setup                      # save this device's name and default vault
 korsa sync                       # write the agent files
 korsa config list                # show every setting; change one with "korsa config set"
 korsa check                      # exit 1 when files are out of date or a limit is exceeded
-korsa budget                     # compare sizes with each agent's limits
+korsa budget                     # compare sizes with each agent's limits, and count tokens
 korsa doctor                     # check the configuration and list storage folders
 korsa file list [folder]         # show projects, folders, and files of the vault
+korsa changes                    # show what changed since you last looked
 korsa mem add|patch|decide|...   # write memory from the terminal
 korsa recall "<query>"           # search memory
 korsa connect <agent>            # register the MCP server or install a plugin
-korsa cloud sync                 # sync the vault with every provider that is on
+korsa cloud sync                 # exchange the vault with your other devices
 korsa export backup.zip          # copy the vault, or only its memory
 korsa import ./repo              # read exports, notes, and files of other agents
 korsa ui                         # open the dashboard
@@ -185,7 +190,7 @@ Every option, the vault layout, and the `korsa.yaml` settings are in the [refere
 ## Privacy and security
 
 - **Local by default:** korsa has no server and sends no telemetry. korsa contacts the network only to sign in to Google and to sync with the providers you turned on.
-- **Secret scanning:** korsa stops when a vault file, a dashboard save, or a Drive upload contains a known credential format, such as an API key or a private key.
+- **Secret scanning:** korsa stops when a vault file, a dashboard save, or a sync contains a known credential format, such as an API key or a private key.
 - **Your files stay yours:** korsa refuses to overwrite files it did not write, unless you pass `--force`, and refuses to merge into a config file it cannot parse.
 - **Small supply chain:** two runtime dependencies, `yaml` and `smol-toml`, and no install scripts.
 

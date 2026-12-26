@@ -4,6 +4,40 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Added
+
+- The **Changes** page shows what agents, other devices, and other programs changed in the vault since you last looked, with the writer, the time, and the differences. A change of a rule, skill, or other file can be undone there. `korsa changes` lists the same in a terminal.
+- **Connections** on the Memory page shows what an entry mentions, what mentions it, and what it replaced, as a small map and as a list. Select an entry to go on from there. The links come from references in the text, such as `auth#a1b2c3`, the ID of a decision, or a file path.
+- Overview and `korsa budget` show how many tokens korsa adds to the start of a session of each agent, and what a memory search adds.
+- A new device joins a vault with a copy of `korsa.yaml`, for Google Drive, Git, and both. [Add another device](INSTALL.md#add-another-device) lists the steps.
+- `korsa git connect` and Git sync accept a repository that already holds this vault, or only files such as a README. Files that differ become conflicts. A repository of another vault is still refused.
+
+### Changed
+
+- A memory search for an agent leaves out weak hits, which match only a common word. The search on the Memory page still shows them.
+- With several projects open to agents, only `korsa_recall` lists their names. Six tools did, which cost about 760 tokens in a session with 11 projects. The other tools take the same names as before.
+- The memory guide asks agents to name related entries by their reference. Run `korsa connect <agent> --plugin` again to pass it on.
+- When `korsa.yaml` gets a new sync provider, it goes to the earlier one a last time, even if that one is turned off now, so that the other devices find the new settings.
+- The `pre-commit` hook lets the commits of a sync pass. Run `korsa git install-hooks` again to get it. Before, every Git sync failed after a change until `korsa sync` ran.
+- A commit by a Git sync names the ID of the vault in a `Korsa-Vault` line.
+
+### Fixed
+
+- In the lists of the dashboard, a hovered row no longer runs into the current one, which now has a bar in the accent color.
+- The Agent files page names each skill after its folder. Before, every skill was listed as `SKILL.md`.
+- The Memory page marks decisions that a later one replaced, shows code in facts as code, and folds long lists after ten rows.
+- The summary of a long handoff ends between two words, with an ellipsis.
+- Moving a folder from Google Drive to Git, or turning Drive off while both were on, could put the older files of another device over newer ones and delete new files, on every device and without a conflict. Update all devices before you move a folder.
+- Moving `core` to another provider, or adding or replacing one, no longer leaves the other devices on the old settings. They reported a clean sync and no longer got the changes.
+- With Google Drive and Git both on, a second device can sync. Before, Git refused it.
+- A device that lost every file that Git syncs gets them back. Before, the sync deleted them on the other devices.
+- When such a restore stops halfway, also with Google Drive, the next sync goes on with it. Before, it deleted the missing rest on Drive.
+- With Git sync, a script keeps its executable bit on macOS and Linux.
+- With Git sync, a name that is a file on one device and a folder on another is explained. Before, it became a conflict that no choice could settle.
+- Messages of Git sync name the cause: a commit that could not be signed, a folder that belongs to another user, and a sign-in that is missing, with a command that works.
+
 ## [1.0.0-beta.9] - 2026-12-25
 
 ### Added

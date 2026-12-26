@@ -290,11 +290,13 @@ korsa ui stop
 
 ## Sync between devices
 
-Google Drive sync has been tested on one real account from one computer, and Git sync against local repositories only. Run `korsa export backup.zip` before you turn it on.
-
 Memory is always saved in the vault on this device. Sync is a separate choice and starts turned off. You can use Google Drive, Git, or both. With both on, each vault folder belongs to one of them; see [Settings](docs/reference.md#settings).
 
-The Sync page of `korsa ui` does everything below without a terminal. It tests the connection before it turns a provider on.
+Two commands have similar names. `korsa cloud sync` exchanges the vault with your other devices, and `korsa sync` writes the agent files on this one. When a sync brings new rules, skills, or agents, run `korsa sync --workspace .` in your repositories to pass them on.
+
+[Beta status](README.md#beta-status) says how far sync is tested. Run `korsa export backup.zip` before you turn it on.
+
+The Sync page of `korsa ui` connects the providers, syncs, and resolves conflicts without a terminal. It tests the connection before it turns a provider on.
 
 ### Create a Google OAuth client
 
@@ -325,7 +327,7 @@ On a machine without a browser, add `--device` and enter the code on another dev
 
 ### Sync with Git
 
-You need Git 2.38 or later and an empty, private repository. Git signs in by itself, so push to that server once by hand if you never did.
+You need Git 2.38 or later, your name and email in the settings of Git, and a private repository that is empty or holds only a README. Everything in the folders that Git syncs ends up in its history, where a later delete does not remove it.
 
 ```bash
 korsa git connect <repository-address>
@@ -333,16 +335,11 @@ korsa setup --sync git
 korsa cloud sync
 ```
 
+Git uses the sign-in it already has. If it has none, korsa says so: run `git ls-remote` once in a terminal in the vault folder and sign in there.
+
 A sync commits the vault folders, fetches, merges, and pushes. It never forces a push, and leaves your other files and staged changes alone.
 
-On a second device, clone the repository and make the clone the vault:
-
-```bash
-git clone <repository-address> my-vault
-korsa setup --vault ./my-vault
-```
-
-### Verify
+### Verify the sync
 
 ```bash
 korsa cloud sync
@@ -355,6 +352,44 @@ Git: 0 sent, 0 received, 0 merged, 0 conflict(s).
 ```
 
 Sync runs when you start it. To repeat it while `korsa ui` is running, choose an interval on the Sync page.
+
+### Add another device
+
+These steps are the same for Google Drive, Git, and both. Do not run `korsa init` on the new device: it would start a different vault.
+
+1. Sync the first device, so that everything is with the providers.
+2. Install Node.js and [the CLI](#install) on the new device.
+3. Create an empty folder there, and copy only `korsa.yaml` from the vault of the first device into it. The file names the vault and its providers and holds no sign-in.
+4. Make the folder the default vault. Give the device a name of its own, because each device writes its own handoff:
+
+   ```bash
+   korsa setup --vault ./my-vault --device-id laptop --yes
+   ```
+
+5. Run the line of each provider the vault uses, the first for Google Drive and the second for Git. For Google Drive, use the same client ID and secret as on the first device, because Google shows the files to no other client:
+
+   ```bash
+   korsa cloud login --client-id <your-client-id> --client-secret <your-client-secret>
+   korsa git connect <repository-address>
+   ```
+
+6. Get the files:
+
+   ```bash
+   korsa cloud sync
+   ```
+
+   Each line reports received files and `0 conflict(s)`.
+
+The sign-in, the interval, the start at login, the plugins of your agents, and the projects they may use belong to one device, so set them up again. See [Agents](#agents) and [Start the dashboard at login](#start-the-dashboard-at-login).
+
+A folder that already holds files of this vault can join too. Files that differ become conflicts, and nothing is deleted.
+
+### Change what syncs where
+
+Change the providers or their folders on one device, on the Sync page or with `korsa config`, and then sync that device. It sends the new settings to the earlier provider once more, so the other devices find them with their next sync. A provider that is new to a device pauses there until you sign in or connect the repository.
+
+Stay signed in to a provider you turn off until every device has synced. Install the same korsa version on all devices first, because versions up to 1.0.0-beta.9 can put older files over newer ones when a folder moves to Git.
 
 ### Resolve conflicts
 
@@ -369,6 +404,8 @@ A Git sync with a conflict merges and pushes nothing until you have chosen.
 
 ### Turn sync off
 
+This stops the sync of this device. The others go on.
+
 ```bash
 korsa setup --sync none
 korsa cloud logout
@@ -378,7 +415,7 @@ The second command revokes the Google sign-in and deletes it from the device. Fi
 
 ## Git hooks and CI
 
-For a vault in a Git repository, two hooks check each commit. `pre-commit` runs `korsa check`. `commit-msg` checks the message against Conventional Commits and rejects AI attribution lines. An existing hook is not replaced.
+For a vault in a Git repository, two hooks check each commit. `pre-commit` runs `korsa check`, except for the commits of a sync, which scans for secrets itself. `commit-msg` checks the message against Conventional Commits and rejects AI attribution lines. An existing hook is not replaced.
 
 ```bash
 korsa git install-hooks --vault ./my-vault
@@ -412,4 +449,6 @@ The same check in GitHub Actions:
 - **`Missing Google Drive OAuth Client ID`:** pass `--client-id`, or set `KORSA_GDRIVE_CLIENT_ID`.
 - **`invalid_grant` during Drive sync:** the sign-in expired or was revoked. Sign in again. A Google project with the status Testing ends each sign-in after 7 days; one in [Personal mode](#create-a-google-oauth-client) does not.
 - **`The provided client secret is invalid`:** the secret is cut off or belongs to another client. Google never shows a secret again, so select **Add secret** on the page of the client and copy the new one.
-- **`This vault and the repository were started separately`:** the repository already holds another vault. Clone it, and run `korsa setup --vault <folder>`.
+- **`The repository holds another vault`:** the address belongs to a vault with another ID. Use an empty repository, or [add this device](#add-another-device) to that vault.
+- **`is a file on one device and a folder on another`:** rename or remove one of the two, then sync again.
+- **`Devices that still sync here do not know the new sync settings`:** korsa could not reach the provider you moved away from. It tries again with the next sync. If you signed out of it, copy `korsa.yaml` to the other devices yourself.

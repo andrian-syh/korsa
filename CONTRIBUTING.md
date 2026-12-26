@@ -14,7 +14,7 @@ Open an issue first when you want to:
 
 - add an adapter, a plugin, or an MCP tool,
 - change `korsa.yaml`, the vault layout, or the export format,
-- change the metadata korsa stores in Google Drive.
+- change the metadata korsa stores in Google Drive or in Git commits.
 
 Everything else can go straight to a pull request. Keep it small enough to review, and leave out unrelated formatting and refactoring.
 
@@ -27,6 +27,14 @@ git clone https://github.com/andrian-syh/korsa.git
 cd korsa
 npm ci
 npm test
+```
+
+The whole suite takes a few minutes, most of it for the Git tests. After `npm test` has built it once, run one file with:
+
+```bash
+npx tsc -p tsconfig.test.json
+cd dist-test
+node --test tests/git-sync.test.js
 ```
 
 To try your build on a vault, run `node dist/cli.js ui --vault <dir>`. Use a copy of a vault, not your only one.
@@ -50,6 +58,7 @@ A change that breaks one of these is not merged:
 - Every path that loads, saves, or uploads a vault file runs the secret scanner in `src/core/secrets.ts`.
 - A file, hook, or configuration value that korsa did not write is merged around or refused by name. Only `--force` replaces it.
 - An agent changes a vault file only after `assertAgentMayChange`, from the version it read.
+- A sync never replaces or deletes a file because of a difference it cannot explain. It merges, or it asks as a conflict.
 - Code that reads a vault file and writes it back does both inside `withVaultLock` from `src/core/vault-lock.ts`.
 - A guard hook that fails must deny or ask. It must not let the tool call through.
 - Memory returned to an agent goes through `spotlightWrap` in `src/core/recall.ts`.

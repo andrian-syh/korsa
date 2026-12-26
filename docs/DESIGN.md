@@ -57,8 +57,9 @@ The font ships with the package under the SIL Open Font License, and its license
 - **One row for controls.** `.control-row` puts the label and its help in a 16rem column and the control beside them. Forms and Settings both use it inside `.control-rows`, and it stacks when its container is narrow.
 - **One control height.** Buttons, fields, and lists take `--control-height`. A field for several lines grows with its text.
 - **Shared lines.** Items side by side share the lines of their parts, also when a name wraps. A row never ends with one item beside a hole. Choices fill one width in every setting, a file name stands under the name of its group, and an option stands under the text of its field.
+- **One current row.** The current row of a list has its own surface, a bar in the accent color, and bolder text. A hovered row has only a surface, and a gap keeps the two apart.
 - **Corners that nest.** A box inside another takes the outer radius less the space between them. Cards have 16px, fields 12px, rows 10px, and buttons and choices are pills.
-- **A list that stays short.** Files groups each project by folder. With several projects each one starts closed, and the open file and every match of the filter open their groups. A title stands above the file name.
+- **A list that stays short.** Files groups each project by folder. With several projects each one starts closed, and the open file and every match of the filter open their groups. A title stands above the file name, and a skill has the name of its folder, because every skill file is a `SKILL.md`. A list on the Memory page shows ten rows and folds the rest away.
 - **Small screens.** Below 56.25em the navigation moves to the top. Below 40em cards take less padding and buttons fill the row in equal halves. Every screen works from 320px.
 - **One list style.** A choice between known values is a `<select>` in a `.select` wrapper, which draws the arrow. Do not use `<datalist>`: browsers do not let a page style its arrow or its list. Firefox and touch devices show their own open list.
 
@@ -70,6 +71,10 @@ Motion explains what changed: a page or file that opened, a message that arrived
 - Reduced motion sets every moving token to rest in that one file. Fades stay, because they do not move.
 - The router sets `data-enter` on `<main>` to the part that is new. A background refresh sets nothing, so the page stays still.
 - The sliding navigation highlight, the opening height of a section, and the exit of a dialog need newer browser features. Without them the change is instant, and nothing else differs.
+
+## Connections
+
+The map has three columns: what points to the entry, the entry, and what it points to. It draws at most eight entries on each side. The lists below it hold all of them as links, so the map is hidden from screen readers and the keyboard, and it is left out where its text would be too small to read.
 
 ## Accessibility
 
@@ -110,6 +115,7 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 - **Cancel means cancel.** Cancel on a form drops its text without a question.
 - **Confirm only a loss.** Discarding text, resolving a conflict, and deleting a file ask first, name the file, and focus Cancel.
 - **Sync shows itself.** The Sync page says when a sync runs, whoever started it, and lists what waits. On the Files page only a file that still needs a sync has a badge.
+- **News is not a warning.** The number beside Changes has a neutral color, and it goes away only when the user marks the changes as seen.
 - **A way back.** Saving, restoring, and deleting keep the earlier version on this device, and the message says where to find it.
 - **Settings save at once.** The outcome appears beside the field, and an empty field returns to its default.
 - **Messages stay.** Results and errors appear in the page until dismissed. Nothing disappears on a timer.
@@ -127,4 +133,4 @@ Errors from the server carry a `code`. A message named `error.<code>` replaces t
 
 ## Not included
 
-There is no command palette: `Ctrl+K` goes to the filter of the Files page, which already lists every file. There is also no free color picker, and no rendered preview of Markdown. The sync settings have their own page, and the default vault is changed with `korsa config`.
+There is no map of the whole memory: people lose the thread in drawings with more than 50 to 100 points, so Connections shows one entry and its neighbors. There is no command palette: `Ctrl+K` goes to the filter of the Files page, which already lists every file. There is also no free color picker, and no rendered preview of Markdown. The sync settings have their own page, and the default vault is changed with `korsa config`.

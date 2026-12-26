@@ -9,7 +9,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` builds first. Read `docs/architecture.md` to find where code belongs, and `docs/DESIGN.md` before you change the dashboard.
+`npm test` builds first and takes a few minutes. While you work, run `npx tsc -p tsconfig.test.json` and then one file in `dist-test`, such as `node --test tests/git-sync.test.js`. Read `docs/architecture.md` to find where code belongs, and `docs/DESIGN.md` before you change the dashboard.
 
 ## Terms
 
@@ -26,6 +26,7 @@ npm test
 - Change vault files for a person only through `changeVaultFiles` or `saveVaultDoc` in `src/core/vault-doc.ts`, which keep the earlier version. Scan every other load, write, and upload with `src/core/secrets.ts`.
 - Let an agent change a vault file only after `assertAgentMayChange`, and through `writeVaultFile` or `deleteVaultItem` with the hash it read.
 - Read a vault file and write it back inside one `withVaultLock` from `src/core/vault-lock.ts`, without an `await` in between. Other agents write at the same time.
+- Let a sync replace or delete a vault file only when it knows the last version both sides had. Without one, merge the file or record a conflict.
 - Wrap memory returned to an agent in `spotlightWrap` from `src/core/recall.ts`.
 - A guard hook that fails must deny or ask.
 - Keep `korsa ui` on `127.0.0.1` with its Content Security Policy, browser key, `Host`, `Origin`, and token checks, queued writes, and rollback of invalid saves.
@@ -49,4 +50,4 @@ korsa is in beta, published under the npm tag `beta`. Install commands in docume
 - Inline `style` and `on*` attributes in `src/ui/web/` do nothing: the Content Security Policy blocks them.
 - A request to `korsa ui` in a test needs a browser key: use `signIn` from `tests/helpers/sign-in.ts`.
 - Pass `homeDir` to every operation that keeps history. Without it, a test writes to the real home folder.
-- Test Drive sync against `tests/helpers/fake-drive.ts`, never a real account. Keep fixtures free of personal data.
+- Test Drive sync against `tests/helpers/fake-drive.ts`, never a real account, and Git sync with the devices of `tests/helpers/git-devices.ts`. Keep fixtures free of personal data.

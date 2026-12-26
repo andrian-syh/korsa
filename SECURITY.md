@@ -9,7 +9,11 @@ What korsa reads, stores, and sends, how it limits agents, and how to report a v
 | The newest `1.0.0` beta | Yes |
 | Earlier betas | No. Install `@andrian-syh/korsa@beta`. |
 
-No one outside the project has audited korsa. The approval prompts of the agent plugins have not been confirmed in live sessions yet; [Beta status](README.md#beta-status) lists every untested area.
+No one outside the project has audited korsa. Whether each agent asks before it changes a rule has not been confirmed in live sessions yet; [Beta status](README.md#beta-status) lists every untested area.
+
+## Report a vulnerability
+
+Do not open a public issue. Use [GitHub private vulnerability reporting](https://github.com/andrian-syh/korsa/security/advisories/new) and include the korsa version or commit, your operating system and Node.js version, and the steps to reproduce the problem.
 
 Targets for private reports:
 
@@ -18,10 +22,6 @@ Targets for private reports:
 - A fix or mitigation for a confirmed critical issue within 30 days, followed by a GitHub security advisory.
 
 korsa is maintained by a small project without paid support. These are targets, not a service agreement.
-
-## Report a vulnerability
-
-Do not open a public issue. Use [GitHub private vulnerability reporting](https://github.com/andrian-syh/korsa/security/advisories/new) and include the korsa version or commit, your operating system and Node.js version, and the steps to reproduce the problem.
 
 ### In scope
 
@@ -40,7 +40,7 @@ Do not open a public issue. Use [GitHub private vulnerability reporting](https:/
 
 ## Data-flow summary
 
-korsa has no server, no accounts, and no telemetry.
+korsa has no server, no accounts, and no telemetry. When you move `korsa.yaml` to another sync provider, the earlier one receives that file a last time, even if you turned it off, so that your other devices find the new settings. To prevent this, sign out of Google or remove the Git remote first.
 
 | Surface | Account required | Network calls | Where content goes |
 | :--- | :--- | :--- | :--- |
@@ -64,7 +64,7 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 | Windows | `%APPDATA%\korsa` | `%LOCALAPPDATA%\korsa\cache` | `%LOCALAPPDATA%\korsa\state` |
 
 - The Google sign-in is stored in `gdrive-auth.json`. On Linux and macOS only your user can read it.
-- Earlier versions of vault files, and files you delete with korsa, stay in the `history` folder, at most 20 versions of each. Delete that folder to erase them. If a file held something private, its earlier versions hold it too.
+- Earlier versions of vault files, and files you delete with korsa, stay in the `history` folder, at most 20 versions of each. The folder also holds a copy of the text files as you last saw them on the Changes page, and the name of the last writer of each file. Delete that folder to erase all of this. If a file held something private, its earlier versions hold it too.
 - Before a sync replaces or removes a local file, its version goes to the same history. A file removed in Google Drive goes to the Drive trash.
 - `korsa cloud logout` revokes the token at Google and deletes the file.
 - Uninstalling korsa leaves these folders and your vaults in place. `korsa doctor` prints their exact location.
@@ -90,7 +90,7 @@ The inspector panel in Antigravity has the same rights as `korsa_file_change`, b
 - **Secret scanner:** 19 patterns cover common API keys, access tokens, private keys, and passwords in URLs. A match stops the load, save, or upload. The scanner recognizes known formats only, so an unusual secret can pass.
 - **Private text in memory:** `korsa mem` and the MCP tools replace `<private>...</private>` with `[REDACTED]` before they write. Files you edit yourself are not changed.
 - **Google access:** korsa asks for the `drive.file` scope, which covers only files it created, or for `drive.appdata` when `storage.providers.gdrive.space` is `appDataFolder`.
-- **Git:** a sync scans the files it commits, every unpublished commit before it pushes, and vault files that arrive. korsa refuses a remote address with a password, never stores Git credentials, and never forces a push. It writes no link from a repository.
+- **Git:** a sync scans the files it commits, every unpublished commit before it pushes, and vault files that arrive. korsa refuses a remote address with a password, never stores Git credentials, and never forces a push. The commits of a sync carry the ID of the vault. It writes no link from a repository.
 - **Google client:** the client secret and the tokens stay in `gdrive-auth.json`. The dashboard learns only that they exist.
 - **Configuration files:** korsa refuses to merge into a file it cannot parse. The first time `korsa connect` changes a file, it saves your version as `.bak`, and later runs keep that copy.
 - **Imports:** an import shows or prints every file it adds, and marks files that let an agent run commands: `hooks` and `mcp` configuration. Agents follow imported rules and skills, so import only from sources you trust. ZIP files are read with limits on count and unpacked size, and paths outside the vault are refused.

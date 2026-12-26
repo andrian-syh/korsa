@@ -33,7 +33,7 @@ Commands exit `0` on success and `1` on an error or a failed check.
 | `korsa sync` | Writes the agent files and removes outdated ones |
 | `korsa build` | Writes them to `.korsa-build`, or to `--out <dir>`, for inspection |
 | `korsa check` | Compares the files on disk with the vault, and warns about a key in `korsa.yaml` that korsa does not know. Exits `1` on a difference or an error |
-| `korsa budget` | Prints the measured sizes and the limits |
+| `korsa budget` | Prints the measured sizes and the limits, and estimates the tokens that korsa adds to the start of a session of each agent |
 | `korsa doctor` | Checks the configuration and prints the storage folders |
 
 These options apply to all five unless noted:
@@ -60,7 +60,7 @@ These options apply to all five unless noted:
 | `korsa mem decide <slug> --context "..." --decision "..."` | Records a numbered decision. `--title`, `--summary`, `--options`, `--consequences`, `--supersedes`, `--tags`, `--shared` |
 | `korsa mem handoff "<objective>"` | Replaces the handoff of this device. `--next a,b`, `--files a,b`, `--blockers a,b`, `--branch`, `--status active\|paused\|completed` |
 | `korsa mem log "<text>"` | Adds a log entry. `--kind fact\|gotcha\|decision\|todo`, `--tags`, `--branch` |
-| `korsa recall "<query>"` | Searches memory. `--limit` (5), `--max-tokens` (2000), `--branch`, `--compact` |
+| `korsa recall "<query>"` | Searches memory, and leaves out weak hits: those below 40 percent of the best score, or less for a query of more than three words. `--limit` (5), `--max-tokens` (2000), `--branch`, `--compact` |
 | `korsa recall --refs a,b` | Prints exact entries, such as `auth#a1b2c3` |
 | `korsa mcp` | Runs the MCP server on stdio. Agents start it themselves |
 
@@ -85,6 +85,15 @@ While korsa writes to a vault it keeps a file named `.korsa.lock` there for a mo
 
 korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an agent through `korsa_file_change`, an import, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
 
+## Changes
+
+| Command | What it does |
+| :--- | :--- |
+| `korsa changes` | Lists the files, facts, and log entries that changed since you last looked, with the writer and the time |
+| `korsa changes --seen` | Lists them and marks them as seen |
+
+The first call takes the vault as it is for seen. The command and the Changes page of the dashboard share one record for each vault on this device. A file that something other than korsa wrote, such as an editor, is listed without a writer. Undo is on the Changes page: it puts back the version you last saw. Memory has no undo, because a fact is corrected or taken back with a new entry.
+
 ## Import and export
 
 | Command | What it does |
@@ -100,9 +109,11 @@ korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, 
 | `--dry-run` | `import`: show what would happen and write nothing |
 | `--replace` | `import`: replace vault files that differ. Their earlier version stays in the history |
 
-`korsa import` exits `1` while a conflict or a rejected file is left. [Vault and export format](format.md) describes what it accepts. To move to another computer, export a ZIP and import it into an empty folder with `--vault <dir>`.
+`korsa import` exits `1` while a conflict or a rejected file is left. [Vault and export format](format.md) describes what it accepts. To copy a vault to another computer once, export a ZIP and import it into an empty folder with `--vault <dir>`. To keep both the same, [add the other device](../INSTALL.md#add-another-device) to the sync.
 
 ## Sync between devices
+
+These commands exchange the vault. `korsa sync`, which writes the agent files, is under [Compile](#compile).
 
 | Command | What it does |
 | :--- | :--- |
@@ -112,7 +123,7 @@ korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, 
 | `korsa cloud conflicts` | Lists the conflicts of every provider |
 | `korsa cloud resolve <path> --keep local\|remote` | Resolves one |
 | `korsa cloud logout` | Revokes and deletes the Google sign-in |
-| `korsa git connect <address>` | Makes the vault a Git repository when it is none, and points it at a remote one |
+| `korsa git connect <address>` | Makes the vault a Git repository when it is none, and points it at a remote one that is empty or holds this vault |
 | `korsa git status` | Shows which folders belong to Git and which to Google Drive |
 | `korsa git sync` | Syncs with Git only: commit, fetch, merge, and push. `--summary "<message>"`, `--dry-run` |
 | `korsa git install-hooks` | Installs the `pre-commit` and `commit-msg` hooks |
@@ -155,6 +166,18 @@ After an update, the Overview page offers to restart a dashboard that still runs
 
 File and folder names use lowercase letters, digits, and hyphens. A line `{{include: path}}` inserts another vault file.
 
+### References
+
+A reference in the text of a fact, decision, handoff, rule, skill, or report connects it to another entry on the Connections page of the dashboard:
+
+| Reference | Leads to |
+| :--- | :--- |
+| `auth#a1b2c3` | A fact |
+| `0007-storage` | A decision |
+| ``skill `start-task` ``, also with rule, agent, or topic | That item |
+| `projects/app/research/db.md`, in backticks | A vault file |
+| `src/auth.ts`, in backticks and in memory | Every entry that names the same code |
+
 ### Rule fields
 
 | Field | Meaning |
@@ -184,9 +207,9 @@ These live in `korsa.yaml` and travel with the vault:
 | `storage.folders.<folder>` | Owner of `core`, `projects`, `shared`, or `skills` when both providers are on. Default: `gdrive` for the first two, `git` for the others |
 | `budgets.*`, `lint.*` | Your own size limits and warning levels |
 
-`vault.id` identifies the vault in Google Drive. Do not change it after the first sync.
+`vault.id` identifies the vault in Google Drive and in the commits of a Git sync. Do not change it after the first sync.
 
-The sync mode follows from the providers: none keeps the vault on this device, one syncs every folder, and two share the vault by folder. No file has two owners, and `korsa.yaml` belongs to the owner of `core`. Memory is saved locally in every mode and has no switch.
+The sync mode follows from the providers: none keeps the vault on this device, one syncs every folder, and two share the vault by folder. No file has two owners, and `korsa.yaml` belongs to the owner of `core`. When that owner changes, the earlier one gets `korsa.yaml` a last time, even if it is turned off, so that the other devices learn about it. Memory is saved locally in every mode and has no switch.
 
 These live outside the vault and apply to this device only: `deviceId`, `author`, `defaultVaultDir`, `agentProjects` (more projects that agents may use, separated by commas), `autoSyncMinutes` (how often a running dashboard syncs, `0` for never), and the look of the dashboard: `ui.theme`, `ui.accent`, `ui.textSize`, and `ui.density`. `ui.guide` shows the setup guide on the Overview page; `korsa config unset ui.guide` brings it back.
 
