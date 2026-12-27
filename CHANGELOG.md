@@ -4,6 +4,27 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
+## [Unreleased]
+
+### Security
+
+- Global sync checks parent directories for symbolic links and rejects targets outside the home folder or configured agent roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`).
+- The Claude Code plugin guard now intercepts `MultiEdit` and `NotebookEdit`, including `notebook_path`.
+- The Codex plugin guard now checks direct `file_path` and `path` arguments alongside patch headers.
+- The Antigravity plugin guard now asks before `korsa_file_change` runs, including calls through `call_mcp_tool`.
+
+### Fixed
+
+- `changeSetting` holds the vault lock while modifying `korsa.yaml`, preventing lost updates during concurrent writes.
+- Google Drive sync lets you delete the sole tracked file instead of treating it as a lost vault, matching Git sync.
+- Restoring a deleted file inside a skill folder also restores `SKILL.md` and its deletion batch, and restoring an older version of a deleted `SKILL.md` keeps the files deleted with it.
+- Undoing a newly added multi-file skill on the Changes page removes the new sibling files created with it instead of rolling back.
+- Antigravity rule auto-demotion checks `description:` only inside YAML frontmatter and re-checks the 24,000-byte file limit after adding a description.
+- In the dashboard file editor, a failed **Keep mine** save keeps the **Use disk** and **Keep mine** actions visible.
+- Deleting or renaming a skill in the dashboard also warns about, clears, or moves unsaved drafts of sibling files in that skill folder.
+- Running the dashboard or building the Antigravity plugin directly from `src/` falls back to `assets/logo.svg` when `favicon.svg` has not been copied yet.
+- MCP tools reject non-string `project` arguments even when only one project is open.
+
 ## [1.0.0-beta.10] - 2026-12-26
 
 ### Added

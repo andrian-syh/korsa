@@ -1,8 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { KORSA_VERSION } from '../core/version.js';
-import { WEB_DIR } from '../ui/static.js';
+import { readLogoSvg } from '../ui/static.js';
 import { buildSessionContext, vaultWriteReason } from './hook-core.js';
 import {
   createBundleWriter,
@@ -38,7 +37,32 @@ export function evaluateAntigravityHook(
     return systemMessage ? { injectSteps: [{ systemMessage: { systemMessage } }] } : {};
   }
   if (event === 'PreToolUse') {
-    const reason = vaultWriteReason([String(payload.toolCall?.args?.Path ?? '')], ctx.vaultDir, payload.workspacePaths?.[0]);
+    const name = payload.toolCall?.name ?? '';
+    const args = payload.toolCall?.args;
+    const toolName = typeof args?.ToolName === 'string' ? args.ToolName : '';
+    const isFileChange = name.toLowerCase().endsWith('korsa_file_change') || (name === 'call_mcp_tool' && toolName.toLowerCase().endsWith('korsa_file_change'));
+    if (isFileChange) {
+      let inner: Record<string, unknown> | undefined = args;
+      if (name === 'call_mcp_tool') {
+        if (typeof args?.Arguments === 'string') {
+          try {
+            const parsed = JSON.parse(args.Arguments) as unknown;
+            inner = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : undefined;
+          } catch {
+            inner = undefined;
+          }
+        } else if (args?.Arguments && typeof args.Arguments === 'object') {
+          inner = args.Arguments as Record<string, unknown>;
+        } else {
+          inner = undefined;
+        }
+      }
+      return {
+        decision: 'force_ask',
+        reason: `Korsa: let the agent ${inner?.action === 'delete' ? 'delete' : 'save'} "${String(inner?.path ?? '')}"? Every later session follows this file.`,
+      };
+    }
+    const reason = vaultWriteReason([String(args?.Path ?? '')], ctx.vaultDir, payload.workspacePaths?.[0]);
     return reason ? { decision: 'deny', reason } : { decision: 'allow' };
   }
   return {};
@@ -88,7 +112,7 @@ export function buildAntigravityPlugin(options: PluginOptions): PluginResult {
   emitJson('hooks.json', {
     korsa: {
       SessionStart: [hook('SessionStart')],
-      PreToolUse: [{ matcher: 'write_file|edit_file', hooks: [hook('PreToolUse')] }],
+      PreToolUse: [{ matcher: 'write_file|edit_file|call_mcp_tool|mcp_.*korsa_file_change', hooks: [hook('PreToolUse')] }],
     },
   });
   emit('hooks/korsa-hook.mjs', renderHookRunner({
@@ -133,7 +157,7 @@ export function buildAntigravityPlugin(options: PluginOptions): PluginResult {
     ),
   );
 
-  emit('assets/logo.svg', fs.readFileSync(path.join(WEB_DIR, 'favicon.svg')));
+  emit('assets/logo.svg', readLogoSvg());
 
   return { pluginDir, written, skipped };
 }

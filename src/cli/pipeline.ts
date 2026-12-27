@@ -101,7 +101,7 @@ export async function runCompilePipeline(options: CompilePipelineOptions): Promi
     ? ['universal', ...options.targets]
     : undefined;
   const lock = readLockFile(getLockFilePath(workspaceDir, scope, homeDir));
-  const merged = reconcileMergedWrites(planned.writes, lock, { workspaceDir, scope, activeHarnesses });
+  const merged = reconcileMergedWrites(planned.writes, lock, { workspaceDir, scope, activeHarnesses, homeDir });
   const adapterDiagnostics = [...planned.diagnostics, ...merged.diagnostics];
   const { writes, report: budget } = enforceBudgets(merged.writes, effectiveConfig, { strict, scope });
   const lintDiagnostics = lintVault(effectiveIr, new Date(), memory);

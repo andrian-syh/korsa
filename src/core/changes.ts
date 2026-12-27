@@ -10,6 +10,7 @@ import { parseTopicBody, supersededIds, type TopicEntry } from './memory.js';
 import { isDerivedCatalogRelPath, isMemoryRelPath, listPlaneAFiles } from './plane-a.js';
 import { compareAscii } from './sort.js';
 import { changeVaultFiles, MAX_DOC_BYTES, readVaultBytes, VaultDocError, type VaultWriteContext } from './vault-doc.js';
+import { filesOf, itemOf } from './vault-files.js';
 import { withVaultLock } from './vault-lock.js';
 import { contentHash, textOf, writerLookup } from './writers.js';
 
@@ -244,5 +245,13 @@ export async function undoChange(ctx: VaultWriteContext, relPath: string, hash: 
   if (!change) throw new VaultDocError('not-found', `"${relPath}" has no change to undo`);
   if (!change.canUndo) throw new VaultDocError('read-only', `"${relPath}" cannot be undone here. Correct or take back a fact on the Memory page instead`);
   if (change.sha256 !== hash || (bytes ? contentHash(relPath, bytes) : '') !== hash) throw new VaultDocError('stale', `"${relPath}" changed again since the list was shown`);
-  await changeVaultFiles(ctx, new Map([[relPath, changedText(ctx, relPath).before]]), { relPath, sha256: bytes && sha256(bytes) });
+  const before = changedText(ctx, relPath).before;
+  const updates = new Map<string, string | null>([[relPath, before]]);
+  if (before === null && itemOf(relPath)?.kind === 'skill') {
+    const seenFiles = loadSeen(ctx)?.files ?? {};
+    for (const p of filesOf(ctx.vaultDir, relPath)) {
+      if (p !== relPath && !seenFiles[p]) updates.set(p, null);
+    }
+  }
+  await changeVaultFiles(ctx, updates, { relPath, sha256: bytes && sha256(bytes) });
 }

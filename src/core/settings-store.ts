@@ -6,6 +6,7 @@ import { atomicWriteFileSync } from './fs-atomic.js';
 import { resolvePlaneAPaths, resolvePlaneBPaths } from './paths.js';
 import { assertNoSecrets } from './secrets.js';
 import { assertValidSettings, findSetting, readPath, settingProblem, SETTINGS, type Setting, type SettingValue } from './settings.js';
+import { withVaultLock } from './vault-lock.js';
 
 export interface SettingsContext {
   vaultDir: string;
@@ -70,26 +71,29 @@ export function changeSetting(ctx: SettingsContext, key: string, value: SettingV
   if (setting.scope === 'vault' && !fs.existsSync(file)) {
     throw new Error(`No korsa.yaml at "${ctx.vaultDir}". Pass --vault <dir> or run "korsa init" first.`);
   }
-  const doc = readDocument(file, label);
-  const parts = key.split('.');
-  if (value === undefined) {
-    doc.deleteIn(parts);
-  } else {
-    // An empty `budgets:` line parses as null, which cannot hold a child.
-    for (let i = 1; i < parts.length; i++) {
-      const parent = parts.slice(0, i);
-      const node = doc.getIn(parent, true);
-      if (!YAML.isScalar(node) || node.value !== null) continue;
-      const map = doc.createNode({});
-      map.commentBefore = node.comment;
-      doc.setIn(parent, map);
+  const applyWrite = (): 'written' | 'skipped' => {
+    const doc = readDocument(file, label);
+    const parts = key.split('.');
+    if (value === undefined) {
+      doc.deleteIn(parts);
+    } else {
+      // An empty `budgets:` line parses as null, which cannot hold a child.
+      for (let i = 1; i < parts.length; i++) {
+        const parent = parts.slice(0, i);
+        const node = doc.getIn(parent, true);
+        if (!YAML.isScalar(node) || node.value !== null) continue;
+        const map = doc.createNode({});
+        map.commentBefore = node.comment;
+        doc.setIn(parent, map);
+      }
+      doc.setIn(parts, value);
+      if (setting.scope === 'device' && doc.get('version') === undefined) doc.set('version', 1);
     }
-    doc.setIn(parts, value);
-    if (setting.scope === 'device' && doc.get('version') === undefined) doc.set('version', 1);
-  }
-  const rendered = `${doc.toString({ lineWidth: 0 }).trimEnd()}\n`;
-  assertNoSecrets(rendered, label);
-  if (setting.scope === 'vault') parseVaultConfig(rendered);
-  else assertValidSettings(YAML.parse(rendered), 'device', label);
-  return atomicWriteFileSync(file, rendered);
+    const rendered = `${doc.toString({ lineWidth: 0 }).trimEnd()}\n`;
+    assertNoSecrets(rendered, label);
+    if (setting.scope === 'vault') parseVaultConfig(rendered);
+    else assertValidSettings(YAML.parse(rendered), 'device', label);
+    return atomicWriteFileSync(file, rendered);
+  };
+  return setting.scope === 'vault' ? withVaultLock(ctx.vaultDir, applyWrite) : applyWrite();
 }

@@ -3,7 +3,7 @@
 import { get, mutate } from '../api.js';
 import { renderDiff } from '../diff.js';
 import { actionButton, confirmAction, empty, h, icon, notice } from '../dom.js';
-import { dropDraft, getDraft } from '../drafts.js';
+import { dropDraft, dropDraftPrefix, getDraft, hasDraftPrefix, moveDraftPrefix } from '../drafts.js';
 import { form, slugify } from '../form.js';
 import { bytes, dateTime, link, listOf } from '../format.js';
 import { errorText, rich, t } from '../i18n.js';
@@ -62,6 +62,7 @@ function rename(doc, { linkedFrom: links }, app) {
       fields: [{ name: 'name', label: t('files.newName'), help: t('files.nameHelp'), value: doc.item.slug, slug: true }],
       submit: async ({ name }, done) => {
         const { path, linkedFrom } = await mutate('POST', '/api/files/rename', { path: doc.path, slug: slugify(name) });
+        if (doc.item?.kind === 'skill') moveDraftPrefix(doc.path.slice(0, -'SKILL.md'.length), path.slice(0, -'SKILL.md'.length));
         done();
         await app.go(link('files', path));
         reportLinks(app, t('files.renamed', { path }), linkedFrom);
@@ -122,17 +123,19 @@ export function renderTool(tool, doc, library, app) {
 }
 
 async function remove(doc, app) {
+  const skillFolder = doc.item?.kind === 'skill' ? doc.path.slice(0, -'SKILL.md'.length) : null;
   // Without the list the question still stands, and the answer to the delete names the links.
   const { linkedFrom: links } = await get('/api/links', { path: doc.path }).catch(() => ({ linkedFrom: [] }));
   const parts = [
     t(doc.item?.kind === 'skill' ? 'files.deleteSkillText' : 'files.deleteText', { path: doc.path }),
     links.length ? t('files.linkedDelete', { files: listOf(links) }) : '',
-    getDraft(doc.path) ? t('files.deleteDraft') : '',
+    (skillFolder ? hasDraftPrefix(skillFolder) : Boolean(getDraft(doc.path))) ? t('files.deleteDraft') : '',
   ];
   if (!(await confirmAction({ title: t('files.deleteTitle'), body: parts.filter(Boolean).join(' '), confirmLabel: t('files.delete'), cancelLabel: t('common.cancel') }))) return;
   try {
     const { linkedFrom } = await mutate('POST', '/api/files/delete', { path: doc.path }, { ifMatch: doc.sha256 });
-    dropDraft(doc.path);
+    if (skillFolder) dropDraftPrefix(skillFolder);
+    else dropDraft(doc.path);
     await app.go(link('files'));
     reportLinks(app, rich('files.wasDeleted', { path: doc.path }), linkedFrom);
   } catch (err) {

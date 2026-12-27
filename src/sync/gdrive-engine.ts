@@ -476,7 +476,7 @@ export async function syncVaultWithGoogleDrive(options: {
     // request to delete the whole vault: forget the base so the surviving side restores it.
     const tracked = Object.keys(prevState.files).filter((p) => p !== 'korsa.yaml' && syncsToDrive(plan, p));
     const lostOneSide =
-      tracked.length > 0 && (!tracked.some((p) => localFiles.has(p)) || !tracked.some((p) => remoteByPath.has(p)));
+      tracked.length > 1 && (!tracked.some((p) => localFiles.has(p)) || !tracked.some((p) => remoteByPath.has(p)));
     const baseFiles: Record<string, SyncStateEntry> = lostOneSide ? {} : prevState.files;
     if (lostOneSide) {
       // A restore that stops halfway starts over with the full list, and never takes the rest for deleted.

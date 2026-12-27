@@ -96,6 +96,10 @@ function editor(doc, sync, app) {
     state.textContent = t(doc.readOnly ? 'files.readOnly' : dirty ? 'files.dirty' : savedAt.has(doc.path) ? 'files.savedAt' : 'files.clean', { time: savedAt.get(doc.path) });
   };
 
+  const staleNotice = () => notice('warn', t('files.stale'),
+    h('button', { type: 'button', class: 'btn', onclick: () => throwAway(t('files.discardStale')) }, t('files.useDisk')),
+    actionButton(t('files.keepMine'), t('common.saving'), () => store(doc.sha256)));
+
   const store = async (baseSha256) => {
     const sent = area.value;
     alerts.replaceChildren();
@@ -110,7 +114,7 @@ function editor(doc, sync, app) {
       await app.refresh();
     } catch (err) {
       if (err.status === 412) await app.refresh();
-      else alerts.replaceChildren(notice('error', t('files.notSaved', { reason: errorText(err) })));
+      else alerts.replaceChildren(...(stale ? [staleNotice()] : []), notice('error', t('files.notSaved', { reason: errorText(err) })));
     } finally {
       paint();
     }
@@ -142,9 +146,7 @@ function editor(doc, sync, app) {
   });
 
   if (stale) {
-    alerts.append(notice('warn', t('files.stale'),
-      h('button', { type: 'button', class: 'btn', onclick: () => throwAway(t('files.discardStale')) }, t('files.useDisk')),
-      actionButton(t('files.keepMine'), t('common.saving'), () => store(doc.sha256))));
+    alerts.append(staleNotice());
     save.hidden = true;
   }
   paint();

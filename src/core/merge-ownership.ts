@@ -68,7 +68,7 @@ const slotOf = (e: ManagedEntry) => JSON.stringify(e.item ? [e.at, e.sha256] : e
 export function reconcileMergedWrites(
   writes: readonly PlannedWrite[],
   lock: KorsaLockFile,
-  options: { workspaceDir: string; scope: CompileScope; activeHarnesses?: readonly string[] },
+  options: { workspaceDir: string; scope: CompileScope; activeHarnesses?: readonly string[]; homeDir?: string },
 ): { writes: PlannedWrite[]; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
   const planned = new Set<string>();
@@ -80,7 +80,7 @@ export function reconcileMergedWrites(
     const kept = diagnostics.length;
 
     const previous = lock.entries[key];
-    const abs = absTargetPath(options.workspaceDir, write);
+    const abs = absTargetPath(options.workspaceDir, write, options.homeDir);
     const onDisk = fs.existsSync(abs) ? parseDoc(fs.readFileSync(abs, 'utf8'), abs) : {};
     const previousSlots = new Set((previous?.managed ?? []).map(slotOf));
     // Early locks did not record ownership, so trust that Korsa wrote its current values.
@@ -128,7 +128,7 @@ export function reconcileMergedWrites(
       mergeStrategy: isToml(key) ? 'toml-merge' : 'json-merge',
       managed: [],
     };
-    const abs = absTargetPath(options.workspaceDir, write);
+    const abs = absTargetPath(options.workspaceDir, write, options.homeDir);
     if (!fs.existsSync(abs)) continue;
     try {
       const doc = parseDoc(fs.readFileSync(abs, 'utf8'), abs);

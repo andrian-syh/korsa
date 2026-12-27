@@ -213,13 +213,27 @@ export async function restoreVaultItem(ctx: VaultWriteContext, relPath: string, 
     return { restored: [rel] };
   }
   const changes = new Map<string, Buffer>([[rel, content]]);
-  if (itemOf(rel)?.kind === 'skill') {
-    const folder = rel.slice(0, -'SKILL.md'.length);
-    const batch = id.slice(0, 13);
-    for (const { path: p, version } of listDeleted(ctx)) {
-      if (p === rel || !p.startsWith(folder) || !version.id.startsWith(batch)) continue;
-      const bytes = readVersion(ctx, p, version.id);
-      if (bytes) changes.set(p, bytes);
+  const skillMatch = /^skills\/([^/]+)\//.exec(rel);
+  if (skillMatch) {
+    const folder = `skills/${skillMatch[1]}/`;
+    const skillMd = `${folder}SKILL.md`;
+    const skillVersions = listVersions(ctx, skillMd);
+    if (rel === skillMd) {
+      const batch = (skillVersions[0]?.id ?? id).slice(0, 13);
+      for (const { path: p, version } of listDeleted(ctx)) {
+        if (p === rel || !p.startsWith(folder) || !version.id.startsWith(batch)) continue;
+        const bytes = readVersion(ctx, p, version.id);
+        if (bytes) changes.set(p, bytes);
+      }
+    } else if (!readVaultBytes(ctx.vaultDir, skillMd) && skillVersions[0]) {
+      const batch = skillVersions[0].id.slice(0, 13);
+      const skillBytes = readVersion(ctx, skillMd, skillVersions[0].id);
+      if (skillBytes) changes.set(skillMd, skillBytes);
+      for (const { path: p, version } of listDeleted(ctx)) {
+        if (p === rel || p === skillMd || !p.startsWith(folder) || !version.id.startsWith(batch)) continue;
+        const bytes = readVersion(ctx, p, version.id);
+        if (bytes) changes.set(p, bytes);
+      }
     }
   }
   await changeVaultFiles(ctx, changes);

@@ -116,10 +116,15 @@ function demoteAntigravityRule(write: PlannedWrite, content: string): string {
   const id = write.ruleId ?? path.posix.basename(toPosixRelPath(write.path), '.md');
   const desc = write.description || write.metadata?.description || `Apply rule ${id} when relevant`;
   const lf = normalizeLf(content);
-  if (/^---\n[\s\S]*?\n---\n/.test(lf)) {
-    const flipped = lf.replace(/^trigger:\s*always_on\s*$/m, 'trigger: model_decision');
-    if (/^description:/m.test(flipped)) return flipped;
-    return flipped.replace(/^trigger:\s*model_decision$/m, `trigger: model_decision\ndescription: ${JSON.stringify(desc)}`);
+  const fmMatch = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(lf);
+  if (fmMatch) {
+    const flippedFm = fmMatch[1].replace(/^trigger:\s*always_on\s*$/m, 'trigger: model_decision');
+    const nextFm = /^description:/m.test(flippedFm)
+      ? flippedFm
+      : /^trigger:\s*model_decision$/m.test(flippedFm)
+        ? flippedFm.replace(/^trigger:\s*model_decision$/m, `trigger: model_decision\ndescription: ${JSON.stringify(desc)}`)
+        : `${flippedFm}\ndescription: ${JSON.stringify(desc)}`;
+    return `---\n${nextFm}\n---\n${fmMatch[2]}`;
   }
   return `---\ntrigger: model_decision\ndescription: ${JSON.stringify(desc)}\n---\n\n${lf.trim()}\n`;
 }
@@ -344,7 +349,18 @@ export function enforceBudgets(
 
       for (const { w, idx } of candidates) {
         if (agyTotal <= agyEffectiveTokens) break;
-        writes[idx] = { ...w, kind: 'rule', content: demoteAntigravityRule(w, String(w.content)) };
+        const prevContent = String(w.content);
+        const nextContent = demoteAntigravityRule(w, prevContent);
+        if (Buffer.byteLength(prevContent, 'utf8') <= agyMaxFileBytes && Buffer.byteLength(nextContent, 'utf8') > agyMaxFileBytes) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'AGY_FILE_BYTES_EXCEEDED',
+            harness: 'antigravity',
+            path: toPosixRelPath(w.path),
+            message: `Antigravity rule "${w.path}" exceeds ${agyMaxFileBytes} bytes (${Buffer.byteLength(nextContent, 'utf8')} B) after demotion. Split it, or leave antigravity out of its harnesses`,
+          });
+        }
+        writes[idx] = { ...w, kind: 'rule', content: nextContent };
         demoted.push(toPosixRelPath(w.path));
         diagnostics.push({
           severity: strict ? 'error' : 'warn',

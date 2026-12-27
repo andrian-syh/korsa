@@ -365,6 +365,9 @@ interface ArgumentSchema {
 
 /** Refuses arguments that are unknown or do not fit the schema. Dropping them would report a write as done with a part missing. */
 function checkArguments(schema: ArgumentSchema, args: Record<string, unknown>): void {
+  if (args.project !== undefined && args.project !== null && typeof args.project !== 'string') {
+    throw new VaultDocError('invalid', '"project" must be a string');
+  }
   const fits = (value: unknown, { type, enum: options }: { type: string; enum?: readonly string[] }) =>
     (type === 'array' ? Array.isArray(value) : typeof value === type) && (!options || options.includes(value as string));
   // Every tool takes a project, also when the schema leaves it out because only one is open.

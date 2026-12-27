@@ -124,22 +124,45 @@ export function lockKeyForWrite(write: PlannedWrite): string {
   return path.resolve(write.path).split(path.sep).join('/');
 }
 
-export function absTargetPath(workspaceDir: string, write: PlannedWrite): string {
+function assertGlobalTargetSafe(absTarget: string, homeDir = os.homedir(), label = 'Global target'): string {
+  const resolvedTarget = path.resolve(absTarget);
+  const resolvedHome = path.resolve(homeDir);
+  const relHome = path.relative(resolvedHome, resolvedTarget);
+  if (relHome !== '' && !relHome.startsWith('..') && !path.isAbsolute(relHome)) {
+    assertNoSymlinkEscape(resolvedHome, resolvedTarget, label);
+    return resolvedTarget;
+  }
+  const envRoots = [process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, process.env.XDG_CONFIG_HOME]
+    .filter((v): v is string => Boolean(v?.trim()))
+    .map((r) => path.resolve(r));
+  for (const root of envRoots) {
+    const rel = path.relative(root, resolvedTarget);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    if (fs.lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`Symlink rejected at "${root}" (zero-symlink policy)`);
+    }
+    if (rel !== '') assertNoSymlinkEscape(root, resolvedTarget, label);
+    return resolvedTarget;
+  }
+  throw new Error(`${label} "${resolvedTarget}" resolves outside global configuration folders`);
+}
+
+export function absTargetPath(workspaceDir: string, write: PlannedWrite, homeDir = os.homedir()): string {
   if (write.scope === 'project') {
     const abs = resolveInside(workspaceDir, write.path, 'Planned write');
     assertNoSymlinkEscape(workspaceDir, abs, 'Planned write');
     return abs;
   }
-  return path.resolve(write.path);
+  return assertGlobalTargetSafe(path.resolve(write.path), homeDir, 'Planned write');
 }
 
-function absPathForLockKey(workspaceDir: string, key: string, scope: CompileScope): string {
+function absPathForLockKey(workspaceDir: string, key: string, scope: CompileScope, homeDir = os.homedir()): string {
   if (scope === 'project') {
     const abs = resolveInside(workspaceDir, key, 'Lock entry');
     assertNoSymlinkEscape(workspaceDir, abs, 'Lock entry');
     return abs;
   }
-  return path.resolve(key);
+  return assertGlobalTargetSafe(path.resolve(key), homeDir, 'Lock entry');
 }
 
 function isMergedWrite(write: PlannedWrite): boolean {
@@ -180,7 +203,7 @@ export async function applyPlannedWrites(
   const targets = scopedWrites.map((w) => ({
     write: w,
     key: lockKeyForWrite(w),
-    abs: absTargetPath(targetRoot, w),
+    abs: absTargetPath(targetRoot, w, options?.homeDir),
   }));
   const plannedKeys = new Set(targets.map((t) => t.key));
 
@@ -210,7 +233,7 @@ export async function applyPlannedWrites(
     }
     if (!pruneOrphans) nextEntries[oldKey] = oldEntry;
     if (!pruneOrphans || oldEntry.merged) continue;
-    const absOld = absPathForLockKey(targetRoot, oldKey, scope);
+    const absOld = absPathForLockKey(targetRoot, oldKey, scope, options?.homeDir);
     if (!fs.existsSync(absOld)) continue;
     if (!force && !diskMatches(absOld, oldEntry.sha256)) {
       throw new Error(`Refusing to prune hand-modified orphan "${oldKey}" without --force`);
@@ -281,7 +304,7 @@ export function checkDrift(
   for (const w of writes.filter((item) => item.scope === scope)) {
     const key = lockKeyForWrite(w);
     plannedKeys.add(key);
-    const abs = absTargetPath(targetRoot, w);
+    const abs = absTargetPath(targetRoot, w, options?.homeDir);
     if (!fs.existsSync(abs)) {
       missing.push(key);
       continue;
@@ -293,7 +316,7 @@ export function checkDrift(
 
   for (const [oldKey, oldEntry] of Object.entries(lock.entries)) {
     if (!plannedKeys.has(oldKey) && !oldEntry.merged && (!activeSet || activeSet.has(oldEntry.harness))) {
-      const absOld = absPathForLockKey(targetRoot, oldKey, scope);
+      const absOld = absPathForLockKey(targetRoot, oldKey, scope, options?.homeDir);
       if (fs.existsSync(absOld)) {
         modified.push(oldKey);
       }

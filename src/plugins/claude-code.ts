@@ -25,7 +25,7 @@ export interface ClaudeHookPayload {
   cwd?: string;
   stop_hook_active?: boolean;
   tool_name?: string;
-  tool_input?: { file_path?: string; content?: string; path?: string; action?: string };
+  tool_input?: { file_path?: string; notebook_path?: string; content?: string; path?: string; action?: string };
 }
 
 /** Matches the tool of a project server and of the plugin server, which has a longer prefix. */
@@ -61,7 +61,7 @@ export function evaluateClaudeHook(
     if (payload.tool_name?.endsWith('korsa_file_change')) {
       return decide('ask', `Korsa: let the agent ${input.action === 'delete' ? 'delete' : 'save'} "${input.path ?? ''}"? Every later session follows this file.`);
     }
-    const reason = vaultWriteReason([input.file_path ?? ''], ctx.vaultDir, payload.cwd);
+    const reason = vaultWriteReason([input.file_path ?? '', input.notebook_path ?? ''], ctx.vaultDir, payload.cwd);
     return reason ? decide('deny', reason) : null;
   }
 
@@ -149,7 +149,7 @@ export function buildClaudeCodePlugin(options: PluginOptions): PluginResult {
           hooks: [hook('SessionStart', { statusMessage: 'Checking Korsa handoff and vault state' })],
         },
       ],
-      PreToolUse: [{ matcher: `Write|Edit|${FILE_CHANGE_TOOL}`, hooks: [hook('PreToolUse', { onFailure: 'block' })] }],
+      PreToolUse: [{ matcher: `Write|Edit|MultiEdit|NotebookEdit|${FILE_CHANGE_TOOL}`, hooks: [hook('PreToolUse', { onFailure: 'block' })] }],
       Stop: [{ hooks: [hook('Stop')] }],
     },
   });

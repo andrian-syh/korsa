@@ -18,7 +18,7 @@ import {
 export interface CodexHookPayload {
   cwd?: string;
   source?: string;
-  tool_input?: { command?: unknown };
+  tool_input?: { command?: unknown; file_path?: unknown; path?: unknown };
 }
 
 const deny = (reason: string) => ({
@@ -36,8 +36,10 @@ export function evaluateCodexHook(
     return additionalContext ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } } : null;
   }
   if (event === 'PreToolUse') {
-    const patch = typeof payload.tool_input?.command === 'string' ? payload.tool_input.command : '';
-    const reason = vaultWriteReason(patchTargets(patch), ctx.vaultDir, payload.cwd);
+    const input = payload.tool_input ?? {};
+    const patch = typeof input.command === 'string' ? input.command : '';
+    const directPaths = [input.file_path, input.path].filter((p): p is string => typeof p === 'string');
+    const reason = vaultWriteReason([...patchTargets(patch), ...directPaths], ctx.vaultDir, payload.cwd);
     return reason ? deny(reason) : null;
   }
   return null;
