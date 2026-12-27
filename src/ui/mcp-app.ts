@@ -128,7 +128,7 @@ export function renderMcpAppHtml(): string {
     if (msg.method === 'ui/notifications/host-context-changed') {
       applyHostContext(msg.params);
     } else if (msg.method === 'ui/notifications/tool-result' && msg.params && msg.params.structuredContent) {
-      overview = msg.params.structuredContent;
+      overview = { ...overview, ...msg.params.structuredContent };
       render();
     }
   });
@@ -174,6 +174,9 @@ export function renderMcpAppHtml(): string {
     }
   }
 
+  // Drop the Spotlighting tags on screen only; "Pin to Chat" keeps them for the model.
+  const unwrap = (text) => text.split('\\n').slice(1, -1).join('\\n');
+
   async function pinToChat(label, text) {
     if (!hostCaps.updateModelContext) {
       statusEl.textContent = 'Pin to Chat is available in conversation side pane.';
@@ -201,7 +204,7 @@ export function renderMcpAppHtml(): string {
       el('div', 'card', null, [el('div', 'muted', 'AGENTS.md'), el('div', 'metric', (m.rootAgentsLines || 0) + ' lines, ' + (m.rootAgentsBytes || 0) + ' B')]),
       el('div', 'card', null, [el('div', 'muted', 'Antigravity'), el('div', 'metric', (m.antigravityAggregateTokens || 0) + ' tokens')]),
       el('div', 'card', null, [el('div', 'muted', 'Agent files'), el('div', 'metric ' + (overview.driftOk ? 'ok' : overview.driftOk === null ? 'muted' : 'warn'), overview.driftOk ? 'Up to date' : overview.driftOk === null ? 'Not known here' : 'Out of date')]),
-      el('div', 'card', null, [el('div', 'muted', 'Changes'), el('div', 'metric', String(overview.changesCount || 0))]),
+      el('div', 'card', null, [el('div', 'muted', 'Changes'), el('div', 'metric', String(overview.changesCount ?? '...'))]),
       el('div', 'card', null, [el('div', 'muted', 'Conflicts'), el('div', 'metric ' + ((overview.conflictsCount || 0) > 0 ? 'warn' : 'ok'), String(overview.conflictsCount || 0))]),
     ]);
     const diags = el('div', 'card', null, [
@@ -246,8 +249,7 @@ export function renderMcpAppHtml(): string {
               });
               return el('div', 'card', null, [
                 el('div', 'row', null, [el('span', 'pill', h.kind), el('strong', '', h.ref), pinBtn, linkBtn]),
-                // Drop the Spotlighting tags on screen only; "Pin to Chat" keeps them for the model.
-                el('pre', '', h.text.split('\\n').slice(1, -1).join('\\n')),
+                el('pre', '', unwrap(h.text)),
               ]);
             })),
       );
@@ -343,7 +345,12 @@ export function renderMcpAppHtml(): string {
   }
 
   function renderChanges() {
-    const changes = (overview && overview.changes) || [];
+    // The answer of korsa_inspector has no changes. They arrive with the first refresh.
+    if (!overview || !overview.changes) {
+      viewEl.replaceChildren(el('div', 'card muted', 'Loading changes...'));
+      return;
+    }
+    const changes = overview.changes;
     if (changes.length === 0) {
       viewEl.replaceChildren(el('div', 'card muted', 'No changes since last check.'));
       return;
@@ -372,7 +379,7 @@ export function renderMcpAppHtml(): string {
       return;
     }
     const rootRef = 'project:' + overview.project;
-    const headRow = [el('span', 'pill', data.center.kind), el('strong', '', data.center.title)];
+    const headRow = [el('span', 'pill', data.center.kind), el('strong', '', unwrap(data.center.title))];
     if (data.center.ref !== rootRef) {
       const rootBtn = el('button', 'btn', 'Project root');
       rootBtn.addEventListener('click', () => {
@@ -395,7 +402,7 @@ export function renderMcpAppHtml(): string {
       return el('div', 'card', null, [
         el('div', 'muted', title + ' (' + items.length + ')'),
         ...items.map((c) => {
-          const focusBtn = el('button', 'btn', c.node.title);
+          const focusBtn = el('button', 'btn', unwrap(c.node.title));
           focusBtn.addEventListener('click', () => {
             connectionRef = c.node.ref;
             refreshOverview().catch((e) => { statusEl.textContent = 'Links failed: ' + e.message; });

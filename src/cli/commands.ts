@@ -307,7 +307,7 @@ export async function cmdBudget(args: ParsedArgs): Promise<number> {
     console.log(`  A memory search adds about ${session.memory.perSearch}. The whole memory of the project has ${session.memory.all}.`);
     if (recallStats.searches > 0) {
       console.log(
-        `  Observed searches: ${recallStats.searches}, avg ${recallStats.avgTokens} tok/hit, ${recallStats.zeroHits} empty.`,
+        `  Observed searches: ${recallStats.searches}, avg ${recallStats.avgTokens} tok/search, ${recallStats.zeroHits} empty.`,
       );
       if (recallStats.blindSpots.length > 0) {
         const top = recallStats.blindSpots.map((b) => `"${b.query}" (${b.count})`).join(', ');

@@ -131,8 +131,8 @@ test('R5: benchmark-recall.mjs runs A/B recall ROI measurement and rejects negat
       cwd: REPO_ROOT,
       encoding: 'utf8',
     }),
-  ) as { korsaDefault: { negativeFalsePositives: number; precisionAt5: number | null } };
-  assert.deepEqual([customOut.korsaDefault.negativeFalsePositives, customOut.korsaDefault.precisionAt5], [0, null]);
+  ) as { korsaDefault: { negativeFalsePositives: number; recallAt5: number | null } };
+  assert.deepEqual([customOut.korsaDefault.negativeFalsePositives, customOut.korsaDefault.recallAt5], [0, null]);
 
   fs.writeFileSync(queriesPath, JSON.stringify([{ expectedRefs: [] }]));
   assert.throws(

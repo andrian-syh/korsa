@@ -70,6 +70,7 @@ const REASONS: Record<string, string> = {
   'too-large': 'larger than 8 MB',
   missing: 'listed in the export, but not in it',
   case: 'differs only in case from',
+  collision: 'reword this fact, because its id belongs to another one in the topic:',
 };
 
 function printPlan({ rows, ignored }: ImportPlan): void {

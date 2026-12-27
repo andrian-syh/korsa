@@ -53,7 +53,7 @@ An import takes files, folders, ZIP files, and exports. korsa first removes a fo
 | A folder with `SKILL.md`, or `skills/` of an agent folder such as `.claude` | A skill with all its files |
 | `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md` | An `always_on` rule in the current project |
 | `.cursor/rules/`, `.claude/rules/`, `.windsurf/rules/`, `.clinerules/`, `.agents/rules/`, `.opencode/rules/`, `.github/instructions/` | Rules with the same file patterns |
-| `.claude/agents/`, `.agents/agents/`, `.cursor/agents/`, `.codex/agents/`, `.opencode/agents/`, `.github/agents/` | Custom agents |
+| `.claude/agents/`, `.agents/agents/`, `.cursor/agents/`, `.codex/agents/`, `.opencode/agents/`, `.github/agents/` | Custom agents, also from the `.toml` files of Codex |
 | Chat or MCP memory `.json` or `.jsonl` (`{ "memories": [...] }`, `memories.json`, `{ "entities": [...] }`) | Topic files in the current project, merged with existing entries |
 | A single Markdown file | What its frontmatter says it is, or else a rule that agents read on demand |
 
@@ -67,7 +67,7 @@ Each file then gets one result:
 | Merge | A topic or a log. Lines of both sides are kept |
 | Skip | The vault has the same content, or the file is `korsa.yaml`, `catalog.yaml`, or generated |
 | Conflict | The vault has a different file. It stays unless you choose to replace it |
-| Reject | An unsafe name, a known secret, a name that differs only in case, an empty Markdown file, or a file the export lists but does not hold |
+| Reject | An unsafe name, a known secret, a fact whose ID belongs to another fact in the same file, a name that differs only in case, an empty Markdown file, or a file the export lists but does not hold |
 
 All accepted files are written together. When the vault would not compile with them, none is written. A replaced file stays in the history.
 

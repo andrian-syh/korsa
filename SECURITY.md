@@ -57,7 +57,7 @@ An agent sends what it reads, including recalled memory, to its model provider. 
 
 korsa keeps device state outside the vault, so it is never synced. The `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` variables override these folders on every system:
 
-| System | Settings, sign-in, and dashboard key | Caches | Conflicts, history, and deleted files |
+| System | Settings, sign-in, and dashboard key | Caches | Conflicts, history, deleted files, and search log |
 | :--- | :--- | :--- | :--- |
 | Linux | `~/.config/korsa` | `~/.cache/korsa` | `~/.local/state/korsa` |
 | macOS | `~/Library/Application Support/korsa` | `~/Library/Caches/korsa` | `~/Library/Logs/korsa` |
@@ -65,6 +65,7 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 
 - The Google sign-in is stored in `gdrive-auth.json`. On Linux and macOS only your user can read it.
 - Earlier versions of vault files, and files you delete with korsa, stay in the `history` folder, at most 20 versions of each. The folder also holds a copy of the text files as you last saw them on the Changes page, and the name of the last writer of each file. Delete that folder to erase all of this. If a file held something private, its earlier versions hold it too.
+- Each memory search by an agent or with `korsa recall` adds a line to `recall-<vault>.jsonl` in the `logs` folder, for `korsa budget`: the time, project, agent, up to 80 characters of the query, and the number of hits and tokens. Private blocks and known secrets are replaced first, and the oldest half goes when the file reaches 256 KB. Delete the file to erase it. It never leaves this device.
 - Before a sync replaces or removes a local file, its version goes to the same history. A file removed in Google Drive goes to the Drive trash.
 - `korsa cloud logout` revokes the token at Google and deletes the file.
 - Uninstalling korsa leaves these folders and your vaults in place. `korsa doctor` prints their exact location.
@@ -79,7 +80,7 @@ korsa keeps device state outside the vault, so it is never synced. The `XDG_CONF
 
 Through the tools, an agent reaches the files of the project it was connected to, those of the projects in `agentProjects`, and the files that all projects share. This prevents mix-ups and is no barrier: an agent that may read files or run commands on your computer can open the vault itself.
 
-`korsa_file_change` is marked as destructive, so that the application of the agent can ask you first. The Claude Code and OpenCode plugins are set to ask every time. OpenCode with `--auto`, and any application set to approve everything, does not ask.
+`korsa_file_change` is marked as destructive, so that the application of the agent can ask you first. The Claude Code, OpenCode, and Antigravity plugins are set to ask every time. OpenCode with `--auto`, and any application set to approve everything, does not ask.
 
 The plugins also block direct edits of vault files with the edit tools of an agent. They do not see a write through a shell command, and an agent without a plugin has no such guard. A change made through korsa keeps the earlier version in the history; a write around it does not.
 

@@ -78,21 +78,42 @@ const wordsInNames = (text: string): string[] =>
   (text.match(/(?<![A-Za-z0-9])(?:[A-Za-z0-9]*[a-z0-9][A-Z][A-Za-z0-9]*|[A-Z]{2,}[a-z][A-Za-z0-9]*)/g) ?? [])
     .flatMap((name) => name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)).map((word) => word.toLowerCase()).filter(isSearchWord);
 
-/** One root form for inflected or nominalized English words so exact and variant forms meet without a dictionary. */
-export function stem(word: string): string {
-  if (!/^[a-z]+$/.test(word)) return word;
-  const ate = word.length >= 7 ? /^(.*)(?:ations|ation|ated|ates|ating|ate)$/.exec(word) : null;
-  if (ate && ate[1].length >= 4) return ate[1];
+/** Words that would meet an unrelated one, such as template and temple. */
+const OWN_ROOT = new Set(['temple', 'evening', 'united']);
+/** Short roots that lost an e before -ed or -ing: stored, shared, cached, merged, paused. The root of tested or opened did not. */
+const LOST_E_RE = /^(?:(?:qu|[^aeiou])+[aeiou][^aeiouwxy]|.*(?:[aeiou]{2}s|[uv]|[aeiou]nc|[lr][cgs]|dg|cach))$/;
 
+/** One pass of `stem`, which takes off one ending. */
+function shorter(word: string): string {
   let out = word;
   // "processes" and "process", "fixes" and "fix", "caches" and "cache". Short words keep their e: "plane" is not "plan".
   while ((out.length > 3 && /[^s]s$|xe$/.test(out)) || (out.length > 5 && out.endsWith('e'))) out = out.slice(0, -1);
   if (out.length >= 6 && /[ei]r[yi]$/.test(out)) return out.slice(0, -1);
 
-  const suff = /^(.*)(?:ations|ation|ments|ment|ings|ing|ed)$/.exec(out);
-  if (suff && suff[1].length >= 4) {
-    out = suff[1].replace(/([bdfgmnprt])\1$/, '$1');
+  const verb = /^(.{3,})(?:ing|ed)$/.exec(out)?.[1];
+  if (verb && /[aeiouy]/.test(verb)) {
+    const single = verb.replace(/([bdfgmnprt])\1$/, '$1');
+    // "added" and "ended" keep both consonants, because the word itself has them.
+    if (single !== verb && verb.length > 3) return single;
+    if (verb.length <= 4 && LOST_E_RE.test(verb)) return `${verb}e`;
+    return verb.length > 3 || /[^aeiou]{2}$|x$/.test(verb) ? verb : out;
   }
+  const noun = /^(.{4,})ment$/.exec(out)?.[1];
+  // "argument" and "argue", "judgment" and "judge".
+  if (noun) return noun.length === 4 && /(?:u|dg)$/.test(noun) ? `${noun}e` : noun;
+  return out;
+}
+
+/** One root form for inflected or nominalized English words so exact and variant forms meet without a dictionary. */
+export function stem(word: string): string {
+  // A longer run of letters is no word, and taking endings off it one by one would take quadratic time.
+  if (!/^[a-z]{1,40}$/.test(word)) return word;
+  if (OWN_ROOT.has(word.replace(/s$/, ''))) return word.replace(/s$/, '');
+  const ate = word.length >= 7 ? /^(.{4,})(?:ations|ation|ated|ates|ating|ate)$/.exec(word)?.[1] : undefined;
+  // "creation" and "create", "rotation" and "rotate".
+  let out = ate ?? /^(.{3}at)ions?$/.exec(word)?.[1] ?? word;
+  // Endings can follow each other, as in "implementation", "implemented", and "implement".
+  for (let next = shorter(out); next !== out; next = shorter(out)) out = next;
   return out.replace(/y$/, 'i');
 }
 

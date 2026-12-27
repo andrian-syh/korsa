@@ -43,7 +43,7 @@ export interface MemoryTopicDoc {
   idCollisions: string[];
   /** Lines that are not entries, such as a fact typed by hand. No agent sees them. */
   unreadLines: number;
-  /** Plain Markdown list bullets (`- ` or `* `) that `normalizeTopic` can turn into facts. */
+  /** Plain Markdown list bullets (`- ` or `* `) that `normalizeTopic` turns into facts or drops as duplicates. */
   normalizableLines: number;
   relPath: string;
   sourcePath: string;
@@ -183,15 +183,52 @@ function countUnparsedTopicLines(body: string): number {
   return count;
 }
 
-const isPlainTopicBullet = (trimmed: string): boolean =>
-  !TOPIC_LINE_RE.test(trimmed) && /^[-*]\s+\S/.test(trimmed) && !/^[-*]\s+\[id:/i.test(trimmed);
+const RULE_LINE_RE = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
+const FENCE_RE = /^\s*(`{3,}|~{3,})(.*)$/;
 
-function countNormalizableTopicLines(body: string): number {
-  let count = 0;
-  for (const rawLine of body.split('\n')) {
-    if (isPlainTopicBullet(rawLine.trim())) count += 1;
-  }
-  return count;
+interface TopicBullet {
+  text: string;
+  id: string;
+  /** `skip` stays as it is: its id was replaced or taken back, or belongs to another fact. */
+  action: 'add' | 'duplicate' | 'skip';
+}
+
+/**
+ * The plain bullets of a topic that hold one whole fact, by line number. Bullets that depend on the lines around
+ * them stay out: those in a code block, nested ones, and those with nested or wrapped lines.
+ */
+function plainTopicBullets(body: string, entries: readonly TopicEntry[]): Map<number, TopicBullet> {
+  const texts = new Map(entries.map((e) => [e.id, e.text]));
+  const known = new Set([...texts.keys(), ...supersededIds(entries)]);
+  const bullets = new Map<number, TopicBullet>();
+  const lines = body.split('\n');
+  let fence = '';
+  lines.forEach((line, i) => {
+    const [, marks = '', info = ''] = FENCE_RE.exec(line) ?? [];
+    if (fence) {
+      if (marks.startsWith(fence) && !info.trim()) fence = '';
+      return;
+    }
+    if (marks && !(marks.startsWith('`') && info.includes('`'))) {
+      fence = marks;
+      return;
+    }
+    if (!/^[-*]\s+\S/.test(line) || /^[-*]\s+\[id:/i.test(line) || RULE_LINE_RE.test(line)) return;
+    const next = lines[i + 1] ?? '';
+    const wraps = next.trim() !== '' && !/^(?:[-*+]\s|#|`{3}|~{3})/.test(next) && !RULE_LINE_RE.test(next);
+    let below = i + 1;
+    while (below < lines.length && !lines[below].trim()) below += 1;
+    if (wraps || /^\s/.test(lines[below] ?? '')) return;
+    const text = redactPrivate(line.replace(/^[-*]\s+/, '')).replace(/\s+/g, ' ').trim();
+    const id = computeEntryId(text);
+    const action = texts.get(id) === text ? 'duplicate' : known.has(id) ? 'skip' : 'add';
+    if (action === 'add') {
+      texts.set(id, text);
+      known.add(id);
+    }
+    bullets.set(i, { text, id, action });
+  });
+  return bullets;
 }
 
 export function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: string[] } {
@@ -315,7 +352,7 @@ export function loadProjectMemory(vaultDir: string, project: string): LoadedProj
         entries,
         idCollisions,
         unreadLines: countUnparsedTopicLines(body),
-        normalizableLines: countNormalizableTopicLines(body),
+        normalizableLines: [...plainTopicBullets(body, entries).values()].filter((b) => b.action !== 'skip').length,
         relPath,
         sourcePath: fileAbs,
         scope,
@@ -911,7 +948,7 @@ export const compactTopic = locked((options: {
 
 /**
  * Turns plain Markdown bullets (`- ` or `* `) in active topic files into `[id:...][ts:...][by:...]` facts.
- * Preserves headings, prose, and existing entries; drops exact duplicates of existing entries.
+ * Preserves everything else and drops exact duplicates of existing entries. A problem in one topic writes none.
  */
 export const normalizeTopic = locked((options: {
   vaultDir: string;
@@ -924,7 +961,9 @@ export const normalizeTopic = locked((options: {
 }): {
   normalized: number;
   duplicatesRemoved: number;
-  topics: Array<{ slug: string; relPath: string; normalized: number; duplicatesRemoved: number }>;
+  /** Bullets left alone, because their text was replaced or taken back before, or its id is in use. */
+  skipped: number;
+  topics: Array<{ slug: string; relPath: string; normalized: number; duplicatesRemoved: number; skipped: number }>;
 } => {
   const scope = options.scope ?? 'project';
   const vaultRoot = path.resolve(options.vaultDir);
@@ -944,15 +983,15 @@ export const normalizeTopic = locked((options: {
 
   const ts = options.timestamp ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const safeActor = options.actor.replace(/[\[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() || 'user';
-  const results: Array<{ slug: string; relPath: string; normalized: number; duplicatesRemoved: number }> = [];
-  let totalNormalized = 0;
-  let totalDuplicates = 0;
+  const results: Array<{ slug: string; relPath: string; normalized: number; duplicatesRemoved: number; skipped: number }> = [];
+  const changed: Array<{ fileAbs: string; relPath: string; before: Buffer; rendered: string }> = [];
 
   for (const fileAbs of files) {
     const slug = validateKebabSlug(path.basename(fileAbs, '.md'), 'topic slug');
     const relPath = toPosixRelPath(path.relative(vaultRoot, fileAbs));
     assertNoSymlinkEscape(vaultRoot, fileAbs, relPath);
-    const raw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+    const before = fs.readFileSync(fileAbs);
+    const raw = normalizeLf(before.toString('utf8'));
     assertNoSecrets(raw, relPath);
     const { data, body } = parseFrontmatter(raw, { strict: true, label: relPath });
     const status = typeof data.status === 'string' ? data.status.trim() : 'active';
@@ -963,58 +1002,28 @@ export const normalizeTopic = locked((options: {
       continue;
     }
 
-    const { entries } = parseTopicBody(body);
-    const idToText = new Map(entries.map((e) => [e.id, e.text]));
-    const knownIds = new Set([...entries.map((e) => e.id), ...supersededIds(entries)]);
-    let fileNormalized = 0;
-    let fileDuplicates = 0;
-    const nextLines: string[] = [];
-
-    for (const rawLine of body.split('\n')) {
-      const trimmed = rawLine.trim();
-      if (!isPlainTopicBullet(trimmed)) {
-        nextLines.push(rawLine);
-        continue;
-      }
-      const cleanText = redactPrivate(trimmed.replace(/^[-*]\s+/, '')).replace(/\s+/g, ' ').trim();
-      if (!cleanText) {
-        nextLines.push(rawLine);
-        continue;
-      }
-      assertNoSecrets(cleanText, relPath);
-      const id = computeEntryId(cleanText);
-      if (idToText.get(id) === cleanText) {
-        fileDuplicates += 1;
-        continue;
-      }
-      if (knownIds.has(id)) {
-        // Never overwrite a hash collision or silently resurrect a compacted/superseded id.
-        nextLines.push(rawLine);
-        continue;
-      }
-      knownIds.add(id);
-      idToText.set(id, cleanText);
-      fileNormalized += 1;
-      nextLines.push(renderTopicLine({ id, timestamp: ts, by: safeActor, supersedes: [], retracts: false, text: cleanText }));
-    }
-
-    if (fileNormalized > 0 || fileDuplicates > 0) {
-      const nextFm: Record<string, unknown> = { ...data, updated: ts.slice(0, 10) };
-      const rendered = formatMarkdownWithFrontmatter(nextFm, nextLines.join('\n'));
+    const bullets = plainTopicBullets(body, parseTopicBody(body).entries);
+    const count = (action: TopicBullet['action']) => [...bullets.values()].filter((b) => b.action === action).length;
+    const result = { slug, relPath, normalized: count('add'), duplicatesRemoved: count('duplicate'), skipped: count('skip') };
+    if (result.normalized + result.duplicatesRemoved > 0) {
+      const lines = body.split('\n').flatMap((line, i) => {
+        const bullet = bullets.get(i);
+        if (!bullet || bullet.action === 'skip') return [line];
+        return bullet.action === 'duplicate' ? [] : [renderTopicLine({ id: bullet.id, timestamp: ts, by: safeActor, supersedes: [], retracts: false, text: bullet.text })];
+      });
+      const rendered = formatMarkdownWithFrontmatter({ ...data, updated: ts.slice(0, 10) }, lines.join('\n'));
       assertNoSecrets(rendered, relPath);
-      keepVersions(options, [{ relPath, content: fs.readFileSync(fileAbs) }]);
-      atomicWriteFileSync(fileAbs, rendered);
-      noteWriter(options, safeActor, [{ relPath, content: Buffer.from(rendered, 'utf8') }]);
+      changed.push({ fileAbs, relPath, before, rendered });
     }
-
-    totalNormalized += fileNormalized;
-    totalDuplicates += fileDuplicates;
-    if (fileNormalized > 0 || fileDuplicates > 0 || options.topic) {
-      results.push({ slug, relPath, normalized: fileNormalized, duplicatesRemoved: fileDuplicates });
-    }
+    if (bullets.size > 0 || options.topic) results.push(result);
   }
 
-  return { normalized: totalNormalized, duplicatesRemoved: totalDuplicates, topics: results };
+  keepVersions(options, changed.map(({ relPath, before }) => ({ relPath, content: before })));
+  for (const { fileAbs, rendered } of changed) atomicWriteFileSync(fileAbs, rendered);
+  noteWriter(options, safeActor, changed.map(({ relPath, rendered }) => ({ relPath, content: Buffer.from(rendered, 'utf8') })));
+
+  const total = (field: 'normalized' | 'duplicatesRemoved' | 'skipped') => results.reduce((sum, r) => sum + r[field], 0);
+  return { normalized: total('normalized'), duplicatesRemoved: total('duplicatesRemoved'), skipped: total('skipped'), topics: results };
 });
 
 /** Lossless append-only CRDT-like union-merge for topic Markdown files across devices (Drive/Git sync). */

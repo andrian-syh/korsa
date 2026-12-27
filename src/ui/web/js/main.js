@@ -219,13 +219,14 @@ addEventListener('hashchange', async () => {
 });
 
 addEventListener('keydown', (event) => {
-  if (document.querySelector('dialog[open]')) return;
+  const inDialog = document.querySelector('dialog[open]');
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+    // Also in a dialog, or the browser would open its own search.
     event.preventDefault();
-    files.findFile(app);
+    if (!inDialog) files.findFile(app);
     return;
   }
-  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (inDialog || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
   const target = event.target;
   if (target && (['input', 'textarea', 'select'].includes(target.tagName?.toLowerCase()) || target.isContentEditable)) return;
   const search = mainEl.querySelector('input[type="search"]');

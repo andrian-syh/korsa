@@ -5,6 +5,7 @@ import { countLines, DEFAULT_LINT_LIMITS } from './budget.js';
 import { buildLinkGraph } from './links.js';
 import { liveEntries, loadProjectMemory, type LoadedProjectMemory } from './memory.js';
 import { assertNoSymlinkEscape, resolveInside } from './paths.js';
+import { buildRecallUnits } from './recall.js';
 import { unknownKeys } from './settings.js';
 import { compareAscii } from './sort.js';
 import type { CanonicalIR, Diagnostic } from './types.js';
@@ -238,18 +239,29 @@ export function lintVault(
   return diagnostics;
 }
 
-/** Verifies backticked workspace code paths cited in memory still exist in `workspaceDir`. */
+/** Verifies that code paths cited in memory that agents still see exist in `workspaceDir`, or in the vault itself. */
 export function checkWorkspaceCodeRefs(
   vaultDir: string,
   memory: LoadedProjectMemory,
   workspaceDir: string,
 ): Diagnostic[] {
   const graph = buildLinkGraph(vaultDir, memory);
+  // A replaced decision or a finished handoff may name code that is gone, and nobody edits either.
+  const current = new Set(buildRecallUnits(memory).map((unit) => unit.ref));
+  const existsIn = (root: string, rel: string) => {
+    try {
+      const abs = resolveInside(root, rel, 'Code reference');
+      assertNoSymlinkEscape(root, abs, 'Code reference');
+      return fs.existsSync(abs);
+    } catch {
+      return false;
+    }
+  };
   const seen = new Set<string>();
   const diagnostics: Diagnostic[] = [];
 
   for (const link of graph.links) {
-    if (link.kind !== 'names' || !link.to.startsWith('code:')) continue;
+    if (link.kind !== 'names' || !link.to.startsWith('code:') || !current.has(link.from)) continue;
     const codeRel = link.to.slice('code:'.length);
     const fromNode = graph.nodes.get(link.from);
     const fromPath = fromNode?.path ?? undefined;
@@ -257,15 +269,7 @@ export function checkWorkspaceCodeRefs(
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    let exists = false;
-    try {
-      const abs = resolveInside(workspaceDir, codeRel, 'Code reference');
-      assertNoSymlinkEscape(workspaceDir, abs, 'Code reference');
-      exists = fs.existsSync(abs);
-    } catch {
-      exists = false;
-    }
-    if (!exists) {
+    if (!existsIn(workspaceDir, codeRel) && !existsIn(vaultDir, codeRel)) {
       diagnostics.push({
         severity: 'warn',
         code: 'CODE_REF_MISSING',

@@ -3,14 +3,15 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse as parseToml } from 'smol-toml';
 import YAML from 'yaml';
 import { EXPORT_FORMAT, MANIFEST_FILE, type ExportManifest } from './export.js';
-import { formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
+import { clip, formatMarkdownWithFrontmatter, normalizeLf, parseFrontmatter } from './frontmatter.js';
 import { sha256, toWriteBuffer } from './fs-atomic.js';
 import { DECISION_FILE_RE, computeEntryId, defaultSummary, mergeMemoryFile } from './memory.js';
 import { KEBAB_SLUG_RE, toPosixRelPath, validateKebabSlug, validatePortableRelPath } from './paths.js';
 import { isDerivedCatalogRelPath, isPlaneARelPath, isTextFile, listPlaneAFiles, runsCommands } from './plane-a.js';
-import { assertNoSecretsInBytes, redactPrivate } from './secrets.js';
+import { assertNoSecretsInBytes, findSecrets, redactPrivate } from './secrets.js';
 import { compareAscii } from './sort.js';
 import { changeVaultFiles, readVaultBytes, type VaultWriteContext } from './vault-doc.js';
 import { withVaultLock } from './vault-lock.js';
@@ -179,6 +180,19 @@ function convertRule(project: string, name: string, text: string, everywhere: (d
   return asRule(project, slugOf(name), { ...(description ? { description } : {}), trigger, ...(trigger === 'glob' ? { globs } : {}) }, body);
 }
 
+function convertCodexAgent(project: string, file: string, raw: string): Place {
+  const data = parseToml(raw);
+  const textOf = (key: string) => (typeof data[key] === 'string' ? data[key].trim() : '');
+  const slug = slugOf(textOf('name') || file);
+  const fields = {
+    name: slug,
+    description: textOf('description'),
+    ...(textOf('model') ? { model: textOf('model') } : {}),
+    ...(textOf('model_reasoning_effort') ? { effort: textOf('model_reasoning_effort') } : {}),
+  };
+  return { target: `projects/${project}/agents/${slug}.md`, content: Buffer.from(formatMarkdownWithFrontmatter(fields, textOf('developer_instructions')), 'utf8') };
+}
+
 /** First heading or line, so that an agent can decide when a plain note is useful. */
 const summaryOf = (body: string) => (body.split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).find(Boolean) ?? '').slice(0, 200);
 
@@ -216,9 +230,9 @@ function placeOf({ path: name, content }: ArchiveFile, project: string): Place |
   if (windsurf) return convertRule(project, windsurf[1], text(), (d) => d.trigger === 'always_on' || d.alwaysApply === true, 'globs');
   const clinerules = /^\.clinerules\/(?:.+\/)?([^/]+)\.md$/.exec(name);
   if (clinerules) {
-    const parsed = parseForeignRule(text(), name);
-    const globField = parsed.data.paths !== undefined ? 'paths' : 'globs';
-    return convertRule(project, clinerules[1], text(), (d) => d.alwaysApply === true, globField);
+    const globField = parseForeignRule(text(), name).data.globs === undefined ? 'paths' : 'globs';
+    // Cline always loads a rule without patterns, and never one with an empty list.
+    return convertRule(project, clinerules[1], text(), (d) => d.alwaysApply === true || d[globField] === undefined, globField);
   }
   const sharedRule = /^\.(?:agents|opencode)\/rules\/(?:.+\/)?([^/]+)\.md$/.exec(name);
   if (sharedRule) return convertRule(project, sharedRule[1], text(), (d) => d.trigger === 'always_on', 'globs');
@@ -226,8 +240,10 @@ function placeOf({ path: name, content }: ArchiveFile, project: string): Place |
   const copilot = /^\.github\/instructions\/(?:.+\/)?([^/]+)\.instructions\.md$/.exec(name);
   if (copilot) return convertRule(project, copilot[1], text(), (d) => ['**', '**/*'].includes(String(d.applyTo)), 'applyTo');
   const agent = /^\.(?:claude|agents|cursor|codex|opencode)\/agents\/([^/]+)\.md$/.exec(name)
-    ?? /^\.github\/agents\/([^/]+)\.agent\.md$/.exec(name);
+    ?? /^\.github\/agents\/(?!readme\.md$)([^/]+?)(?:\.agent)?\.md$/i.exec(name);
   if (agent) return { target: `projects/${project}/agents/${slugOf(agent[1])}.md`, content };
+  const codexAgent = /^\.codex\/agents\/([^/]+)\.toml$/.exec(name);
+  if (codexAgent) return convertCodexAgent(project, codexAgent[1], text());
 
   if (!name.includes('/') && /\.md$/i.test(name) && !RESERVED_NOTES.test(name)) {
     if (name === 'SKILL.md') {
@@ -293,7 +309,9 @@ function factsFromMemoryItems(items: readonly unknown[], out: ImportedFact[]): v
     const text = redactPrivate(normalizeLf(rawText)).replace(/\s+/g, ' ').trim();
     if (!text) continue;
     const topicSrc = [item.topic, item.category].find((v): v is string => typeof v === 'string' && v.trim() !== '');
-    const topic = topicSrc ? slugOf(topicSrc) : 'imported-memory';
+    // The topic becomes a file name, so private text must not reach it.
+    const topicName = topicSrc ? redactPrivate(normalizeLf(topicSrc)).replaceAll('[REDACTED]', ' ').trim() : '';
+    const topic = topicName ? slugOf(topicName) : 'imported-memory';
     const ts = isoTimeOf(item.updated_at ?? item.created_at ?? item.timestamp);
     const tags = Array.isArray(item.tags)
       ? item.tags.map((v) => redactPrivate(normalizeLf(String(v))).replace(/\s+/g, ' ').trim()).filter(Boolean)
@@ -302,35 +320,41 @@ function factsFromMemoryItems(items: readonly unknown[], out: ImportedFact[]): v
   }
 }
 
+/** The entities in the line-by-line JSON of the MCP memory server, or null when the text is not that. */
+function entityLines(raw: string): unknown[] | null {
+  try {
+    const items = raw.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line) as { type?: unknown } | null);
+    return items.filter((item) => item?.type === 'entity');
+  } catch {
+    return null;
+  }
+}
+
+interface ForeignMemory {
+  placements: Array<{ source: string; place: Place }>;
+  /** Facts whose id another fact of the same topic has. Only one of the two can be stored. */
+  collisions: ImportRow[];
+}
+
 /** Converts Claude/ChatGPT `memories.json` or MCP server-memory JSON/JSONL exports into vault topic files. */
 function convertForeignMemoryFile(
   { path: name, content }: ArchiveFile,
   project: string,
-): Array<{ source: string; place: Place }> | null {
+): ForeignMemory | null {
   if (isPlaneARelPath(name) || !/\.(?:json|jsonl)$/i.test(name)) return null;
   const raw = normalizeLf(content.toString('utf8')).trim();
   if (!raw) return null;
 
   const facts: ImportedFact[] = [];
   if (/\.jsonl$/i.test(name)) {
-    const entities: unknown[] = [];
-    for (const line of raw.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const parsed = JSON.parse(trimmed) as { type?: unknown };
-        if (parsed && typeof parsed === 'object' && parsed.type === 'entity') entities.push(parsed);
-      } catch {
-        return null;
-      }
-    }
-    if (!factsFromEntities(entities, facts)) return null;
+    if (!factsFromEntities(entityLines(raw) ?? [], facts)) return null;
   } else {
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      return null;
+      // Earlier versions of the MCP memory server wrote one object per line under the name memory.json.
+      parsed = { entities: entityLines(raw) };
     }
     if (Array.isArray(parsed)) {
       if (!MEMORY_ARRAY_FILE_RE.test(path.posix.basename(name))) return null;
@@ -342,6 +366,8 @@ function convertForeignMemoryFile(
         if (!factsFromEntities(obj.entities, facts)) return null;
       } else if (Array.isArray(obj.memories)) {
         factsFromMemoryItems(obj.memories, facts);
+      } else if (obj.type === 'entity') {
+        if (!factsFromEntities([obj], facts)) return null;
       } else {
         return null;
       }
@@ -352,6 +378,7 @@ function convertForeignMemoryFile(
 
   if (facts.length === 0) return null;
   const byTopic = new Map<string, { entries: Map<string, { id: string; ts: string; text: string }>; tags: Set<string> }>();
+  const collisions: ImportRow[] = [];
   for (const fact of facts) {
     let bucket = byTopic.get(fact.topic);
     if (!bucket) {
@@ -360,13 +387,15 @@ function convertForeignMemoryFile(
     }
     for (const tag of fact.tags) bucket.tags.add(tag);
     const id = computeEntryId(fact.text);
-    if (!bucket.entries.has(id)) {
-      bucket.entries.set(id, { id, ts: fact.ts, text: fact.text });
+    const same = bucket.entries.get(id);
+    if (!same) bucket.entries.set(id, { id, ts: fact.ts, text: fact.text });
+    else if (same.text !== fact.text) {
+      collisions.push({ source: name, target: `projects/${project}/topics/${fact.topic}.md`, action: 'reject', reason: 'collision', detail: clip(fact.text, 120) });
     }
   }
 
   const topics = [...byTopic.keys()].sort(compareAscii);
-  return topics.map((slug) => {
+  const placements = topics.map((slug) => {
     const bucket = byTopic.get(slug)!;
     const entries = [...bucket.entries.values()].sort((a, b) => compareAscii(a.ts, b.ts) || compareAscii(a.id, b.id));
     const lines = entries.map((e) => `- [id:${e.id}][ts:${e.ts}][by:import] ${e.text}`);
@@ -388,6 +417,7 @@ function convertForeignMemoryFile(
       },
     };
   });
+  return { placements, collisions };
 }
 
 // --- Planning ---
@@ -408,7 +438,8 @@ function planAll(vaultDir: string, uploads: readonly ArchiveFile[], project: str
     for (const file of files) {
       const source = file.path;
       const folder = source.split('/')[0];
-      let placements: Array<{ source: string; place: Place }> = [];
+      let placements: ForeignMemory['placements'] = [];
+      let collisions: ImportRow[] = [];
       try {
         validatePortableRelPath(source);
         if (!isPlaneARelPath(source) && skillFolders.has(folder)) {
@@ -416,7 +447,7 @@ function planAll(vaultDir: string, uploads: readonly ArchiveFile[], project: str
         } else {
           const placed = placeOf(file, project);
           if (placed) placements = [{ source, place: placed }];
-          else placements = convertForeignMemoryFile(file, project) ?? [];
+          else ({ placements, collisions } = convertForeignMemoryFile(file, project) ?? { placements, collisions });
         }
       } catch (err) {
         plan.rows.push({ source, action: 'reject', reason: 'unsafe', detail: (err as Error).message });
@@ -438,6 +469,8 @@ function planAll(vaultDir: string, uploads: readonly ArchiveFile[], project: str
           ...(listed.has(source) && listed.get(source) !== sha256(file.content) ? { edited: true } : {}),
         });
       }
+      // The dashboard shows the text, so one that holds a secret is not repeated.
+      plan.rows.push(...collisions.map((row) => (findSecrets(row.detail ?? '').length > 0 ? { ...row, detail: '[REDACTED]' } : row)));
       listed.delete(source);
     }
     for (const missing of listed.keys()) if (!files.some((f) => f.path === missing)) plan.rows.push({ source: missing, action: 'reject', reason: 'missing' });

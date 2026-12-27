@@ -67,7 +67,14 @@ function isOwnerAlive(token: string | null): boolean | null {
 function isStale(file: string, token: string | null): boolean {
   const alive = isOwnerAlive(token);
   if (alive === false) return true;
-  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  let stat: fs.Stats | undefined;
+  try {
+    stat = fs.statSync(file, { throwIfNoEntry: false });
+  } catch (err) {
+    // Early Node.js 22 versions report a file that Windows is deleting this way. Its owner has just released it.
+    if (BUSY_CODES.has((err as NodeJS.ErrnoException).code ?? '')) return false;
+    throw err;
+  }
   // A slow write must keep its lock: whoever took it over would lose one of the two changes.
   return stat !== undefined && Math.abs(Date.now() - stat.mtimeMs) > (alive ? EXPIRES_MS : STALE_MS);
 }

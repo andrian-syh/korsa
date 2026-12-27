@@ -7,11 +7,12 @@ import { estimateTokens } from '../core/budget.js';
 import { listChanges } from '../core/changes.js';
 import { loadVaultConfig } from '../core/config.js';
 import { applyPlannedWrites, checkDrift, getLockFilePath, readLockFile } from '../core/fs-atomic.js';
-import { buildLinkGraph, connectionsOf } from '../core/links.js';
+import { buildLinkGraph, connectionsOf, type LinkNode } from '../core/links.js';
 import {
   addTopicEntry,
   createDecision,
   loadProjectMemory,
+  type LoadedProjectMemory,
   refreshProjectCatalog,
   renderProjectCatalog,
   writeWorkingHandoff,
@@ -411,7 +412,30 @@ function workspaceOf(ctx: McpRuntimeContext, project: string): string | undefine
   });
 }
 
-async function buildInspectorOverview(ctx: McpRuntimeContext, project: string, connectionRef?: string) {
+/** What the Changes and Links tabs show. Titles hold the text of facts, so they carry the same markers as recalled memory. */
+function buildInspectorActivity(ctx: McpRuntimeContext, memory: LoadedProjectMemory, connectionRef?: string) {
+  const open = openProjects(ctx);
+  let visible: ReturnType<typeof listChanges>['changes'] = [];
+  try {
+    visible = listChanges({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir }).changes.filter((c) => isPathOpen(open, c.path));
+  } catch {
+    // Non-fatal: overview still works if change history cannot be read.
+  }
+  const graph = buildLinkGraph(ctx.vaultDir, memory);
+  const defaultRef = `project:${memory.project}`;
+  const found = connectionsOf(graph, connectionRef || defaultRef) ?? connectionsOf(graph, defaultRef);
+  const wrapped = (node: LinkNode): LinkNode => ({ ...node, title: spotlightWrap(memory.project, node.title) });
+  return {
+    changesCount: visible.length,
+    changes: visible.slice(0, 30).map((c) => ({ path: c.path, state: c.state, by: c.by, at: c.at, entriesCount: c.entries?.length ?? 0 })),
+    connections: found && {
+      center: wrapped(found.center),
+      connections: found.connections.slice(0, 40).map((c) => ({ ...c, node: wrapped(c.node) })),
+    },
+  };
+}
+
+async function buildInspectorOverview(ctx: McpRuntimeContext, project: string, activity?: { ref?: string }) {
   const cfg = loadVaultConfig(ctx.vaultDir);
   const workspaceDir = workspaceOf(ctx, project);
   const compiled = await runCompilePipeline({
@@ -422,26 +446,6 @@ async function buildInspectorOverview(ctx: McpRuntimeContext, project: string, c
     refreshCatalog: false,
   });
   const conflicts = loadConflicts(cfg.vault.id, ctx.homeDir);
-  const open = openProjects(ctx);
-  let recentChanges: Array<{ path: string; state: string; by: string | null; at: string | null; entriesCount: number }> = [];
-  let changesCount = 0;
-  try {
-    const listed = listChanges({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir });
-    const visibleChanges = listed.changes.filter((c) => isPathOpen(open, c.path));
-    changesCount = visibleChanges.length;
-    recentChanges = visibleChanges.slice(0, 30).map((c) => ({
-      path: c.path,
-      state: c.state,
-      by: c.by,
-      at: c.at,
-      entriesCount: c.entries?.length ?? 0,
-    }));
-  } catch {
-    // Non-fatal: overview still works if change history cannot be read.
-  }
-  const graph = buildLinkGraph(ctx.vaultDir, compiled.memory);
-  const defaultRef = `project:${compiled.ir.project}`;
-  const foundLinks = connectionsOf(graph, connectionRef || defaultRef) ?? connectionsOf(graph, defaultRef);
   return {
     vaultId: cfg.vault.id,
     project: compiled.ir.project,
@@ -452,14 +456,7 @@ async function buildInspectorOverview(ctx: McpRuntimeContext, project: string, c
     diagnostics: compiled.allDiagnostics,
     conflictsCount: conflicts.length,
     conflicts: conflicts.map((c) => ({ relPath: c.relPath, reason: c.reason, detectedAt: c.detectedAt })),
-    changesCount,
-    changes: recentChanges,
-    connections: foundLinks
-      ? {
-          center: foundLinks.center,
-          connections: foundLinks.connections.slice(0, 40),
-        }
-      : null,
+    ...(activity ? buildInspectorActivity(ctx, compiled.memory, activity.ref) : {}),
     files: openFiles(ctx),
   };
 }
@@ -835,8 +832,9 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       }
 
       if (toolName === 'korsa_inspector' || toolName === 'korsa_app_overview') {
-        const connectionRef = toolName === 'korsa_app_overview' && typeof args.ref === 'string' && args.ref.trim() ? args.ref.trim() : undefined;
-        const overview = await buildInspectorOverview(ctx, project, connectionRef);
+        // The model can call korsa_inspector. The panel fetches the rest itself.
+        const activity = toolName === 'korsa_app_overview' ? { ref: typeof args.ref === 'string' ? args.ref.trim() : undefined } : undefined;
+        const overview = await buildInspectorOverview(ctx, project, activity);
         const { claudeAgentTokens = 0, antigravityAggregateTokens = 0 } = overview.metrics;
         const budget = { 'claude-code': `Claude Code agents: ${claudeAgentTokens} tok | `, antigravity: `Antigravity always-on: ${antigravityAggregateTokens} tok | ` }[ctx.harness] ?? '';
         const drift = overview.driftOk === null ? 'unknown, run "korsa sync --workspace <folder>" once' : overview.driftOk ? 'OK' : 'DRIFT';

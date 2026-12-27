@@ -143,7 +143,7 @@ A ninth tool, `korsa_inspector`, opens a panel in Google Antigravity. Recalled t
 **Known limits:**
 
 - Token counts are estimates. No measurement shows yet that memory lowers the cost of a whole session.
-- Search matches words, inflected and common `-ate`/`-ation`/`-ment` forms, tags, and aliases. It does not know unrelated synonyms, so `timeout` does not find a fact that says only `expires`.
+- Search matches words, tags, and aliases, and common English forms of a word, such as `implement` and `implementation`. The forms follow rules and no dictionary, so a few are missed and a few unrelated words meet. It does not know synonyms, so `timeout` does not find a fact that says only `expires`.
 - Google Drive sync needs your own OAuth client. The [install guide](INSTALL.md#create-a-google-oauth-client) takes about 5 minutes.
 - Rules with `trigger: always_on` do not reach Codex, Cursor, or Copilot. `korsa check` warns about them; put such text in `invariants.md`.
 - Codex cannot enforce a read-only agent. korsa passes the restriction on as an instruction.

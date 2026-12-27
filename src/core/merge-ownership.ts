@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { parse as parseToml } from 'smol-toml';
 import { normalizeLf } from './frontmatter.js';
-import { absTargetPath, lockKeyForWrite, sha256 } from './fs-atomic.js';
+import { absTargetPath, isOutOfReach, lockKeyForWrite, sha256 } from './fs-atomic.js';
 import { compareAscii } from './sort.js';
 import { renderToml } from './toml.js';
 import type { CompileScope, Diagnostic, KorsaLockFile, ManagedEntry, OwnedValue, PlannedWrite } from './types.js';
@@ -117,8 +117,20 @@ export function reconcileMergedWrites(
 
   // Files no adapter merges into any more still hold what Korsa added earlier.
   for (const [key, entry] of Object.entries(lock.entries)) {
-    if (planned.has(key) || !entry.managed?.length) continue;
+    if (planned.has(key)) continue;
     if (options.activeHarnesses && !options.activeHarnesses.includes(entry.harness)) continue;
+    if (isOutOfReach(key, options.scope, options.homeDir)) {
+      if (fs.existsSync(key)) {
+        diagnostics.push({
+          severity: 'info',
+          code: 'GLOBAL_FILE_LEFT',
+          path: key,
+          message: `"${key}" is from an earlier global sync and lies outside the current agent folders, so korsa left it alone. Delete it when no agent uses it any more.`,
+        });
+      }
+      continue;
+    }
+    if (!entry.managed?.length) continue;
     const write: PlannedWrite = {
       path: key,
       scope: options.scope,

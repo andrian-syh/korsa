@@ -197,7 +197,7 @@ export function cmdMem(args: ParsedArgs): number {
     });
     warnOf(refreshProjectCatalog(vaultDir, project));
     if (asJson) console.log(JSON.stringify(res, null, 2));
-    else console.log(`normalized ${res.normalized} fact(s), removed ${res.duplicatesRemoved} duplicate(s) across ${res.topics.length} topic(s)`);
+    else console.log(`normalized ${res.normalized} fact(s), removed ${res.duplicatesRemoved} duplicate(s) across ${res.topics.length} topic(s)${res.skipped > 0 ? `, left ${res.skipped} whose text was replaced or taken back before` : ''}`);
     return 0;
   }
 

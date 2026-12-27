@@ -79,7 +79,7 @@ Several agents, the dashboard, and a sync can write to one vault at the same mom
 
 A topic is a Markdown file with one fact per line. Each line has an ID, a time, and an author. A correction is a new line that names the old one, and so is a fact taken back, so two devices can add lines and merge without losing either. Decisions are separate files, and each device writes only its own handoff.
 
-Search uses BM25 over those files. There is no index to build or keep current. `stem` in `src/core/recall.ts` gives the singular and the plural of a word one form, and an exact word counts double. Text in a script without spaces, such as Japanese, is matched by pairs of characters. Hits below 40 percent of the best score are left out for agents, because they cost tokens and match only a common word. The share falls with the length of the query, where one entry can match many words.
+Search uses BM25 over those files. There is no index to build or keep current. `stem` in `src/core/recall.ts` gives the common English forms of a word one root by rules and without a dictionary, and an exact word counts double. Text in a script without spaces, such as Japanese, is matched by pairs of characters. Hits below 40 percent of the best score are left out for agents, because they cost tokens and match only a common word. The share falls with the length of the query, where one entry can match many words.
 
 `src/core/links.ts` reads the connections between entries from references in their text, and keeps the last result in memory until a file changes. Nothing is stored and nothing is guessed, so a link is always one that a person or an agent wrote.
 

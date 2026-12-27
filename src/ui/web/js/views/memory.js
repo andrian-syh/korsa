@@ -32,22 +32,24 @@ export function clearHighlights() {
 const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const queryWords = (query) => (query.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter((w) => w.length > 1);
 
-function applyCustomHighlights(container, query) {
+function applyCustomHighlights(containers, query) {
   clearHighlights();
   const words = queryWords(query);
   if (!supportsCustomHighlight() || words.length === 0) return;
   const re = new RegExp(words.map(escapeRegExp).join('|'), 'giu');
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   const ranges = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.textContent ?? '';
-    re.lastIndex = 0;
-    for (let m; (m = re.exec(text)) !== null; ) {
-      const range = new Range();
-      range.setStart(node, m.index);
-      range.setEnd(node, m.index + m[0].length);
-      ranges.push(range);
-      if (m[0].length === 0) re.lastIndex += 1;
+  for (const container of containers) {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? '';
+      re.lastIndex = 0;
+      for (let m; (m = re.exec(text)) !== null; ) {
+        const range = new Range();
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        ranges.push(range);
+        if (m[0].length === 0) re.lastIndex += 1;
+      }
     }
   }
   if (ranges.length > 0) CSS.highlights.set('korsa-match', new Highlight(...ranges));
@@ -75,7 +77,7 @@ function results({ query, hits }, { topics }) {
         hit.time && h('span', { class: 'muted' }, dateTime(hit.time))),
       h('p', { class: 'result-text' }, useCustom ? richText(hit.text) : highlight(hit.text, query)));
   }));
-  if (useCustom) applyCustomHighlights(ul, query);
+  if (useCustom) applyCustomHighlights(ul.querySelectorAll('.result-text'), query);
   return ul;
 }
 

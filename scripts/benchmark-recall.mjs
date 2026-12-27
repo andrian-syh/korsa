@@ -154,7 +154,7 @@ function evaluateMode(units, project, queries, estimator, weak) {
 
   return {
     avgTokens: queries.length > 0 ? Math.round(totalTokens / queries.length) : 0,
-    precisionAt5: positiveCount > 0 ? Number((hitsAt5 / positiveCount).toFixed(3)) : null,
+    recallAt5: positiveCount > 0 ? Number((hitsAt5 / positiveCount).toFixed(3)) : null,
     mrr: positiveCount > 0 ? Number((reciprocalRankSum / positiveCount).toFixed(3)) : null,
     negativeQueries: negativeCount,
     negativeFalsePositives,
@@ -232,14 +232,14 @@ async function main() {
       noCutoff: {
         avgTokens: noCutoff.avgTokens,
         avgReductionPct: reduction(noCutoff.avgTokens),
-        precisionAt5: noCutoff.precisionAt5,
+        recallAt5: noCutoff.recallAt5,
         mrr: noCutoff.mrr,
         negativeFalsePositives: noCutoff.negativeFalsePositives,
       },
       korsaDefault: {
         avgTokens: korsaDefault.avgTokens,
         avgReductionPct: reduction(korsaDefault.avgTokens),
-        precisionAt5: korsaDefault.precisionAt5,
+        recallAt5: korsaDefault.recallAt5,
         mrr: korsaDefault.mrr,
         negativeFalsePositives: korsaDefault.negativeFalsePositives,
         cutoffSavedTokensAvg: noCutoff.avgTokens - korsaDefault.avgTokens,
@@ -257,8 +257,8 @@ async function main() {
     console.log('| Mode | Avg tokens/query | vs Full dump | Recall@5 | MRR | Negative false positives |');
     console.log('| :--- | ---: | ---: | ---: | ---: | ---: |');
     console.log(`| Full memory dump | ${fullMemoryTokens} | 0.0% | - | - | - |`);
-    console.log(`| Recall without cutoff | ${report.noCutoff.avgTokens} | -${report.noCutoff.avgReductionPct}% | ${report.noCutoff.precisionAt5 ?? '-'} | ${report.noCutoff.mrr ?? '-'} | ${report.noCutoff.negativeFalsePositives} |`);
-    console.log(`| Recall default (0.4 cutoff) | ${report.korsaDefault.avgTokens} | -${report.korsaDefault.avgReductionPct}% | ${report.korsaDefault.precisionAt5 ?? '-'} | ${report.korsaDefault.mrr ?? '-'} | ${report.korsaDefault.negativeFalsePositives} |`);
+    console.log(`| Recall without cutoff | ${report.noCutoff.avgTokens} | -${report.noCutoff.avgReductionPct}% | ${report.noCutoff.recallAt5 ?? '-'} | ${report.noCutoff.mrr ?? '-'} | ${report.noCutoff.negativeFalsePositives} |`);
+    console.log(`| Recall default (0.4 cutoff) | ${report.korsaDefault.avgTokens} | -${report.korsaDefault.avgReductionPct}% | ${report.korsaDefault.recallAt5 ?? '-'} | ${report.korsaDefault.mrr ?? '-'} | ${report.korsaDefault.negativeFalsePositives} |`);
     console.log('');
     console.log(`Cutoff token savings: ${report.korsaDefault.cutoffSavedTokensAvg} tok/query average.`);
   } finally {

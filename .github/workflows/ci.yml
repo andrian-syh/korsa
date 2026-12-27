@@ -22,10 +22,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        # 22 is the lowest version package.json promises.
-        node: ["22", "24"]
+        # 22.0.0 is the lowest version package.json promises.
+        node: ["22.0.0", "22", "24"]
         exclude:
           # Keep PR minutes lean while covering every OS and every supported Node line.
+          - os: macos-latest
+            node: "22.0.0"
           - os: macos-latest
             node: "24"
     steps:

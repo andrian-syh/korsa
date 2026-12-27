@@ -13,10 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Pressing `/` outside form controls focuses the active search or file filter input.
 - Overview hero and empty states echo the stem-and-nodes mark using monochrome theme tokens.
 - `korsa sync --gitignore` maintains a `# korsa:start` .. `# korsa:end` block in `<workspace>/.gitignore` with non-merged generated files while keeping surrounding user rules intact.
-- `korsa check --workspace <dir>` warns (`CODE_REF_MISSING`) when memory entries cite backticked repository paths that do not exist in the workspace.
-- `korsa mem normalize [--topic <slug>] [--shared]`, `POST /api/memory/normalize`, and the dashboard topic notice turn plain Markdown bullets (`- ` or `* `) into stamped facts and drop exact duplicates while preserving earlier file history.
-- Recall search matches common English inflected and derived word forms (`expiry` / `expires`, `validation` / `validate`, `configuration` / `configured`) while keeping exact matches ranked higher, and records local per-vault recall statistics in Plane B shown by `korsa budget`.
-- `korsa import` accepts chat/MCP memory exports (`memories.json`, `{ "memories": [...] }`, `@modelcontextprotocol/server-memory` entities JSON/JSONL) as mergeable topic files, along with `.windsurfrules`, `.clinerules`, `.windsurf/rules/`, `.agents/rules/`, `.opencode/rules/`, and `.github/agents/`.
+- `korsa check --workspace <dir>` warns (`CODE_REF_MISSING`) when a current memory entry cites a backticked path that exists neither in the workspace nor in the vault.
+- `korsa mem normalize [--topic <slug>] [--shared]`, `POST /api/memory/normalize`, and the dashboard topic notice turn plain Markdown bullets (`-` or `*`) into stamped facts and drop exact duplicates while preserving earlier file history. Code blocks, nested bullets, and bullets of several lines stay as they are.
+- Recall search matches common English inflected and derived word forms (`expiry` / `expires`, `implement` / `implementation`, `cache` / `cached`), where an exact word counts double, and records local per-vault recall statistics in Plane B shown by `korsa budget`.
+- `korsa import` accepts chat/MCP memory exports (`memories.json`, `{ "memories": [...] }`, `@modelcontextprotocol/server-memory` entities JSON/JSONL) as mergeable topic files, along with `.windsurfrules`, `.clinerules`, `.windsurf/rules/`, `.agents/rules/`, `.opencode/rules/`, `.github/agents/`, and the `.toml` agents of Codex.
 - Written 1.0 compatibility contract in [Reference](docs/reference.md#compatibility) covering Plane A vault files, format 1 exports, CLI commands, and model-visible MCP tools.
 - `agentsMd.includeWorking` setting (`false` by default) to control whether active working handoffs are rendered inside `AGENTS.md`.
 - Reproducible A/B recall benchmark script (`scripts/benchmark-recall.mjs`) comparing full memory dumps, uncapped recall, and the 0.4 relative cutoff.
@@ -30,13 +30,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Security
 
 - When `agentsMd.includeWorking` is enabled, handoff summaries rendered inside `AGENTS.md` are wrapped in `<korsa_memory_data>` reference-data markers with embedded closing tags escaped.
-- Global sync checks parent directories for symbolic links and rejects targets outside the home folder or configured agent roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`).
+- Global sync checks parent directories for symbolic links and rejects targets outside the home folder or configured agent roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`). Files that an earlier sync wrote to another folder are named and left alone.
 - The Claude Code plugin guard now intercepts `MultiEdit` and `NotebookEdit`, including `notebook_path`.
 - The Codex plugin guard now checks direct `file_path` and `path` arguments alongside patch headers.
 - The Antigravity plugin guard now asks before `korsa_file_change` runs, including calls through `call_mcp_tool`.
 
 ### Fixed
 
+- Parallel memory writes no longer fail on Windows with early Node.js 22 versions.
 - `changeSetting` holds the vault lock while modifying `korsa.yaml`, preventing lost updates during concurrent writes.
 - Google Drive sync lets you delete the sole tracked file instead of treating it as a lost vault, matching Git sync.
 - Restoring a deleted file inside a skill folder also restores `SKILL.md` and its deletion batch, and restoring an older version of a deleted `SKILL.md` keeps the files deleted with it.

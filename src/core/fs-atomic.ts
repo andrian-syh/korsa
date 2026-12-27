@@ -124,27 +124,27 @@ export function lockKeyForWrite(write: PlannedWrite): string {
   return path.resolve(write.path).split(path.sep).join('/');
 }
 
-function assertGlobalTargetSafe(absTarget: string, homeDir = os.homedir(), label = 'Global target'): string {
-  const resolvedTarget = path.resolve(absTarget);
-  const resolvedHome = path.resolve(homeDir);
-  const relHome = path.relative(resolvedHome, resolvedTarget);
-  if (relHome !== '' && !relHome.startsWith('..') && !path.isAbsolute(relHome)) {
-    assertNoSymlinkEscape(resolvedHome, resolvedTarget, label);
-    return resolvedTarget;
-  }
+/** The home folder, or the folder an agent was pointed at, that holds a global file. */
+function globalRootOf(target: string, home: string): string | undefined {
   const envRoots = [process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, process.env.XDG_CONFIG_HOME]
     .filter((v): v is string => Boolean(v?.trim()))
     .map((r) => path.resolve(r));
-  for (const root of envRoots) {
-    const rel = path.relative(root, resolvedTarget);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
-    if (fs.lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      throw new Error(`Symlink rejected at "${root}" (zero-symlink policy)`);
-    }
-    if (rel !== '') assertNoSymlinkEscape(root, resolvedTarget, label);
-    return resolvedTarget;
+  return [home, ...envRoots].find((root) => {
+    const rel = path.relative(root, target);
+    return !rel.startsWith('..') && !path.isAbsolute(rel) && (rel !== '' || root !== home);
+  });
+}
+
+function assertGlobalTargetSafe(absTarget: string, homeDir = os.homedir(), label = 'Global target'): string {
+  const resolvedTarget = path.resolve(absTarget);
+  const resolvedHome = path.resolve(homeDir);
+  const root = globalRootOf(resolvedTarget, resolvedHome);
+  if (root === undefined) throw new Error(`${label} "${resolvedTarget}" resolves outside global configuration folders`);
+  if (root !== resolvedHome && fs.lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`Symlink rejected at "${root}" (zero-symlink policy)`);
   }
-  throw new Error(`${label} "${resolvedTarget}" resolves outside global configuration folders`);
+  if (resolvedTarget !== root) assertNoSymlinkEscape(root, resolvedTarget, label);
+  return resolvedTarget;
 }
 
 export function absTargetPath(workspaceDir: string, write: PlannedWrite, homeDir = os.homedir()): string {
@@ -167,6 +167,14 @@ function absPathForLockKey(workspaceDir: string, key: string, scope: CompileScop
 
 function isMergedWrite(write: PlannedWrite): boolean {
   return write.mergeStrategy !== undefined && write.mergeStrategy !== 'overwrite';
+}
+
+/**
+ * Whether a recorded global file lies outside the folders korsa may write now, because a variable such as
+ * CODEX_HOME changed since. Nothing may touch it, and it must not block the sync of the current folders.
+ */
+export function isOutOfReach(key: string, scope: CompileScope, homeDir = os.homedir()): boolean {
+  return scope === 'global' && globalRootOf(path.resolve(key), path.resolve(homeDir)) === undefined;
 }
 
 export async function applyPlannedWrites(
@@ -229,6 +237,11 @@ export async function applyPlannedWrites(
     if (plannedKeys.has(oldKey)) continue;
     if (activeSet && !activeSet.has(oldEntry.harness)) {
       nextEntries[oldKey] = oldEntry;
+      continue;
+    }
+    if (isOutOfReach(oldKey, scope, options?.homeDir)) {
+      // Kept while the file exists, so that korsa still knows it as its own when the folder is set again.
+      if (fs.existsSync(oldKey)) nextEntries[oldKey] = oldEntry;
       continue;
     }
     if (!pruneOrphans) nextEntries[oldKey] = oldEntry;
@@ -315,7 +328,7 @@ export function checkDrift(
   }
 
   for (const [oldKey, oldEntry] of Object.entries(lock.entries)) {
-    if (!plannedKeys.has(oldKey) && !oldEntry.merged && (!activeSet || activeSet.has(oldEntry.harness))) {
+    if (!plannedKeys.has(oldKey) && !oldEntry.merged && (!activeSet || activeSet.has(oldEntry.harness)) && !isOutOfReach(oldKey, scope, options?.homeDir)) {
       const absOld = absPathForLockKey(targetRoot, oldKey, scope, options?.homeDir);
       if (fs.existsSync(absOld)) {
         modified.push(oldKey);
@@ -346,7 +359,8 @@ export function updateManagedGitignore(
     '/korsa.lock.json',
     ...Object.entries(lock.entries)
       .filter(([, entry]) => !entry.merged)
-      .map(([key]) => `/${toPosixRelPath(key)}`),
+      // A folder such as `[slug]` is a pattern to Git unless its brackets are escaped.
+      .map(([key]) => `/${toPosixRelPath(key).replace(/[[\]*?]/g, '\\$&')}`),
   ];
   const uniquePaths = [...new Set(paths)].sort(compareAscii);
   const block = [

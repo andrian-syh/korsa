@@ -417,6 +417,7 @@ export default {
   'files.import.reason.too-large': 'The file is larger than 8 MB.',
   'files.import.reason.missing': 'The export lists this file but does not hold it.',
   'files.import.reason.case': 'Your vault has {detail}, which differs only in capitals.',
+  'files.import.reason.collision': 'Reword this fact, because its ID belongs to another one in the topic: {detail}',
   'files.import.reason.unsafe': '{detail}',
   'files.import.run': { one: 'Import {count} file', other: 'Import {count} files' },
   'files.import.busy': 'Importing…',

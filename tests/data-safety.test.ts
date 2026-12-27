@@ -344,9 +344,9 @@ async function inProcesses(count: number, vault: string, code: string): Promise<
   const from = (file: string) => JSON.stringify(new URL(`../src/core/${file}.js`, import.meta.url).href);
   const script = `const m = await import(${from('memory')}); const base = { vaultDir: ${JSON.stringify(vault)}, homeDir: ${JSON.stringify(path.join(vault, '.home'))}, project: 'demo' }; ${code}`;
   const exits = await Promise.all(
-    Array.from({ length: count }, () =>
+    Array.from({ length: count }, (_, worker) =>
       new Promise((resolve) => {
-        spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit' }).on('exit', resolve);
+        spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit', env: { ...process.env, WORKER: String(worker) } }).on('exit', resolve);
       }),
     ),
   );
@@ -355,12 +355,14 @@ async function inProcesses(count: number, vault: string, code: string): Promise<
 
 test('Parallel processes never lose memory writes, also while a topic is compacted', async (t) => {
   const vault = makeVault(t);
+  // Fixed texts: with random ones, about one run in a thousand gives two facts the same short id, which korsa refuses.
   await inProcesses(6, vault, `
+    const { WORKER } = process.env;
     for (let i = 0; i < 15; i++) {
-      const { id } = m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'draft ' + process.pid + ' ' + i });
-      m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'fact ' + process.pid + ' ' + i, supersedes: [id] });
+      const { id } = m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'draft ' + WORKER + ' ' + i });
+      m.addTopicEntry({ ...base, topic: 't', actor: 'a', text: 'fact ' + WORKER + ' ' + i, supersedes: [id] });
       m.compactTopic({ ...base, topic: 't' });
-      m.appendRecallLog({ ...base, device: 'x', harness: 'cli', timestamp: '2026-01-01T00:00:00Z', text: 'log ' + process.pid + ' ' + i });
+      m.appendRecallLog({ ...base, device: 'x', harness: 'cli', timestamp: '2026-01-01T00:00:00Z', text: 'log ' + WORKER + ' ' + i });
     }
     m.createDecision({ ...base, slug: 'same', title: 'T', summary: 's', context: 'c', decision: 'from ' + process.pid });`);
   const memory = loadProjectMemory(vault, 'demo');

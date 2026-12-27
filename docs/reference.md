@@ -32,8 +32,8 @@ Commands exit `0` on success and `1` on an error or a failed check.
 | :--- | :--- |
 | `korsa sync` | Writes the agent files and removes outdated ones |
 | `korsa build` | Writes them to `.korsa-build`, or to `--out <dir>`, for inspection |
-| `korsa check` | Compares the files on disk with the vault, warns about a key in `korsa.yaml` that korsa does not know, and when `--workspace` points to another folder checks backticked code references cited in memory. Exits `1` on a difference or an error |
-| `korsa budget` | Prints the measured sizes and the limits, and estimates the tokens that korsa adds to the start of a session of each agent |
+| `korsa check` | Compares the files on disk with the vault, warns about a key in `korsa.yaml` that korsa does not know, and when `--workspace` points to another folder warns about files that current memory names in backticks and that exist neither there nor in the vault. Exits `1` on a difference or an error |
+| `korsa budget` | Prints the measured sizes and the limits, estimates the tokens that korsa adds to the start of a session of each agent, and shows the searches on this device and those that found nothing |
 | `korsa doctor` | Checks the configuration and prints the storage folders |
 
 These options apply to all five unless noted:
@@ -58,7 +58,7 @@ These options apply to all five unless noted:
 | `korsa mem patch --topic <slug> --supersedes <id> "<fact>"` | Adds a correction and marks the old entry as superseded |
 | `korsa mem retract --topic <slug> --supersedes <id> "<reason>"` | Takes a wrong fact back without a new one |
 | `korsa mem compact --topic <slug>` | Removes superseded entries |
-| `korsa mem normalize [--topic <slug>]` | Turns plain `- ` or `* ` bullets in active topics into facts with ids, dropping exact duplicates. `--shared` for shared topics |
+| `korsa mem normalize [--topic <slug>]` | Turns plain `-` or `*` bullets in active topics into facts with ids, dropping exact duplicates. Code blocks, nested bullets, and bullets of several lines stay as they are. `--shared` for shared topics |
 | `korsa mem decide <slug> --context "..." --decision "..."` | Records a numbered decision. `--title`, `--summary`, `--options`, `--consequences`, `--supersedes`, `--tags`, `--shared` |
 | `korsa mem handoff "<objective>"` | Replaces the handoff of this device. `--next a,b`, `--files a,b`, `--blockers a,b`, `--branch`, `--status active\|paused\|completed` |
 | `korsa mem log "<text>"` | Adds a log entry. `--kind fact\|gotcha\|decision\|todo`, `--tags`, `--branch` |
@@ -235,7 +235,7 @@ Token counts are estimates.
 | :--- | :--- |
 | `KORSA_DEVICE` | Device name for this session |
 | `KORSA_GDRIVE_CLIENT_ID`, `KORSA_GDRIVE_CLIENT_SECRET` | OAuth client for Google Drive |
-| `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Followed when set, like the agents do |
+| `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Followed when set, like the agents do. After a change, `korsa sync --global` leaves the files in the earlier folder alone and names them |
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Move the device folders of korsa. Ignored with `--home` |
 
 ## Compatibility
