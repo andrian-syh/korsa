@@ -58,7 +58,7 @@ These options apply to all five unless noted:
 | `korsa mem patch --topic <slug> --supersedes <id> "<fact>"` | Adds a correction and marks the old entry as superseded |
 | `korsa mem retract --topic <slug> --supersedes <id> "<reason>"` | Takes a wrong fact back without a new one |
 | `korsa mem compact --topic <slug>` | Removes superseded entries |
-| `korsa mem normalize [--topic <slug>]` | Turns plain `-` or `*` bullets in active topics into facts with ids, dropping exact duplicates. Code blocks, nested bullets, and bullets of several lines stay as they are. `--shared` for shared topics |
+| `korsa mem normalize [--topic <slug>]` | Turns plain `-` or `*` bullets in active topics into facts with ids, dropping exact duplicates. Code blocks, comments, private text of several lines, nested bullets, and bullets of several lines stay as they are. `--shared` for shared topics |
 | `korsa mem decide <slug> --context "..." --decision "..."` | Records a numbered decision. `--title`, `--summary`, `--options`, `--consequences`, `--supersedes`, `--tags`, `--shared` |
 | `korsa mem handoff "<objective>"` | Replaces the handoff of this device. `--next a,b`, `--files a,b`, `--blockers a,b`, `--branch`, `--status active\|paused\|completed` |
 | `korsa mem log "<text>"` | Adds a log entry. `--kind fact\|gotcha\|decision\|todo`, `--tags`, `--branch` |
@@ -85,7 +85,7 @@ Each command works on one device and takes a path inside the vault, such as `sha
 
 While korsa writes to a vault it keeps a file named `.korsa.lock` there for a moment. A crash can leave one behind, and korsa removes it by itself.
 
-korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an agent through `korsa_file_change`, an import, a new handoff, or `korsa mem compact` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
+korsa keeps the last 20 versions of each file that the dashboard, `korsa file`, an agent through `korsa_file_change`, an import, a new handoff, `korsa mem compact`, or `korsa mem normalize` replaces. They stay on this device. A change made in another editor is not recorded, and neither is one from `korsa config`. A sync keeps the local version it replaces or removes.
 
 ## Changes
 

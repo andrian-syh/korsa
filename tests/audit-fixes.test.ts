@@ -150,7 +150,7 @@ test('A bullet whose fact was replaced stays, is reported, and does not ask to b
   assert.equal(loadProjectMemory(vaultDir, 'app').topics.find((x) => x.slug === 'auth')!.normalizableLines, 0);
   const { code, out } = await cli('mem', 'normalize', '--topic', 'auth', '--vault', vaultDir, '--home', homeDir);
   assert.equal(code, 0);
-  assert.match(out, /normalized 0 fact\(s\).*left 1 whose text was replaced/);
+  assert.match(out, /normalized 0 fact\(s\).*left 1 as typed, because the fact was replaced/);
   assert.match(fs.readFileSync(topicFile('auth'), 'utf8'), /^- Old fact\.$/m);
 });
 
@@ -164,6 +164,40 @@ test('Normalizing all topics writes none when one holds a secret', (t) => {
   fs.rmSync(topicFile('z-last'));
   assert.equal(normalizeTopic(base).normalized, 1);
   assert.equal(listVersions({ vaultDir, homeDir }, 'projects/app/topics/a-first.md').length, 1);
+});
+
+test('Normalizing never brings out text that is private or in a comment, and finds the end of each block', (t) => {
+  const { base, writeTopic, topicFile, vaultDir } = setup(t);
+  const cases: Array<[string[], string[]]> = [
+    [['<private>', '- my address', '- my salary', '', '</private>', '', '- Open.'], ['Open.']],
+    [['- Before.', '- <private>one', '- two', '</private>', '- After.'], ['After.', 'Before.']],
+    [['<private>', '<private>x</private>', '- still private', '</private>', '', '- Open.'], ['Open.']],
+    [['- Before.', '', '<private>', '- never closed', '', '- also hidden'], ['Before.']],
+    [['- <private>alpha</private>', '- <private>bravo</private>', '- Key is <private>x</private>.'], ['Key is [REDACTED].']],
+    [['<!--', '- draft one', '-->', '- Real.', '<!-- one line -->', '- Also real.'], ['Also real.', 'Real.']],
+    [['- ```', '  code', '  ```', '- Real one.', '', '```', '- in code', '```', '', '- Real two.'], ['Real one.', 'Real two.']],
+    [['- Token is <private>alpha</private>', '- Token is <private>bravo</private>'], ['Token is [REDACTED]']],
+    [['<!-- a', 'b --> <!--', '- draft two', '', '-->', '- Real.'], ['Real.']],
+    [['- Use `<!--` for comments.', '- Next.'], ['Next.', 'Use `<!--` for comments.']],
+    [['```', '    ```', '- in code', '```', '', '- Real.'], ['Real.']],
+  ];
+  for (const [lines, expected] of cases) {
+    writeTopic('notes', `${lines.join('\n')}\n`);
+    normalizeTopic({ ...base, topic: 'notes' });
+    const { entries } = loadProjectMemory(vaultDir, 'app').topics.find((x) => x.slug === 'notes')!;
+    assert.deepEqual(entries.map((e) => e.text).sort(), expected, lines.join(' | '));
+    const after = fs.readFileSync(topicFile('notes'), 'utf8');
+    for (const hidden of lines.filter((l) => /address|salary|two$|still private|hidden|draft|in code|^- <private>alpha|bravo/.test(l))) assert.ok(after.includes(`\n${hidden}\n`), hidden);
+  }
+  // Nothing asks to index a topic that no agent sees.
+  fs.writeFileSync(topicFile('done'), '---\nid: done\ntype: topic\ntitle: done\nstatus: archived\n---\n\n- Typed.\n');
+  assert.equal(loadProjectMemory(vaultDir, 'app').topics.find((x) => x.slug === 'done')!.normalizableLines, 0);
+  // A replaced fact stays a plain bullet also before the topic is tidied.
+  const { id } = addTopicEntry({ ...base, topic: 'port', text: 'Use port 3000.' });
+  addTopicEntry({ ...base, topic: 'port', text: 'Use port 4000.', supersedes: [id] });
+  fs.appendFileSync(topicFile('port'), '- Use port 3000.\n');
+  const { skipped, duplicatesRemoved } = normalizeTopic({ ...base, topic: 'port' });
+  assert.deepEqual([skipped, duplicatesRemoved], [1, 0]);
 });
 
 test('Private text in the topic of an imported memory reaches no file name', (t) => {
@@ -223,12 +257,18 @@ test('Imported rules and agents keep their reach', async (t) => {
     upload('.codex/agents/checker.toml', 'name = "checker"\ndescription = "Checks diffs"\nmodel = "gpt-5"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = """\nCheck edge cases.\n"""\n'),
     upload('.github/agents/reviewer.md', '---\nname: reviewer\ndescription: Reviews diffs\n---\nReview.\n'),
     upload('.github/agents/README.md', '# About these agents\n'),
+    upload('.clinerules/workflows/release.md', 'Push and publish.\n'),
+    upload('.clinerules/hooks/notes.md', 'About hooks.\n'),
+    upload('.clinerules/skills/ship/SKILL.md', '---\nname: ship\ndescription: Ships\n---\nShip it.\n'),
+    upload('.windsurf/rules/asked.md', '---\ntrigger: manual\ndescription: Only when asked\n---\nAsked.\n'),
   ];
   const plan = await applyImport({ vaultDir, homeDir, by: 'cli:test', validate: importValidator({ vaultDir, homeDir, project: 'app' }, []) }, { project: 'app', uploads });
-  assert.deepEqual(plan.ignored, ['.github/agents/README.md']);
+  assert.deepEqual(plan.ignored.sort(), ['.clinerules/hooks/notes.md', '.clinerules/workflows/release.md', '.github/agents/README.md']);
+  assert.ok(plan.written.includes('skills/ship/SKILL.md'));
   const read = (file: string) => fs.readFileSync(path.join(vaultDir, 'projects', 'app', file), 'utf8');
   assert.match(read('rules/base.md'), /^trigger: always_on$/m);
   assert.match(read('rules/scoped.md'), /^trigger: glob$/m);
+  assert.match(read('rules/asked.md'), /^trigger: manual$/m);
   assert.match(read('rules/off.md'), /^trigger: manual$/m);
   assert.match(read('agents/checker.md'), /^name: checker\ndescription: Checks diffs\nmodel: gpt-5\neffort: high\n---\n\nCheck edge cases\.$/m);
   assert.match(read('agents/reviewer.md'), /Reviews diffs/);
@@ -299,7 +339,7 @@ test('Common forms of a word share a root, and unrelated words do not', () => {
     'implement implements implemented implementing implementation', 'require required requirement requirements', 'document documented documentation',
     'cache caches cached caching', 'create created creation', 'manage managed management', 'store stored storing', 'share shared', 'merge merged merging',
     'save saved saving', 'parse parsed', 'pause paused', 'queue queued', 'release released', 'rotate rotation', 'plan planned planning', 'stop stopped',
-    'test tested', 'open opened', 'edit edited', 'sync synced', 'fix fixed', 'add added', 'end ended', 'ship shipped shipment', 'argue argument', 'judge judgment',
+    'test tested', 'open opened', 'edit edited', 'sync synced', 'fix fixed', 'add added', 'end ended', 'ship shipped shipment', 'argue argument', 'judge judgment', 'utf8 utf8s', 'oauth2 oauth2s',
   ]) {
     const words = group.split(' ');
     assert.deepEqual([...new Set(words.map(stem))], [stem(words[0])], group);

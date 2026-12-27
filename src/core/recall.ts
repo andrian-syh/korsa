@@ -107,7 +107,7 @@ function shorter(word: string): string {
 /** One root form for inflected or nominalized English words so exact and variant forms meet without a dictionary. */
 export function stem(word: string): string {
   // A longer run of letters is no word, and taking endings off it one by one would take quadratic time.
-  if (!/^[a-z]{1,40}$/.test(word)) return word;
+  if (!/^[a-z0-9]{1,40}$/.test(word)) return word;
   if (OWN_ROOT.has(word.replace(/s$/, ''))) return word.replace(/s$/, '');
   const ate = word.length >= 7 ? /^(.{4,})(?:ations|ation|ated|ates|ating|ate)$/.exec(word)?.[1] : undefined;
   // "creation" and "create", "rotation" and "rotate".

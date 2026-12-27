@@ -6,10 +6,10 @@ What korsa reads, stores, and sends, how it limits agents, and how to report a v
 
 | Version | Security fixes |
 | :--- | :--- |
-| The newest `1.0.0` beta | Yes |
-| Earlier betas | No. Install `@andrian-syh/korsa@beta`. |
+| The newest `1.0.0` release candidate | Yes |
+| Earlier versions | No. Install `@andrian-syh/korsa@beta`. |
 
-No one outside the project has audited korsa. Whether each agent asks before it changes a rule has not been confirmed in live sessions yet; [Beta status](README.md#beta-status) lists every untested area.
+No one outside the project has audited korsa. Whether each agent asks before it changes a rule has not been confirmed in live sessions yet; [Release status](README.md#release-status) lists every untested area.
 
 ## Report a vulnerability
 

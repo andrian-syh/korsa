@@ -4,6 +4,8 @@
   .hero { position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-5); padding: var(--space-6); border-radius: var(--radius-card); background: var(--surface-inverse); color: var(--text-on-inverse-muted); }
   .hero > :not(.hero-motif) { position: relative; z-index: 1; }
   .hero-motif { position: absolute; inset-inline-end: var(--space-4); inset-block-start: 50%; translate: 0 -50%; inline-size: 9.5rem; block-size: 9.5rem; color: var(--text-on-inverse); opacity: 0.1; pointer-events: none; z-index: 0; }
+  /* Beside the button and not behind it, which would cut the mark in half. */
+  .hero-motif:nth-last-child(n + 3) { inset-inline-end: 14rem; }
   .hero > div { flex: 1 1 24rem; }
   .hero h1 { color: var(--text-on-inverse-muted); font-size: var(--text-hero); font-weight: 600; line-height: 1.15; }
   .hero em { color: var(--text-on-inverse); font-style: normal; font-weight: 800; }
@@ -167,7 +169,7 @@
     .issue { grid-template-columns: minmax(0, 1fr); }
     .conflict .btn { flex: 1 1 100%; padding-inline: var(--space-2); }
   }
-  @media (max-width: 40em), (forced-colors: active) {
+  @media (max-width: 56.25em), (forced-colors: active) {
     .hero-motif { display: none; }
   }
 }

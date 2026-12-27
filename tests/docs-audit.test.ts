@@ -54,10 +54,13 @@ test('Shipped GitHub docs pass prose hygiene, invisible Unicode, relative links,
         assert.ok(headings.has(anchor), `${rel} has dead anchor "#${anchor}"`);
         continue;
       }
-      const [filePart] = target.split('#');
+      const [filePart, anchor] = target.split('#');
       if (filePart) {
         const linked = path.resolve(path.dirname(abs), filePart);
         assert.ok(fs.existsSync(linked), `${rel} has broken relative link "${target}"`);
+        if (!anchor) continue;
+        const slugs = [...fs.readFileSync(linked, 'utf8').matchAll(/^#{1,6}\s+(.+)$/gm)].map((h) => headingSlug(h[1]));
+        assert.ok(slugs.includes(anchor), `${rel} has dead anchor "${target}"`);
       }
     }
     for (const m of raw.matchAll(/<img\s+[^>]*src="([^"]+)"/gi)) {

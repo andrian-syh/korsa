@@ -93,6 +93,7 @@ test('The dashboard highlights matches, focuses the search, and asks in a dialog
   const marked = `[...(CSS.highlights.get('korsa-match') ?? [])].map((r) => r.toString() + ' ' + (r.startContainer.isConnected && !!r.startContainer.parentElement.closest('.result-text')))`;
   const focused = 'document.activeElement.id';
 
+  await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: ui.loginUrl });
   await until(`document.querySelector('.hero h1')`);
   assert.equal(await run(`getComputedStyle(document.querySelector('.hero-motif')).display`), 'block');

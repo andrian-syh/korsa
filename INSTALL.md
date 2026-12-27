@@ -1,6 +1,6 @@
 # How to install
 
-korsa is in beta, so every command here installs the `beta` release. [Beta status](README.md#beta-status) lists what has not been tested yet.
+korsa is a release candidate, published under the npm tag `beta` like the versions before it. [Release status](README.md#release-status) lists what has not been tested yet.
 
 ## Prerequisites
 
@@ -45,7 +45,7 @@ Check OK for "app" (15 files in sync).
 
 ### Update
 
-A beta can change the vault format. Save a copy of the vault, then install the newest beta:
+Until 1.0.0, a new version can change the vault format. Save a copy of the vault, then install the newest version:
 
 ```bash
 korsa export backup.zip
@@ -55,7 +55,7 @@ korsa --version
 
 Read the entries marked **Breaking** in the [changelog](CHANGELOG.md), then run `korsa sync`. For each installed plugin, run its `korsa connect` command again.
 
-To go back, install the earlier version by number, such as `npm install -g @andrian-syh/korsa@1.0.0-beta.1`, and import the copy into an empty folder with `korsa import backup.zip --vault <dir>`.
+To go back, install the earlier version by number, such as `npm install -g @andrian-syh/korsa@1.0.0-beta.10`, and import the copy into an empty folder with `korsa import backup.zip --vault <dir>`.
 
 ### Uninstall
 
@@ -294,7 +294,7 @@ Memory is always saved in the vault on this device. Sync is a separate choice an
 
 Two commands have similar names. `korsa cloud sync` exchanges the vault with your other devices, and `korsa sync` writes the agent files on this one. When a sync brings new rules, skills, or agents, run `korsa sync --workspace .` in your repositories to pass them on.
 
-[Beta status](README.md#beta-status) says how far sync is tested. Run `korsa export backup.zip` before you turn it on.
+[Release status](README.md#release-status) says how far sync is tested. Run `korsa export backup.zip` before you turn it on.
 
 The Sync page of `korsa ui` connects the providers, syncs, and resolves conflicts without a terminal. It tests the connection before it turns a provider on.
 

@@ -1,10 +1,10 @@
 # Contributing to korsa
 
-korsa is in beta, and reports from real use help most right now. Pull requests from people and from coding agents are welcome too.
+korsa is a release candidate for 1.0.0, and reports from real use help most right now. Pull requests from people and from coding agents are welcome too.
 
 ## Report a problem
 
-Open a [bug report](https://github.com/andrian-syh/korsa/issues/new?template=bug_report.yml). Reports about the untested areas in [Beta status](README.md#beta-status) are the most useful, also when everything worked. Remove credentials and private memory from what you paste.
+Open a [bug report](https://github.com/andrian-syh/korsa/issues/new?template=bug_report.yml). Reports about the untested areas in [Release status](README.md#release-status) are the most useful, also when everything worked. Remove credentials and private memory from what you paste.
 
 Report a vulnerability [privately](SECURITY.md#report-a-vulnerability), never in an issue.
 
@@ -75,7 +75,7 @@ npm test
 npm pack --dry-run --json
 ```
 
-The `npm pack` list must not contain `src/`, `tests/`, or `dist-test/`.
+The `npm pack` list must not contain `src/`, `tests/`, or `dist-test/`. After a change to a document, also run `npx markdownlint-cli2`, which must report no issues.
 
 In the description, cover:
 
@@ -99,19 +99,20 @@ For the last two, name the agent and model if you know them, and say what the ag
 
 ## Compatibility
 
-Versions follow Semantic Versioning. Until 1.0.0, a beta can break the vault format, the command-line options, or the MCP tool schemas. Every breaking change needs an issue, a **Breaking** entry with migration steps in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md). From 1.0.0 on, the [compatibility contract](docs/reference.md#compatibility) applies and breaking changes need a new major version.
+Versions follow Semantic Versioning. Until 1.0.0, a new version can break the vault format, the command-line options, or the MCP tool schemas. Every breaking change needs an issue, a **Breaking** entry with migration steps in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md). From 1.0.0 on, the [compatibility contract](docs/reference.md#compatibility) applies and breaking changes need a new major version.
 
 ## Release
 
-For maintainers. Betas are numbered `1.0.0-beta.1`, `1.0.0-beta.2`, and so on.
+For maintainers. Release candidates follow the betas and are numbered `1.0.0-rc.1`, `1.0.0-rc.2`, and so on. After `1.0.0-rc.1`, a release candidate holds only fixes and documents, and no new features.
 
 1. Set the version in `package.json`, `package-lock.json`, and `src/core/version.ts`. A test fails when they differ.
 2. In [CHANGELOG.md](CHANGELOG.md), replace the `[Unreleased]` heading with the version and the date, and add its link at the end of the file.
-3. Commit, push, and wait until CI passes on every system.
-4. Tag that commit `v<version>` and push the tag. The [release workflow](.github/workflows/release.yml) runs every check again, publishes to npm, points `beta` and `latest` to the new version, and creates the GitHub release from the changelog section.
-5. Run `npm dist-tag ls @andrian-syh/korsa` to see that both tags point to the new version.
+3. Let a person or agent that did not write the changes review the diff since the last tag, and review the fixes for its findings too.
+4. Commit, push, and wait until CI passes on every system.
+5. Tag that commit `v<version>` and push the tag. The [release workflow](.github/workflows/release.yml) runs every check again, publishes to npm, points `beta` and `latest` to the new version, also for a release candidate, and creates the GitHub release from the changelog section.
+6. Run `npm dist-tag ls @andrian-syh/korsa` to see that both tags point to the new version.
 
-Never move the tag of a published version. If the workflow stops before npm has the version, fix the cause and run it again. If npm already has it, publish the next beta.
+Never move the tag of a published version. If the workflow stops before npm has the version, fix the cause and run it again. If npm already has it, publish the next version.
 
 npm accepts the workflow through [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no token is stored anywhere. The package settings on npmjs.com name the repository and the file `release.yml`, and allow `npm publish` and `npm dist-tag`. Renaming the file breaks the release until that setting is changed too.
 

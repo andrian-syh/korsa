@@ -176,7 +176,7 @@ function convertRule(project: string, name: string, text: string, everywhere: (d
   const { data, body } = parseForeignRule(text, name);
   const description = typeof data.description === 'string' ? data.description.trim() : '';
   const globs = listOf(data[globField]);
-  const trigger = everywhere(data) ? 'always_on' : globs.length > 0 ? 'glob' : description ? 'model_decision' : 'manual';
+  const trigger = everywhere(data) ? 'always_on' : data.trigger === 'manual' ? 'manual' : globs.length > 0 ? 'glob' : description ? 'model_decision' : 'manual';
   return asRule(project, slugOf(name), { ...(description ? { description } : {}), trigger, ...(trigger === 'glob' ? { globs } : {}) }, body);
 }
 
@@ -213,7 +213,7 @@ function placeLooseMarkdown(name: string, text: string, project: string, content
 function placeOf({ path: name, content }: ArchiveFile, project: string): Place | null {
   if (isPlaneARelPath(name)) return { target: name, content };
 
-  const skill = /^\.(?:claude|agents|codex|opencode|github|cursor)\/skills\/([^/]+)\/(.+)$/.exec(name);
+  const skill = /^\.(?:claude|agents|codex|opencode|github|cursor|cline|clinerules)\/skills\/([^/]+)\/(.+)$/.exec(name);
   if (skill) return { target: `skills/${skill[1]}/${skill[2]}`, content };
 
   const text = () => normalizeLf(content.toString('utf8'));
@@ -228,7 +228,8 @@ function placeOf({ path: name, content }: ArchiveFile, project: string): Place |
   }
   const windsurf = /^\.windsurf\/rules\/(?:.+\/)?([^/]+)\.md$/.exec(name);
   if (windsurf) return convertRule(project, windsurf[1], text(), (d) => d.trigger === 'always_on' || d.alwaysApply === true, 'globs');
-  const clinerules = /^\.clinerules\/(?:.+\/)?([^/]+)\.md$/.exec(name);
+  // Workflows and hooks run only when they are called, so they are no rules.
+  const clinerules = /^\.clinerules\/(?!(?:workflows|hooks|skills)\/)(?:.+\/)?([^/]+)\.md$/.exec(name);
   if (clinerules) {
     const globField = parseForeignRule(text(), name).data.globs === undefined ? 'paths' : 'globs';
     // Cline always loads a rule without patterns, and never one with an empty list.

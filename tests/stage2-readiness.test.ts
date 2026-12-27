@@ -26,6 +26,8 @@ test('R1: package.json requires Node.js >=22.0.0 and Node 22 native helpers work
     engines?: { node?: string };
   };
   assert.equal(pkg.engines?.node, '>=22.0.0');
+  const lock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8')) as { packages: Record<string, { engines?: { node?: string } }> };
+  assert.equal(lock.packages[''].engines?.node, pkg.engines?.node);
   assert.ok(fs.existsSync(CLI_ENTRY), `CLI_ENTRY must exist: ${CLI_ENTRY}`);
 
   const nestedWeb = tempDir(t);

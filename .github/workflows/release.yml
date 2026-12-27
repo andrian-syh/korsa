@@ -41,11 +41,11 @@ jobs:
       - run: npm ci
 
       # prepublishOnly rebuilds dist/ and runs the type check and every test.
-      - name: Publish a beta
+      - name: Publish a beta or release candidate
         if: contains(github.ref_name, '-')
         run: |
           npm publish --tag beta
-          # Until 1.0.0, a plain install must get the newest beta too.
+          # Until 1.0.0, a plain install must get the newest version too.
           npm dist-tag add "@andrian-syh/korsa@${GITHUB_REF_NAME#v}" latest
 
       - name: Publish a stable version

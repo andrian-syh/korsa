@@ -57,7 +57,7 @@ An import takes files, folders, ZIP files, and exports. korsa first removes a fo
 | Chat or MCP memory `.json` or `.jsonl` (`{ "memories": [...] }`, `memories.json`, `{ "entities": [...] }`) | Topic files in the current project, merged with existing entries |
 | A single Markdown file | What its frontmatter says it is, or else a rule that agents read on demand |
 
-Other files are left out and counted. `README.md`, `CHANGELOG.md`, and similar repository documents are not read as notes, and files that korsa generated are skipped when their `korsa.lock.json` is part of the import.
+Other files are left out and counted, such as the workflows and hooks of Cline, which run only when someone calls them. `README.md`, `CHANGELOG.md`, and similar repository documents are not read as notes, and files that korsa generated are skipped when their `korsa.lock.json` is part of the import.
 
 Each file then gets one result:
 
@@ -77,4 +77,4 @@ An import holds at most 5,000 files, 8 MB for each file, and 32 MB in total afte
 
 ## Compatibility
 
-korsa reads exports of its own format and earlier ones. It refuses a newer format and asks for an update. The format number changes only when an older korsa could misread an export. Until 1.0.0, a beta can change the layout of the vault itself, and the [changelog](../CHANGELOG.md) then gives the steps.
+korsa reads exports of its own format and earlier ones. It refuses a newer format and asks for an update. The format number changes only when an older korsa could misread an export. Until 1.0.0, a new version can change the layout of the vault itself, and the [changelog](../CHANGELOG.md) then gives the steps.

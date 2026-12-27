@@ -140,7 +140,7 @@ test('U3 & U4: confirm dialog uses closedby, slash focuses search inputs, and st
 
   const viewsCss = assetText('/css/views.css');
   assert.match(viewsCss, /\.hero-motif\s*\{/);
-  assert.match(viewsCss, /@media \(max-width: 40em\), \(forced-colors: active\)\s*\{\s*\.hero-motif\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(viewsCss, /@media \(max-width: 56\.25em\), \(forced-colors: active\)\s*\{\s*\.hero-motif\s*\{\s*display:\s*none;\s*\}/);
   const compCss = assetText('/css/components.css');
   assert.match(compCss, /\.empty-mark\s*\{/);
 });

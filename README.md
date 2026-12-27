@@ -19,7 +19,7 @@ One plain-text source for the rules, skills, and memory that your AI coding agen
 </tr>
 </table>
 
-**[Before and after](#before-and-after) &middot; [Beta status](#beta-status) &middot; [Install](#install) &middot; [Agent support](#agent-support) &middot; [Memory and MCP](#memory-and-mcp) &middot; [Dashboard](#dashboard) &middot; [Commands](#commands) &middot; [Privacy and security](#privacy-and-security)**
+**[Before and after](#before-and-after) &middot; [Release status](#release-status) &middot; [Install](#install) &middot; [Agent support](#agent-support) &middot; [Memory and MCP](#memory-and-mcp) &middot; [Dashboard](#dashboard) &middot; [Commands](#commands) &middot; [Privacy and security](#privacy-and-security)**
 
 </div>
 
@@ -62,9 +62,9 @@ Validate auth headers before reading the body.
 
 You edit the rule once, in `projects/app/rules/api-security.md`. `korsa sync` writes it in the format each agent expects.
 
-## Beta status
+## Release status
 
-korsa is in beta. The features planned for 1.0.0 are in place, and it now needs use on more systems than its author has. A beta can still change the vault format, a command, or an MCP tool; the [changelog](CHANGELOG.md) gives the steps when one does.
+korsa is a release candidate for 1.0.0. The features are complete, and what stays the same in every 1.x version is [written down](docs/reference.md#compatibility). It now needs use on more systems than its author has. Until 1.0.0, a fix can still change the vault format, a command, or an MCP tool; the [changelog](CHANGELOG.md) gives the steps when one does.
 
 These parts have not been tried in real use yet:
 

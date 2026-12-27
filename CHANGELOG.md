@@ -2,51 +2,45 @@
 
 All notable changes to korsa are documented in this file. Changes that affect only tests or maintenance scripts are left out.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a beta can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a new version can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
 ## [Unreleased]
 
 ### Added
 
-- Antigravity Inspector (`korsa_inspector`) gains `Changes` and `Links` tabs sharing `korsa_app_overview` so file changes and 1-hop memory connections are browsable without adding model-visible tool tokens.
-- Memory live search highlights matched words using `CSS.highlights` (`::highlight(korsa-match)`) with a `<mark>` fallback when unsupported.
-- Pressing `/` outside form controls focuses the active search or file filter input.
-- Overview hero and empty states echo the stem-and-nodes mark using monochrome theme tokens.
-- `korsa sync --gitignore` maintains a `# korsa:start` .. `# korsa:end` block in `<workspace>/.gitignore` with non-merged generated files while keeping surrounding user rules intact.
-- `korsa check --workspace <dir>` warns (`CODE_REF_MISSING`) when a current memory entry cites a backticked path that exists neither in the workspace nor in the vault.
-- `korsa mem normalize [--topic <slug>] [--shared]`, `POST /api/memory/normalize`, and the dashboard topic notice turn plain Markdown bullets (`-` or `*`) into stamped facts and drop exact duplicates while preserving earlier file history. Code blocks, nested bullets, and bullets of several lines stay as they are.
-- Recall search matches common English inflected and derived word forms (`expiry` / `expires`, `implement` / `implementation`, `cache` / `cached`), where an exact word counts double, and records local per-vault recall statistics in Plane B shown by `korsa budget`.
-- `korsa import` accepts chat/MCP memory exports (`memories.json`, `{ "memories": [...] }`, `@modelcontextprotocol/server-memory` entities JSON/JSONL) as mergeable topic files, along with `.windsurfrules`, `.clinerules`, `.windsurf/rules/`, `.agents/rules/`, `.opencode/rules/`, `.github/agents/`, and the `.toml` agents of Codex.
-- Written 1.0 compatibility contract in [Reference](docs/reference.md#compatibility) covering Plane A vault files, format 1 exports, CLI commands, and model-visible MCP tools.
-- `agentsMd.includeWorking` setting (`false` by default) to control whether active working handoffs are rendered inside `AGENTS.md`.
-- Reproducible A/B recall benchmark script (`scripts/benchmark-recall.mjs`) comparing full memory dumps, uncapped recall, and the 0.4 relative cutoff.
+- A written [compatibility promise](docs/reference.md#compatibility) says what stays the same in every 1.x version: the vault, exports, commands, and the MCP tools that agents see.
+- Search finds common English forms of a word, such as `expires` for `expiry` and `implementation` for `implement`. An exact word still counts double.
+- `korsa budget` shows how many memory searches ran on this device, what they cost, and which ones found nothing.
+- `korsa mem normalize`, and a notice on the topic page of the dashboard, turn bullets typed by hand into facts that agents can find. Duplicates are dropped, and the earlier file stays in the history.
+- `korsa check --workspace <dir>` warns (`CODE_REF_MISSING`) when a current memory entry names a file in backticks that exists neither in the repository nor in the vault.
+- `korsa sync --gitignore` lists the generated files in a marked block of `.gitignore`. Your own rules, and files that you share with korsa such as `.vscode/mcp.json`, stay out of it.
+- `korsa import` reads memory from `memories.json` and from the MCP memory server, the rules of Windsurf and Cline, and more folders of rules and agents, such as `.github/agents/` and the `.toml` agents of Codex. [Vault and export format](docs/format.md#imports) lists them all.
+- The inspector panel in Antigravity has the tabs **Changes** and **Links**.
+- In the dashboard, `/` goes to the search or the file filter of the page.
 
 ### Changed
 
-- **Breaking:** korsa now requires Node.js 22 or later (Node.js 20 reached end of life).
-- `AGENTS.md` omits active working handoffs by default so handoff updates do not change `AGENTS.md` or bust prompt caches; MCP and plugin hooks still load active handoffs. Set `agentsMd.includeWorking` to `true` to keep them in `AGENTS.md`.
-- Confirmation `<dialog>` uses `closedby="closerequest"` and resets `returnValue` after close without a redundant `role="alertdialog"`.
-
-### Security
-
-- When `agentsMd.includeWorking` is enabled, handoff summaries rendered inside `AGENTS.md` are wrapped in `<korsa_memory_data>` reference-data markers with embedded closing tags escaped.
-- Global sync checks parent directories for symbolic links and rejects targets outside the home folder or configured agent roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`). Files that an earlier sync wrote to another folder are named and left alone.
-- The Claude Code plugin guard now intercepts `MultiEdit` and `NotebookEdit`, including `notebook_path`.
-- The Codex plugin guard now checks direct `file_path` and `path` arguments alongside patch headers.
-- The Antigravity plugin guard now asks before `korsa_file_change` runs, including calls through `call_mcp_tool`.
+- **Breaking:** korsa needs Node.js 22 or later, because Node.js 20 gets no more security fixes. To update, install Node.js 22 or later, install korsa again, and run `korsa connect` again for each plugin.
+- `AGENTS.md` leaves out the handoff, so a new handoff no longer changes a file that agents keep in their prompt cache. The plugins still load it at the start of a session, and other agents find it with a memory search. To put it back, run `korsa config set agentsMd.includeWorking on` and `korsa sync`.
 
 ### Fixed
 
-- Parallel memory writes no longer fail on Windows with early Node.js 22 versions.
-- `changeSetting` holds the vault lock while modifying `korsa.yaml`, preventing lost updates during concurrent writes.
-- Google Drive sync lets you delete the sole tracked file instead of treating it as a lost vault, matching Git sync.
-- Restoring a deleted file inside a skill folder also restores `SKILL.md` and its deletion batch, and restoring an older version of a deleted `SKILL.md` keeps the files deleted with it.
-- Undoing a newly added multi-file skill on the Changes page removes the new sibling files created with it instead of rolling back.
-- Antigravity rule auto-demotion checks `description:` only inside YAML frontmatter and re-checks the 24,000-byte file limit after adding a description.
-- In the dashboard file editor, a failed **Keep mine** save keeps the **Use disk** and **Keep mine** actions visible.
-- Deleting or renaming a skill in the dashboard also warns about, clears, or moves unsaved drafts of sibling files in that skill folder.
-- Running the dashboard or building the Antigravity plugin directly from `src/` falls back to `assets/logo.svg` when `favicon.svg` has not been copied yet.
-- MCP tools reject non-string `project` arguments even when only one project is open.
+- Parallel memory writes no longer fail on Windows with early versions of Node.js 22.
+- Two changes of `korsa.yaml` at the same moment no longer lose one of them.
+- Google Drive sync lets you delete the only synced file, as Git sync does.
+- Restoring one file of a deleted skill also restores its `SKILL.md`, and an older version of a deleted `SKILL.md` brings back the files deleted with it.
+- Undoing a new skill on the Changes page also removes the other files of that skill.
+- An Antigravity rule that moves to on-demand always gets its description, and is checked against the limit of 24,000 bytes again.
+- In the dashboard, **Use disk** and **Keep mine** stay visible when saving fails.
+- Deleting or renaming a skill in the dashboard also covers unsaved text in its other files.
+- MCP tools refuse a `project` that is not text, also when only one project is open.
+
+### Security
+
+- A global sync refuses a symbolic link in any folder above its files, and paths outside your home folder and the folders in `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `XDG_CONFIG_HOME`. Files that an earlier sync wrote to another folder are named and left alone.
+- The Claude Code plugin also guards vault files against `MultiEdit` and `NotebookEdit`, and the Codex plugin against tools that name a file directly.
+- The Antigravity plugin asks before every change with `korsa_file_change`.
+- A handoff in `AGENTS.md` carries the markers of reference data, which it did not have before.
 
 ## [1.0.0-beta.10] - 2026-12-26
 
@@ -282,7 +276,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [1.0.0-beta.1] - 2026-12-23
 
-The first public release. [Beta status](README.md#beta-status) lists what has not been tested yet.
+The first public release. [Release status](README.md#release-status) lists what has not been tested yet.
 
 ### Added
 

@@ -184,7 +184,11 @@ function countUnparsedTopicLines(body: string): number {
 }
 
 const RULE_LINE_RE = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
-const FENCE_RE = /^\s*(`{3,}|~{3,})(.*)$/;
+/** A code block can also start on the line of a list item. */
+const FENCE_RE = /^\s*(?:[-*+]\s+)?(`{3,}|~{3,})(.*)$/;
+
+/** Whether a comment is still open at the end of the line. */
+const opensComment = (text: string) => text.lastIndexOf('<!--') > text.lastIndexOf('-->');
 
 interface TopicBullet {
   text: string;
@@ -195,37 +199,50 @@ interface TopicBullet {
 
 /**
  * The plain bullets of a topic that hold one whole fact, by line number. Bullets that depend on the lines around
- * them stay out: those in a code block, nested ones, and those with nested or wrapped lines.
+ * them stay out: those in a code block, a comment, or private text of several lines, nested ones, and those with
+ * nested or wrapped lines.
  */
 function plainTopicBullets(body: string, entries: readonly TopicEntry[]): Map<number, TopicBullet> {
   const texts = new Map(entries.map((e) => [e.id, e.text]));
-  const known = new Set([...texts.keys(), ...supersededIds(entries)]);
+  const replaced = supersededIds(entries);
   const bullets = new Map<number, TopicBullet>();
   const lines = body.split('\n');
-  let fence = '';
+  /** Whether a line ends the code block or comment it stands in. Undefined outside of both. */
+  let ends: ((line: string) => boolean) | undefined;
+  let privateDepth = 0;
   lines.forEach((line, i) => {
+    const wasPrivate = privateDepth > 0;
+    for (const [tag] of line.matchAll(/<\/?private>/gi)) privateDepth = Math.max(0, privateDepth + (tag[1] === '/' ? -1 : 1));
+    if (ends) {
+      if (ends(line)) ends = undefined;
+      return;
+    }
     const [, marks = '', info = ''] = FENCE_RE.exec(line) ?? [];
-    if (fence) {
-      if (marks.startsWith(fence) && !info.trim()) fence = '';
-      return;
-    }
     if (marks && !(marks.startsWith('`') && info.includes('`'))) {
-      fence = marks;
+      // A closing fence stands at most three columns further in than the opening one.
+      const closing = new RegExp(`^\\s{0,${line.indexOf(marks) + 3}}${marks[0]}{${marks.length},}\\s*$`);
+      ends = (l) => closing.test(l);
       return;
     }
+    if (opensComment(line.replace(/`[^`]+`/g, ''))) {
+      ends = (l) => l.includes('-->') && !opensComment(l);
+      return;
+    }
+    if (wasPrivate || privateDepth > 0) return;
     if (!/^[-*]\s+\S/.test(line) || /^[-*]\s+\[id:/i.test(line) || RULE_LINE_RE.test(line)) return;
     const next = lines[i + 1] ?? '';
-    const wraps = next.trim() !== '' && !/^(?:[-*+]\s|#|`{3}|~{3})/.test(next) && !RULE_LINE_RE.test(next);
+    const wraps = next.trim() !== '' && !/^(?:[-*+]\s|#|`{3}|~{3}|<!--)/.test(next) && !RULE_LINE_RE.test(next);
     let below = i + 1;
     while (below < lines.length && !lines[below].trim()) below += 1;
     if (wraps || /^\s/.test(lines[below] ?? '')) return;
     const text = redactPrivate(line.replace(/^[-*]\s+/, '')).replace(/\s+/g, ' ').trim();
+    // Nothing is left to index.
+    if (text === '[REDACTED]') return;
     const id = computeEntryId(text);
-    const action = texts.get(id) === text ? 'duplicate' : known.has(id) ? 'skip' : 'add';
-    if (action === 'add') {
-      texts.set(id, text);
-      known.add(id);
-    }
+    // Two bullets that differ only in their private text are not the same one.
+    const isSame = texts.get(id) === text && !text.includes('[REDACTED]');
+    const action = replaced.has(id) ? 'skip' : !texts.has(id) ? 'add' : isSame ? 'duplicate' : 'skip';
+    if (action === 'add') texts.set(id, text);
     bullets.set(i, { text, id, action });
   });
   return bullets;
@@ -340,11 +357,12 @@ export function loadProjectMemory(vaultDir: string, project: string): LoadedProj
       assertNoSecrets(raw, relPath);
       const { data, body } = parseFrontmatter(raw, { strict: true, label: relPath });
       const { entries, idCollisions } = parseTopicBody(body);
+      const status = typeof data.status === 'string' ? data.status.trim() : 'active';
       hashInputs.push({ relPath, content: raw });
       topics.push({
         slug,
         title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : slug,
-        status: typeof data.status === 'string' ? data.status.trim() : 'active',
+        status,
         updated: typeof data.updated === 'string' ? data.updated.trim() : (entries.at(-1)?.timestamp.slice(0, 10) ?? ''),
         tags: toStringList(data.tags),
         aliases: toStringList(data.aliases),
@@ -352,7 +370,7 @@ export function loadProjectMemory(vaultDir: string, project: string): LoadedProj
         entries,
         idCollisions,
         unreadLines: countUnparsedTopicLines(body),
-        normalizableLines: [...plainTopicBullets(body, entries).values()].filter((b) => b.action !== 'skip').length,
+        normalizableLines: status === 'active' ? [...plainTopicBullets(body, entries).values()].filter((b) => b.action !== 'skip').length : 0,
         relPath,
         sourcePath: fileAbs,
         scope,
@@ -961,7 +979,7 @@ export const normalizeTopic = locked((options: {
 }): {
   normalized: number;
   duplicatesRemoved: number;
-  /** Bullets left alone, because their text was replaced or taken back before, or its id is in use. */
+  /** Bullets left alone, because their fact was replaced or taken back before, or its id is in use. */
   skipped: number;
   topics: Array<{ slug: string; relPath: string; normalized: number; duplicatesRemoved: number; skipped: number }>;
 } => {
