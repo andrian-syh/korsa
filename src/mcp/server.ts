@@ -3,6 +3,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
+import { estimateTokens } from '../core/budget.js';
 import { loadVaultConfig } from '../core/config.js';
 import { applyPlannedWrites, checkDrift, getLockFilePath, readLockFile } from '../core/fs-atomic.js';
 import {
@@ -24,6 +25,7 @@ import {
   type RecallKind,
 } from '../core/recall.js';
 import { KEBAB_SLUG_RE, resolvePlaneAPaths } from '../core/paths.js';
+import { recordRecallStat } from '../core/recall-stats.js';
 import { assertNoSecrets } from '../core/secrets.js';
 import { getSetting } from '../core/settings-store.js';
 import { planSync } from '../core/sync-plan.js';
@@ -653,6 +655,17 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
           weak: toolName === 'korsa_app_recall',
         });
         const formatted = hits.length > 0 ? formatRecallHits(hits, args.compact !== false) : 'No matching memory entries.';
+        if (toolName === 'korsa_recall') {
+          recordRecallStat({
+            vaultDir: ctx.vaultDir,
+            homeDir: ctx.homeDir,
+            project,
+            harness: agent,
+            query,
+            hits: hits.length,
+            tokens: hits.length > 0 ? estimateTokens(formatted) : 0,
+          });
+        }
         return ok({
           content: [{ type: 'text', text: spotlightWrap(project, formatted) }],
           // Codex and Claude show the model structuredContent instead of the text, so only the UI gets it.

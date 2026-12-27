@@ -22,13 +22,13 @@ const HELP_TEXT = `korsa v${KORSA_VERSION} - AI agent context and memory compile
 Usage:
   korsa setup [--device-id <slug>] [--by <name>] [--sync gdrive,git|none] [--connect <agent>,...] [--yes]
   korsa init [dir] [--name <name>] [--sync gdrive,git] [--targets <agent>,...] [--force]
-  korsa sync [--global] [--force] [--no-prune] [--claude-native-memory] [--dry-run]
+  korsa sync [--global] [--force] [--no-prune] [--claude-native-memory] [--gitignore] [--dry-run]
   korsa build [--out <dir>] [--force] [--no-prune]
   korsa check
   korsa budget
   korsa doctor
   korsa config <list|get|set|unset> ...
-  korsa mem <add|patch|retract|compact|decide|handoff|log> ...
+  korsa mem <add|patch|retract|compact|normalize|decide|handoff|log> ...
   korsa file <list|read|write|new|rename|delete|history|restore> ...
   korsa changes [--seen]
   korsa export <folder|file.zip|file.md|file.json> [--scope vault|project|memory] [--files a,b] [--force]

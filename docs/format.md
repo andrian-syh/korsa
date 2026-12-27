@@ -51,9 +51,10 @@ An import takes files, folders, ZIP files, and exports. korsa first removes a fo
 | :--- | :--- |
 | A path inside a vault, such as `shared/rules/style.md` | The same path |
 | A folder with `SKILL.md`, or `skills/` of an agent folder such as `.claude` | A skill with all its files |
-| `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md` | An `always_on` rule in the current project |
-| `.cursor/rules/`, `.claude/rules/`, `.github/instructions/` | Rules with the same file patterns |
-| `.claude/agents/` | Custom agents |
+| `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.windsurfrules`, `.clinerules`, `.github/copilot-instructions.md` | An `always_on` rule in the current project |
+| `.cursor/rules/`, `.claude/rules/`, `.windsurf/rules/`, `.clinerules/`, `.agents/rules/`, `.opencode/rules/`, `.github/instructions/` | Rules with the same file patterns |
+| `.claude/agents/`, `.agents/agents/`, `.cursor/agents/`, `.codex/agents/`, `.opencode/agents/`, `.github/agents/` | Custom agents |
+| Chat or MCP memory `.json` or `.jsonl` (`{ "memories": [...] }`, `memories.json`, `{ "entities": [...] }`) | Topic files in the current project, merged with existing entries |
 | A single Markdown file | What its frontmatter says it is, or else a rule that agents read on demand |
 
 Other files are left out and counted. `README.md`, `CHANGELOG.md`, and similar repository documents are not read as notes, and files that korsa generated are skipped when their `korsa.lock.json` is part of the import.

@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { countLines, DEFAULT_LINT_LIMITS } from './budget.js';
+import { buildLinkGraph } from './links.js';
 import { liveEntries, loadProjectMemory, type LoadedProjectMemory } from './memory.js';
+import { assertNoSymlinkEscape, resolveInside } from './paths.js';
 import { unknownKeys } from './settings.js';
+import { compareAscii } from './sort.js';
 import type { CanonicalIR, Diagnostic } from './types.js';
 
 export const CORE_INVARIANTS_MAX_BYTES = 4_000;
@@ -233,4 +236,45 @@ export function lintVault(
   }
 
   return diagnostics;
+}
+
+/** Verifies backticked workspace code paths cited in memory still exist in `workspaceDir`. */
+export function checkWorkspaceCodeRefs(
+  vaultDir: string,
+  memory: LoadedProjectMemory,
+  workspaceDir: string,
+): Diagnostic[] {
+  const graph = buildLinkGraph(vaultDir, memory);
+  const seen = new Set<string>();
+  const diagnostics: Diagnostic[] = [];
+
+  for (const link of graph.links) {
+    if (link.kind !== 'names' || !link.to.startsWith('code:')) continue;
+    const codeRel = link.to.slice('code:'.length);
+    const fromNode = graph.nodes.get(link.from);
+    const fromPath = fromNode?.path ?? undefined;
+    const dedupeKey = `${fromPath ?? ''}\0${link.from}\0${codeRel}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    let exists = false;
+    try {
+      const abs = resolveInside(workspaceDir, codeRel, 'Code reference');
+      assertNoSymlinkEscape(workspaceDir, abs, 'Code reference');
+      exists = fs.existsSync(abs);
+    } catch {
+      exists = false;
+    }
+    if (!exists) {
+      diagnostics.push({
+        severity: 'warn',
+        code: 'CODE_REF_MISSING',
+        harness: 'core',
+        path: fromPath,
+        message: `Memory entry "${link.from}" cites \`${codeRel}\`, which does not exist in workspace`,
+      });
+    }
+  }
+
+  return diagnostics.sort((a, b) => compareAscii(a.path ?? '', b.path ?? '') || compareAscii(a.message, b.message));
 }

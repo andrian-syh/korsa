@@ -14,7 +14,7 @@ import { applyImport, IMPORT_LIMITS, planImport } from '../core/import.js';
 import { listDeleted, listVersions, readVersion } from '../core/history.js';
 import { buildLinkGraph, connectionsOf, countNamedLinks } from '../core/links.js';
 import {
-  addTopicEntry, appendRecallLog, compactTopic, createDecision, loadProjectMemory, parseHandoffBody,
+  addTopicEntry, appendRecallLog, compactTopic, createDecision, loadProjectMemory, normalizeTopic, parseHandoffBody,
   refreshProjectCatalog, supersededIds, liveDecisions, liveEntries, writeWorkingHandoff,
 } from '../core/memory.js';
 import { assertNoSymlinkEscape, resolveInside, validatePortableRelPath } from '../core/paths.js';
@@ -467,6 +467,7 @@ export const API_ROUTES: Record<string, ApiHandler> = {
           const facts = liveEntries(t.entries).reverse();
           return {
             slug: t.slug, scope: t.scope, title: t.title, path: t.relPath, replaced: t.entries.filter((e) => replaced.has(e.id)).length,
+            unindexed: t.normalizableLines,
             facts: facts.map((e) => ({ id: e.id, text: e.text, by: e.by, time: e.timestamp, links: linked.get(`${t.slug}#${e.id}`) ?? 0 })),
           };
         }),
@@ -494,6 +495,14 @@ export const API_ROUTES: Record<string, ApiHandler> = {
 
   'POST /api/memory/compact': (ctx, { body }) =>
     changeMemory(ctx, body, (base) => compactTopic({ ...base, topic: text(body, 'topic'), scope: oneOf(body, 'scope', SCOPES) })),
+
+  'POST /api/memory/normalize': (ctx, { body }) =>
+    changeMemory(ctx, body, (base) => normalizeTopic({
+      ...base,
+      topic: body.topic === undefined ? undefined : text(body, 'topic'),
+      scope: oneOf(body, 'scope', SCOPES),
+      actor: `${UI_HARNESS}:${ctx.device}`,
+    })),
 
   'POST /api/memory/decision': (ctx, { body }) =>
     changeMemory(ctx, body, (base) => createDecision({

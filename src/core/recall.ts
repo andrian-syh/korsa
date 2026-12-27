@@ -78,11 +78,21 @@ const wordsInNames = (text: string): string[] =>
   (text.match(/(?<![A-Za-z0-9])(?:[A-Za-z0-9]*[a-z0-9][A-Z][A-Za-z0-9]*|[A-Z]{2,}[a-z][A-Za-z0-9]*)/g) ?? [])
     .flatMap((name) => name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)).map((word) => word.toLowerCase()).filter(isSearchWord);
 
-/** One form for the singular and the plural of an English word. It only has to be the same for both, not a real word. */
+/** One root form for inflected or nominalized English words so exact and variant forms meet without a dictionary. */
 export function stem(word: string): string {
+  if (!/^[a-z]+$/.test(word)) return word;
+  const ate = word.length >= 7 ? /^(.*)(?:ations|ation|ated|ates|ating|ate)$/.exec(word) : null;
+  if (ate && ate[1].length >= 4) return ate[1];
+
   let out = word;
   // "processes" and "process", "fixes" and "fix", "caches" and "cache". Short words keep their e: "plane" is not "plan".
   while ((out.length > 3 && /[^s]s$|xe$/.test(out)) || (out.length > 5 && out.endsWith('e'))) out = out.slice(0, -1);
+  if (out.length >= 6 && /[ei]r[yi]$/.test(out)) return out.slice(0, -1);
+
+  const suff = /^(.*)(?:ations|ation|ments|ment|ings|ing|ed)$/.exec(out);
+  if (suff && suff[1].length >= 4) {
+    out = suff[1].replace(/([bdfgmnprt])\1$/, '$1');
+  }
   return out.replace(/y$/, 'i');
 }
 

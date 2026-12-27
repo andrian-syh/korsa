@@ -83,7 +83,7 @@ function picker(library, app) {
   const project = () => (library.projects.includes(target) ? target : firstProject(library));
   const input = (attrs) => h('input', { type: 'file', hidden: true, tabindex: '-1', 'aria-hidden': 'true', ...attrs, onchange: (event) =>
     preview([...event.target.files].map((file) => ({ path: file.webkitRelativePath || file.name, file })), project(), app) });
-  const files = input({ id: 'import-files', multiple: true, accept: '.zip,.md,.mdc,.json' });
+  const files = input({ id: 'import-files', multiple: true, accept: '.zip,.md,.mdc,.json,.jsonl' });
   const folder = input({ id: 'import-folder', webkitdirectory: true });
   const zone = h('div', {
     class: 'drop',

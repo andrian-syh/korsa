@@ -5,6 +5,7 @@ import {
   appendRecallLog,
   compactTopic,
   createDecision,
+  normalizeTopic,
   refreshProjectCatalog,
   writeWorkingHandoff,
 } from '../core/memory.js';
@@ -41,6 +42,7 @@ export function cmdMem(args: ParsedArgs): number {
         '  korsa mem patch --topic <slug> --supersedes <id> "<replacement text>"',
         '  korsa mem retract --topic <slug> --supersedes <id> "<reason>"',
         '  korsa mem compact --topic <slug> [--shared]',
+        '  korsa mem normalize [--topic <slug>] [--shared]',
         '  korsa mem decide <slug> --title "..." --summary "..." --context "..." --decision "..."',
         '  korsa mem handoff "<objective>" [--branch main] [--status active|paused|completed] [--next a,b]',
         '  korsa mem log "<text>" [--kind fact|gotcha|decision|todo] [--tags topic1,topic2]',
@@ -183,5 +185,21 @@ export function cmdMem(args: ParsedArgs): number {
     return 0;
   }
 
-  throw new Error(`Unknown mem subcommand "${sub}". Expected: add | patch | retract | compact | decide | handoff | log`);
+  if (sub === 'normalize') {
+    const topic = stringFlag(args.flags, 'topic');
+    const res = normalizeTopic({
+      vaultDir,
+      homeDir,
+      project,
+      topic,
+      scope: boolFlag(args.flags, 'shared') ? 'shared' : 'project',
+      actor,
+    });
+    warnOf(refreshProjectCatalog(vaultDir, project));
+    if (asJson) console.log(JSON.stringify(res, null, 2));
+    else console.log(`normalized ${res.normalized} fact(s), removed ${res.duplicatesRemoved} duplicate(s) across ${res.topics.length} topic(s)`);
+    return 0;
+  }
+
+  throw new Error(`Unknown mem subcommand "${sub}". Expected: add | patch | retract | compact | normalize | decide | handoff | log`);
 }

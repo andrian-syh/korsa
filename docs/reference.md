@@ -32,7 +32,7 @@ Commands exit `0` on success and `1` on an error or a failed check.
 | :--- | :--- |
 | `korsa sync` | Writes the agent files and removes outdated ones |
 | `korsa build` | Writes them to `.korsa-build`, or to `--out <dir>`, for inspection |
-| `korsa check` | Compares the files on disk with the vault, and warns about a key in `korsa.yaml` that korsa does not know. Exits `1` on a difference or an error |
+| `korsa check` | Compares the files on disk with the vault, warns about a key in `korsa.yaml` that korsa does not know, and when `--workspace` points to another folder checks backticked code references cited in memory. Exits `1` on a difference or an error |
 | `korsa budget` | Prints the measured sizes and the limits, and estimates the tokens that korsa adds to the start of a session of each agent |
 | `korsa doctor` | Checks the configuration and prints the storage folders |
 
@@ -48,6 +48,7 @@ These options apply to all five unless noted:
 | `--force`, `-f` | `sync` and `build`: replace files korsa did not write |
 | `--no-prune` | `sync` and `build`: keep outdated files |
 | `--claude-native-memory` | `sync` only: add a pointer to the vault in Claude Code auto memory |
+| `--gitignore` | `sync` only (project scope): update the `# korsa:start` .. `# korsa:end` block in `.gitignore` with non-merged generated files |
 
 ## Memory
 
@@ -57,6 +58,7 @@ These options apply to all five unless noted:
 | `korsa mem patch --topic <slug> --supersedes <id> "<fact>"` | Adds a correction and marks the old entry as superseded |
 | `korsa mem retract --topic <slug> --supersedes <id> "<reason>"` | Takes a wrong fact back without a new one |
 | `korsa mem compact --topic <slug>` | Removes superseded entries |
+| `korsa mem normalize [--topic <slug>]` | Turns plain `- ` or `* ` bullets in active topics into facts with ids, dropping exact duplicates. `--shared` for shared topics |
 | `korsa mem decide <slug> --context "..." --decision "..."` | Records a numbered decision. `--title`, `--summary`, `--options`, `--consequences`, `--supersedes`, `--tags`, `--shared` |
 | `korsa mem handoff "<objective>"` | Replaces the handoff of this device. `--next a,b`, `--files a,b`, `--blockers a,b`, `--branch`, `--status active\|paused\|completed` |
 | `korsa mem log "<text>"` | Adds a log entry. `--kind fact\|gotcha\|decision\|todo`, `--tags`, `--branch` |

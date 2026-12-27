@@ -20,6 +20,7 @@ const BOOLEAN_FLAGS = new Set([
   'replace', 'seen',
   'no-open',
   'claude-native-memory',
+  'gitignore',
 ]);
 
 const VALUE_FLAGS = new Set([

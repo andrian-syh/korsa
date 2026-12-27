@@ -4,8 +4,10 @@ import path from 'node:path';
 import { syncClaudeNativeMemoryPointer } from '../adapters/claude-native-memory.js';
 import { AUTOSTART_PROBLEMS, autostartState } from '../core/autostart.js';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
-import { applyPlannedWrites, checkDrift } from '../core/fs-atomic.js';
-import { resolvePlaneAPaths, resolvePlaneBPaths } from '../core/paths.js';
+import { applyPlannedWrites, checkDrift, getLockFilePath, updateManagedGitignore } from '../core/fs-atomic.js';
+import { checkWorkspaceCodeRefs } from '../core/lint.js';
+import { resolveInside, resolvePlaneAPaths, resolvePlaneBPaths } from '../core/paths.js';
+import { readRecallStats } from '../core/recall-stats.js';
 import { planSync } from '../core/sync-plan.js';
 import type { CompileScope, Diagnostic, HarnessId } from '../core/types.js';
 import { boolFlag, csvFlag, stringFlag, type ParsedArgs } from './args.js';
@@ -77,6 +79,10 @@ export function cmdInit(args: ParsedArgs): number {
 
 export async function cmdSync(args: ParsedArgs): Promise<number> {
   const opts = resolvePaths(args.flags);
+  const wantGitignore = boolFlag(args.flags, 'gitignore');
+  if (wantGitignore && opts.scope === 'global') {
+    throw new Error('--gitignore works only in project scope (not --global)');
+  }
   const compiled = await runCompilePipeline({
     vaultDir: opts.vaultDir,
     workspaceDir: opts.workspaceDir,
@@ -104,6 +110,7 @@ export async function cmdSync(args: ParsedArgs): Promise<number> {
           {
             ok: true,
             dryRun: true,
+            ...(wantGitignore ? { gitignore: true } : {}),
             planned: compiled.writes.map((w) => ({ path: w.path, harness: w.harness, kind: w.kind })),
             diagnostics: compiled.allDiagnostics,
           },
@@ -128,6 +135,11 @@ export async function cmdSync(args: ParsedArgs): Promise<number> {
     project: compiled.ir.project,
   });
 
+  const targetRoot = opts.outDir ? resolveInside(opts.workspaceDir, opts.outDir, 'Output directory') : opts.workspaceDir;
+  const gitignore = wantGitignore
+    ? updateManagedGitignore(targetRoot, getLockFilePath(targetRoot, 'project', opts.homeDir))
+    : undefined;
+
   const claudeNativeMemory = boolFlag(args.flags, 'claude-native-memory')
     ? syncClaudeNativeMemoryPointer({
         workspaceDir: opts.workspaceDir,
@@ -145,6 +157,7 @@ export async function cmdSync(args: ParsedArgs): Promise<number> {
           project: compiled.ir.project,
           scope: opts.scope,
           ...writeRes,
+          ...(gitignore ? { gitignore } : {}),
           ...(claudeNativeMemory ? { claudeNativeMemory } : {}),
           diagnostics: compiled.allDiagnostics,
         },
@@ -154,6 +167,9 @@ export async function cmdSync(args: ParsedArgs): Promise<number> {
     );
   } else {
     printDiagnostics(compiled.allDiagnostics);
+    if (gitignore) {
+      console.log(`Gitignore block: ${gitignore.status} (${gitignore.count} entries)`);
+    }
     if (claudeNativeMemory) {
       console.log(
         `Claude native memory pointer: ${claudeNativeMemory.status}${claudeNativeMemory.path ? ` (${claudeNativeMemory.path})` : ''}${claudeNativeMemory.reason ? ` — ${claudeNativeMemory.reason}` : ''}`,
@@ -232,11 +248,18 @@ export async function cmdCheck(args: ParsedArgs): Promise<number> {
     activeHarnesses: compiled.activeHarnesses,
   });
 
-  const ok = compiled.ok && drift.ok;
+  const checkCodeRefs =
+    opts.scope === 'project' &&
+    stringFlag(args.flags, 'workspace') !== undefined &&
+    path.resolve(opts.workspaceDir) !== path.resolve(opts.vaultDir);
+  const codeDiags = checkCodeRefs ? checkWorkspaceCodeRefs(opts.vaultDir, compiled.memory, opts.workspaceDir) : [];
+  const diagnostics = [...compiled.allDiagnostics, ...codeDiags];
+  const strictFail = opts.strict && codeDiags.length > 0;
+  const ok = compiled.ok && !strictFail && drift.ok;
   if (opts.asJson) {
-    console.log(JSON.stringify({ ok, drift, budget: compiled.budget, diagnostics: compiled.allDiagnostics }, null, 2));
+    console.log(JSON.stringify({ ok, drift, budget: compiled.budget, diagnostics }, null, 2));
   } else {
-    printDiagnostics(compiled.allDiagnostics);
+    printDiagnostics(diagnostics);
     if (!drift.ok) {
       if (drift.missing.length > 0) console.error(`DRIFT missing: ${drift.missing.join(', ')}`);
       if (drift.modified.length > 0) console.error(`DRIFT modified/orphan: ${drift.modified.join(', ')}`);
@@ -262,8 +285,9 @@ export async function cmdBudget(args: ParsedArgs): Promise<number> {
   });
 
   const session = measureSession({ ...opts, project: compiled.ir.project, targets: compiled.ir.config.targets, writes: compiled.writes });
+  const recallStats = readRecallStats({ vaultDir: opts.vaultDir, homeDir: opts.homeDir, project: compiled.ir.project });
   if (opts.asJson) {
-    console.log(JSON.stringify({ ...compiled.budget, session }, null, 2));
+    console.log(JSON.stringify({ ...compiled.budget, session, recallStats }, null, 2));
   } else {
     const m = compiled.budget.metrics;
     const l = compiled.budget.limits;
@@ -281,6 +305,15 @@ export async function cmdBudget(args: ParsedArgs): Promise<number> {
       console.log(`  ${`${harness}:`.padEnd(17)} ${instructions + skills + tools} (instructions ${instructions}, skill list ${skills}, korsa tools ${tools})`);
     }
     console.log(`  A memory search adds about ${session.memory.perSearch}. The whole memory of the project has ${session.memory.all}.`);
+    if (recallStats.searches > 0) {
+      console.log(
+        `  Observed searches: ${recallStats.searches}, avg ${recallStats.avgTokens} tok/hit, ${recallStats.zeroHits} empty.`,
+      );
+      if (recallStats.blindSpots.length > 0) {
+        const top = recallStats.blindSpots.map((b) => `"${b.query}" (${b.count})`).join(', ');
+        console.log(`  Zero-hit queries:  ${top}`);
+      }
+    }
     printDiagnostics(compiled.budget.diagnostics);
   }
   return compiled.budget.ok ? 0 : 1;

@@ -81,6 +81,17 @@ function topicPage(topic, project, app) {
     }
     await app.refresh();
   };
+  const indexBullets = async () => {
+    try {
+      const { normalized, duplicatesRemoved } = await mutate('POST', '/api/memory/normalize', { project, ...named });
+      app.notify('ok', normalized > 0
+        ? t('memory.indexed', { count: normalized })
+        : t('memory.duplicatesDropped', { count: duplicatesRemoved }));
+    } catch (err) {
+      app.notify('error', errorText(err));
+    }
+    await app.refresh();
+  };
   return h('div', {},
     h('a', { class: 'up-link', href: link('memory') }, icon('back'), t('memory.back', { project })),
     pageHead(topic.title, t('memory.topicMeta', { facts: t('memory.facts', { count: topic.facts.length }), scope: t(`scope.${topic.scope}`, { project }) }),
@@ -88,6 +99,7 @@ function topicPage(topic, project, app) {
         h('a', { class: 'btn', href: link('files', topic.path) }, t('memory.openFile')),
         h('a', { class: 'btn', href: linksTo(`topic:${topic.slug}`) }, t('memory.connections')),
         h('a', { class: 'btn btn-primary', href: link('memory', 'new/fact', named) }, t('memory.addFact')))),
+    topic.unindexed > 0 && notice('warn', t('memory.unindexedCount', { count: topic.unindexed }), actionButton(t('memory.indexBullets'), t('common.saving'), indexBullets)),
     topic.replaced > 0 && notice('info', t('memory.replacedCount', { count: topic.replaced }), actionButton(t('memory.tidy'), t('common.saving'), tidy)),
     topic.facts.length === 0
       ? empty(t('memory.noFacts'), t('memory.noFactsText'))

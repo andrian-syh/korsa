@@ -329,3 +329,61 @@ export function checkDrift(
     missing: missing.sort(compareAscii),
   };
 }
+
+const GITIGNORE_START_RE = /^# korsa:start\b[^\n]*$/gm;
+const GITIGNORE_END_RE = /^# korsa:end[ \t]*$/gm;
+
+/** Updates the `# korsa:start` .. `# korsa:end` block in `<workspaceDir>/.gitignore` with non-merged generated files. */
+export function updateManagedGitignore(
+  workspaceDir: string,
+  lockPath: string,
+): { path: string; status: 'written' | 'skipped'; count: number } {
+  const gitignoreAbs = resolveInside(workspaceDir, '.gitignore', '.gitignore');
+  assertNoSymlinkEscape(workspaceDir, gitignoreAbs, '.gitignore');
+
+  const lock = readLockFile(lockPath);
+  const paths = [
+    '/korsa.lock.json',
+    ...Object.entries(lock.entries)
+      .filter(([, entry]) => !entry.merged)
+      .map(([key]) => `/${toPosixRelPath(key)}`),
+  ];
+  const uniquePaths = [...new Set(paths)].sort(compareAscii);
+  const block = [
+    '# korsa:start - generated files (do not edit between markers)',
+    ...uniquePaths,
+    '# korsa:end',
+  ].join('\n');
+
+  const stat = fs.lstatSync(gitignoreAbs, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) {
+    throw new Error(`Refusing to overwrite symlink at "${gitignoreAbs}" (zero-symlink policy)`);
+  }
+  const existing = stat ? normalizeLf(fs.readFileSync(gitignoreAbs, 'utf8')) : '';
+  const starts = [...existing.matchAll(GITIGNORE_START_RE)];
+  const ends = [...existing.matchAll(GITIGNORE_END_RE)];
+  if (starts.length > 1 || ends.length > 1 || starts.length !== ends.length) {
+    throw new Error('Cannot update .gitignore: malformed # korsa:start / # korsa:end markers');
+  }
+
+  let next: string;
+  if (starts.length === 1) {
+    const startIdx = starts[0].index;
+    const endMatch = ends[0];
+    if (endMatch.index < startIdx) {
+      throw new Error('Cannot update .gitignore: malformed # korsa:start / # korsa:end markers');
+    }
+    const before = existing.slice(0, startIdx);
+    const after = existing.slice(endMatch.index + endMatch[0].length);
+    next = `${before}${block}${after}`;
+    if (!next.endsWith('\n')) next += '\n';
+  } else if (!existing.trim()) {
+    next = `${block}\n`;
+  } else {
+    const sep = existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n';
+    next = `${existing}${sep}${block}\n`;
+  }
+
+  const status = atomicWriteFileSync(gitignoreAbs, next);
+  return { path: gitignoreAbs, status, count: uniquePaths.length };
+}

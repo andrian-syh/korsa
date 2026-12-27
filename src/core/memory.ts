@@ -43,6 +43,8 @@ export interface MemoryTopicDoc {
   idCollisions: string[];
   /** Lines that are not entries, such as a fact typed by hand. No agent sees them. */
   unreadLines: number;
+  /** Plain Markdown list bullets (`- ` or `* `) that `normalizeTopic` can turn into facts. */
+  normalizableLines: number;
   relPath: string;
   sourcePath: string;
   scope: 'project' | 'shared';
@@ -181,6 +183,17 @@ function countUnparsedTopicLines(body: string): number {
   return count;
 }
 
+const isPlainTopicBullet = (trimmed: string): boolean =>
+  !TOPIC_LINE_RE.test(trimmed) && /^[-*]\s+\S/.test(trimmed) && !/^[-*]\s+\[id:/i.test(trimmed);
+
+function countNormalizableTopicLines(body: string): number {
+  let count = 0;
+  for (const rawLine of body.split('\n')) {
+    if (isPlainTopicBullet(rawLine.trim())) count += 1;
+  }
+  return count;
+}
+
 export function parseTopicBody(body: string): { entries: TopicEntry[]; idCollisions: string[] } {
   const byId = new Map<string, TopicEntry>();
   const collisions = new Set<string>();
@@ -302,6 +315,7 @@ export function loadProjectMemory(vaultDir: string, project: string): LoadedProj
         entries,
         idCollisions,
         unreadLines: countUnparsedTopicLines(body),
+        normalizableLines: countNormalizableTopicLines(body),
         relPath,
         sourcePath: fileAbs,
         scope,
@@ -893,6 +907,114 @@ export const compactTopic = locked((options: {
     atomicWriteFileSync(fileAbs, formatMarkdownWithFrontmatter(nextFm, nextLines.join('\n')));
   }
   return { relPath, removed, kept: liveEntries(surviving).length };
+});
+
+/**
+ * Turns plain Markdown bullets (`- ` or `* `) in active topic files into `[id:...][ts:...][by:...]` facts.
+ * Preserves headings, prose, and existing entries; drops exact duplicates of existing entries.
+ */
+export const normalizeTopic = locked((options: {
+  vaultDir: string;
+  homeDir: string | undefined;
+  project: string;
+  topic?: string;
+  scope?: 'project' | 'shared';
+  actor: string;
+  timestamp?: string;
+}): {
+  normalized: number;
+  duplicatesRemoved: number;
+  topics: Array<{ slug: string; relPath: string; normalized: number; duplicatesRemoved: number }>;
+} => {
+  const scope = options.scope ?? 'project';
+  const vaultRoot = path.resolve(options.vaultDir);
+  const baseDir = scope === 'shared'
+    ? path.join(vaultRoot, 'shared', 'topics')
+    : path.join(vaultRoot, 'projects', validateKebabSlug(options.project, 'project'), 'topics');
+
+  const files = options.topic
+    ? (() => {
+        const slug = validateKebabSlug(options.topic, 'topic');
+        const fileAbs = path.join(baseDir, `${slug}.md`);
+        assertNoSymlinkEscape(vaultRoot, fileAbs, `topics/${slug}.md`);
+        if (!fs.existsSync(fileAbs)) throw new Error(`Topic "${slug}" not found at "${fileAbs}"`);
+        return [fileAbs];
+      })()
+    : listMarkdownFiles(baseDir, vaultRoot);
+
+  const ts = options.timestamp ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const safeActor = options.actor.replace(/[\[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() || 'user';
+  const results: Array<{ slug: string; relPath: string; normalized: number; duplicatesRemoved: number }> = [];
+  let totalNormalized = 0;
+  let totalDuplicates = 0;
+
+  for (const fileAbs of files) {
+    const slug = validateKebabSlug(path.basename(fileAbs, '.md'), 'topic slug');
+    const relPath = toPosixRelPath(path.relative(vaultRoot, fileAbs));
+    assertNoSymlinkEscape(vaultRoot, fileAbs, relPath);
+    const raw = normalizeLf(fs.readFileSync(fileAbs, 'utf8'));
+    assertNoSecrets(raw, relPath);
+    const { data, body } = parseFrontmatter(raw, { strict: true, label: relPath });
+    const status = typeof data.status === 'string' ? data.status.trim() : 'active';
+    if (status !== 'active') {
+      if (options.topic) {
+        throw new Error(`Topic "${slug}" has the status "${status}", so normalizing would not surface facts. Set "status: active" first.`);
+      }
+      continue;
+    }
+
+    const { entries } = parseTopicBody(body);
+    const idToText = new Map(entries.map((e) => [e.id, e.text]));
+    const knownIds = new Set([...entries.map((e) => e.id), ...supersededIds(entries)]);
+    let fileNormalized = 0;
+    let fileDuplicates = 0;
+    const nextLines: string[] = [];
+
+    for (const rawLine of body.split('\n')) {
+      const trimmed = rawLine.trim();
+      if (!isPlainTopicBullet(trimmed)) {
+        nextLines.push(rawLine);
+        continue;
+      }
+      const cleanText = redactPrivate(trimmed.replace(/^[-*]\s+/, '')).replace(/\s+/g, ' ').trim();
+      if (!cleanText) {
+        nextLines.push(rawLine);
+        continue;
+      }
+      assertNoSecrets(cleanText, relPath);
+      const id = computeEntryId(cleanText);
+      if (idToText.get(id) === cleanText) {
+        fileDuplicates += 1;
+        continue;
+      }
+      if (knownIds.has(id)) {
+        // Never overwrite a hash collision or silently resurrect a compacted/superseded id.
+        nextLines.push(rawLine);
+        continue;
+      }
+      knownIds.add(id);
+      idToText.set(id, cleanText);
+      fileNormalized += 1;
+      nextLines.push(renderTopicLine({ id, timestamp: ts, by: safeActor, supersedes: [], retracts: false, text: cleanText }));
+    }
+
+    if (fileNormalized > 0 || fileDuplicates > 0) {
+      const nextFm: Record<string, unknown> = { ...data, updated: ts.slice(0, 10) };
+      const rendered = formatMarkdownWithFrontmatter(nextFm, nextLines.join('\n'));
+      assertNoSecrets(rendered, relPath);
+      keepVersions(options, [{ relPath, content: fs.readFileSync(fileAbs) }]);
+      atomicWriteFileSync(fileAbs, rendered);
+      noteWriter(options, safeActor, [{ relPath, content: Buffer.from(rendered, 'utf8') }]);
+    }
+
+    totalNormalized += fileNormalized;
+    totalDuplicates += fileDuplicates;
+    if (fileNormalized > 0 || fileDuplicates > 0 || options.topic) {
+      results.push({ slug, relPath, normalized: fileNormalized, duplicatesRemoved: fileDuplicates });
+    }
+  }
+
+  return { normalized: totalNormalized, duplicatesRemoved: totalDuplicates, topics: results };
 });
 
 /** Lossless append-only CRDT-like union-merge for topic Markdown files across devices (Drive/Git sync). */

@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `korsa sync --gitignore` maintains a `# korsa:start` .. `# korsa:end` block in `<workspace>/.gitignore` with non-merged generated files while keeping surrounding user rules intact.
+- `korsa check --workspace <dir>` warns (`CODE_REF_MISSING`) when memory entries cite backticked repository paths that do not exist in the workspace.
+- `korsa mem normalize [--topic <slug>] [--shared]`, `POST /api/memory/normalize`, and the dashboard topic notice turn plain Markdown bullets (`- ` or `* `) into stamped facts and drop exact duplicates while preserving earlier file history.
+- Recall search matches common English inflected and derived word forms (`expiry` / `expires`, `validation` / `validate`, `configuration` / `configured`) while keeping exact matches ranked higher, and records local per-vault recall statistics in Plane B shown by `korsa budget`.
+- `korsa import` accepts chat/MCP memory exports (`memories.json`, `{ "memories": [...] }`, `@modelcontextprotocol/server-memory` entities JSON/JSONL) as mergeable topic files, along with `.windsurfrules`, `.clinerules`, `.windsurf/rules/`, `.agents/rules/`, `.opencode/rules/`, and `.github/agents/`.
 - Written 1.0 compatibility contract in [Reference](docs/reference.md#compatibility) covering Plane A vault files, format 1 exports, CLI commands, and model-visible MCP tools.
 - `agentsMd.includeWorking` setting (`false` by default) to control whether active working handoffs are rendered inside `AGENTS.md`.
 - Reproducible A/B recall benchmark script (`scripts/benchmark-recall.mjs`) comparing full memory dumps, uncapped recall, and the 0.4 relative cutoff.

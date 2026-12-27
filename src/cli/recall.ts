@@ -1,7 +1,9 @@
 import path from 'node:path';
 import { loadMachineConfig, loadVaultConfig } from '../core/config.js';
+import { estimateTokens } from '../core/budget.js';
 import { loadProjectMemory } from '../core/memory.js';
 import { defaultDeviceSlug, validateKebabSlug } from '../core/paths.js';
+import { recordRecallStat } from '../core/recall-stats.js';
 import { buildRecallUnits, formatRecallHits, missingRefs, recall, spotlightWrap, unitsByRef } from '../core/recall.js';
 import { startMcpStdioServer } from '../mcp/server.js';
 import { boolFlag, csvFlag, numberFlag, stringFlag, type ParsedArgs } from './args.js';
@@ -30,6 +32,19 @@ export function cmdRecall(args: ParsedArgs): number {
         maxTokens: numberFlag(args.flags, 'max-tokens') ?? 2000,
         branch: stringFlag(args.flags, 'branch'),
       });
+
+  if (refs.length === 0 && query) {
+    const formatted = hits.length > 0 ? formatRecallHits(hits, boolFlag(args.flags, 'compact')) : '';
+    recordRecallStat({
+      vaultDir,
+      homeDir,
+      project,
+      harness: stringFlag(args.flags, 'harness') ?? 'cli',
+      query,
+      hits: hits.length,
+      tokens: formatted ? estimateTokens(formatted) : 0,
+    });
+  }
 
   const missing = missingRefs(memory, units, refs);
   if (boolFlag(args.flags, 'json')) {
