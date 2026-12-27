@@ -18,6 +18,10 @@ jobs:
   check:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    defaults:
+      run:
+        # The npm of Node.js 22.0.0 does not start in PowerShell when the runner has another npm prefix.
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
