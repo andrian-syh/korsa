@@ -4,17 +4,17 @@ All notable changes to korsa are documented in this file. Changes that affect on
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until 1.0.0, a new version can change the vault format, a command, or an MCP tool. Such a change is marked **Breaking** and comes with the steps to update.
 
-## [Unreleased]
+## [1.0.0-rc.1] - 2026-12-27
 
 ### Added
 
-- A written [compatibility promise](docs/reference.md#compatibility) says what stays the same in every 1.x version: the vault, exports, commands, and the MCP tools that agents see.
+- A written [compatibility promise](https://github.com/andrian-syh/korsa/blob/main/docs/reference.md#compatibility) says what stays the same in every 1.x version: the vault, exports, commands, and the MCP tools that agents see.
 - Search finds common English forms of a word, such as `expires` for `expiry` and `implementation` for `implement`. An exact word still counts double.
 - `korsa budget` shows how many memory searches ran on this device, what they cost, and which ones found nothing.
 - `korsa mem normalize`, and a notice on the topic page of the dashboard, turn bullets typed by hand into facts that agents can find. Duplicates are dropped, and the earlier file stays in the history.
 - `korsa check --workspace <dir>` warns (`CODE_REF_MISSING`) when a current memory entry names a file in backticks that exists neither in the repository nor in the vault.
 - `korsa sync --gitignore` lists the generated files in a marked block of `.gitignore`. Your own rules, and files that you share with korsa such as `.vscode/mcp.json`, stay out of it.
-- `korsa import` reads memory from `memories.json` and from the MCP memory server, the rules of Windsurf and Cline, and more folders of rules and agents, such as `.github/agents/` and the `.toml` agents of Codex. [Vault and export format](docs/format.md#imports) lists them all.
+- `korsa import` reads memory from `memories.json` and from the MCP memory server, the rules of Windsurf and Cline, and more folders of rules and agents, such as `.github/agents/` and the `.toml` agents of Codex. [Vault and export format](https://github.com/andrian-syh/korsa/blob/main/docs/format.md#imports) lists them all.
 - The inspector panel in Antigravity has the tabs **Changes** and **Links**.
 - In the dashboard, `/` goes to the search or the file filter of the page.
 
@@ -325,6 +325,7 @@ The first public release. [Release status](README.md#release-status) lists what 
 - The dashboard answers only on this device, to browsers that opened a one-time link, with a token for every change and a strict Content Security Policy.
 - The Google sign-in is stored outside the vault, readable only by your user on Linux and macOS.
 
+[1.0.0-rc.1]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.10...v1.0.0-rc.1
 [1.0.0-beta.10]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.9...v1.0.0-beta.10
 [1.0.0-beta.9]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.8...v1.0.0-beta.9
 [1.0.0-beta.8]: https://github.com/andrian-syh/korsa/compare/v1.0.0-beta.7...v1.0.0-beta.8

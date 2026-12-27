@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-export const KORSA_VERSION = '1.0.0-beta.10';
+export const KORSA_VERSION = '1.0.0-rc.1';
 
 /** Version on disk, which differs from the running one after an update. */
 export function installedVersion(): string | undefined {
