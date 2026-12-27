@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { loadVaultConfig } from '../core/config.js';
 import { formatMarkdownWithFrontmatter } from '../core/frontmatter.js';
 import { atomicWriteFileSync } from '../core/fs-atomic.js';
@@ -33,8 +33,7 @@ export const PLUGIN_META = {
   license: 'MIT',
 };
 
-// import.meta.dirname needs Node.js 20.11, and korsa supports 20.0.
-export const CLI_ENTRY = fileURLToPath(new URL('../cli.js', import.meta.url));
+export const CLI_ENTRY = path.resolve(import.meta.dirname, '..', 'cli.js');
 
 export function resolvePluginContext(options: PluginOptions): PluginContext {
   const vaultDir = path.resolve(options.vaultDir);

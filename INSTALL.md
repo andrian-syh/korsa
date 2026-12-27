@@ -4,7 +4,7 @@ korsa is in beta, so every command here installs the `beta` release. [Beta statu
 
 ## Prerequisites
 
-- **Node.js 20 or later** on `PATH` (`node --version`).
+- **Node.js 22 or later** on `PATH` (`node --version`).
 - **A Google account**, optional, only for syncing a vault between devices through Google Drive.
 - **Git**, optional, only for a vault that you keep in a repository.
 

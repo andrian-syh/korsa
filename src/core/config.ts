@@ -42,6 +42,7 @@ export function defaultVaultConfig(options?: {
     defaultProject: project,
     targets: options?.targets ?? [...HARNESS_IDS],
     globalReserveTokens: 4000,
+    agentsMd: { includeWorking: false },
     storage: {
       providers: {
         gdrive: { enabled: options?.sync?.includes('gdrive') ?? false, space: 'drive' },
@@ -141,6 +142,9 @@ export function parseVaultConfig(raw: string): KorsaVaultConfig {
     defaultProject,
     targets: parsed.targets ?? defaults.targets,
     globalReserveTokens: parsed.globalReserveTokens ?? defaults.globalReserveTokens,
+    agentsMd: {
+      includeWorking: parsed.agentsMd?.includeWorking ?? defaults.agentsMd!.includeWorking,
+    },
     storage: {
       providers: {
         gdrive: { ...defaults.storage.providers.gdrive, ...parsed.storage?.providers?.gdrive },

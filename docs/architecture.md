@@ -1,6 +1,6 @@
 # Architecture
 
-korsa turns one plain-text vault into the files that each AI coding agent reads. It runs on Node.js 20 or later with two runtime dependencies.
+korsa turns one plain-text vault into the files that each AI coding agent reads. It runs on Node.js 22 or later with two runtime dependencies.
 
 ## Three planes
 

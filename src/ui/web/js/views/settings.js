@@ -97,6 +97,20 @@ function checkboxes({ key, options, value }, app, { labelOf, toValue = (chosen) 
 
 export const targets = (setting, app) => checkboxes(setting, app, { labelOf: harnessName });
 
+function toggleField(setting, app) {
+  const { key, value } = setting;
+  const toggle = onSwitch(async (box) => {
+    await save(key, box.checked, app);
+  });
+  return h('fieldset', { class: 'control-row', 'aria-describedby': `${key}-help` },
+    h('legend', {}, t(`settings.${key}`)),
+    h('p', { class: 'muted', id: `${key}-help` }, helpText(key)),
+    h('div', { class: 'control' },
+      h('div', { class: 'options' }, h('label', { class: 'option' },
+        h('input', { type: 'checkbox', id: key, name: key, checked: Boolean(value), onchange: toggle }), t(`settings.${key}.on`))),
+      result(key)));
+}
+
 /** The setting is text with commas, because the command line writes it too. */
 function openProjects({ key, value }, projects, app) {
   const open = (value ?? '').split(',').map((name) => name.trim()).filter(Boolean);
@@ -162,7 +176,7 @@ export function render({ settings, connectable, autostart: login, projects }, _r
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.appearance')), Object.keys(LOOK).map((key) => look(byKey.get(key), app))),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.general')), field(byKey.get('vault.name'), app),
         selectField({ ...byKey.get('defaultProject'), options: projects }, app, (name) => name), GENERAL.map((key) => field(byKey.get(key), app)), autostart(login, app)),
-      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), projects.length > 1 && openProjects(byKey.get('agentProjects'), projects, app), plugins(connectable, app)),
+      h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.agents')), targets(byKey.get('targets'), app), toggleField(byKey.get('agentsMd.includeWorking'), app), projects.length > 1 && openProjects(byKey.get('agentProjects'), projects, app), plugins(connectable, app)),
       h('section', { class: 'card control-rows' }, h('h2', {}, t('settings.limits')), h('p', { class: 'muted card-note' }, t('settings.limitsText')),
         h('details', { class: 'disclosure', id: 'limits', open: limitsOpen, ontoggle: (event) => { limitsOpen = event.target.open; } },
           h('summary', {}, icon('chevron'), t('settings.limitsShow', { count: limits.length })),

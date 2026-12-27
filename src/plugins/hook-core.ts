@@ -4,7 +4,7 @@ import { loadVaultConfig } from '../core/config.js';
 import { normalizeLf } from '../core/frontmatter.js';
 import { loadProjectMemory } from '../core/memory.js';
 import { isPlaneATarget } from '../core/plane-a.js';
-import { spotlightWrap } from '../core/recall.js';
+import { escapeSpotlightText, spotlightWrap } from '../core/recall.js';
 import { loadConflicts } from '../sync/sync-store.js';
 import type { PluginContext } from './shared.js';
 
@@ -14,7 +14,7 @@ function alreadyInAgentsMd(workspaceDir: string, summaries: readonly string[]): 
   const agentsMd = path.join(workspaceDir, 'AGENTS.md');
   if (!fs.existsSync(agentsMd)) return false;
   const content = normalizeLf(fs.readFileSync(agentsMd, 'utf8'));
-  return summaries.every((s) => content.includes(s));
+  return summaries.every((s) => content.includes(s) || content.includes(escapeSpotlightText(s)));
 }
 
 /**

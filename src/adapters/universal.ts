@@ -2,6 +2,7 @@ import path from 'node:path';
 import { formatMarkdownWithFrontmatter, normalizeLf } from '../core/frontmatter.js';
 import { ownedKeys } from '../core/merge-ownership.js';
 import { toPosixRelPath } from '../core/paths.js';
+import { spotlightWrap } from '../core/recall.js';
 import type { AdapterContext, AdapterOutput, CanonicalIR, Diagnostic, HarnessAdapter, PlannedWrite } from '../core/types.js';
 import { mcpEntries, readMergeBase } from './shared.js';
 
@@ -50,9 +51,11 @@ export const universalAdapter: HarnessAdapter = {
       sections.push(catalogPointer);
     }
 
-    const workingSummary = ctx.renderWorkingSummary().trim();
-    if (workingSummary) {
-      sections.push(workingSummary);
+    if (ir.config.agentsMd?.includeWorking) {
+      const workingSummary = ctx.renderWorkingSummary().trim();
+      if (workingSummary) {
+        sections.push(spotlightWrap(ir.project, workingSummary));
+      }
     }
 
     writes.push({

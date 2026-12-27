@@ -7,5 +7,5 @@
     "MD024": { "siblings_only": true }
   },
   "ignores": ["node_modules/**", "dist/**", "dist-test/**"],
-  "globs": ["README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md", "docs/**/*.md"]
+  "globs": ["README.md", "INSTALL.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "AGENTS.md", "docs/**/*.md"]
 }

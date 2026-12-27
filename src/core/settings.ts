@@ -62,6 +62,7 @@ export const SETTINGS: readonly Setting[] = [
   vault('defaultProject', SLUG, 'Project used when a command names none', 'default'),
   vault('targets', { kind: 'list', options: HARNESS_IDS }, 'Agents to write files for', [...HARNESS_IDS]),
   vault('globalReserveTokens', { kind: 'integer', min: 0 }, 'Antigravity tokens set aside for your global rules', 4000),
+  vault('agentsMd.includeWorking', { kind: 'boolean' }, 'Include active working handoffs in AGENTS.md', false),
 
   vault('storage.providers.gdrive.enabled', { kind: 'boolean' }, 'Sync through Google Drive', false),
   vault('storage.providers.gdrive.space', { kind: 'choice', options: ['drive', 'appDataFolder'] }, 'Visible Drive folder or hidden app storage', 'drive'),

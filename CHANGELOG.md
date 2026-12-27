@@ -6,8 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Written 1.0 compatibility contract in [Reference](docs/reference.md#compatibility) covering Plane A vault files, format 1 exports, CLI commands, and model-visible MCP tools.
+- `agentsMd.includeWorking` setting (`false` by default) to control whether active working handoffs are rendered inside `AGENTS.md`.
+- Reproducible A/B recall benchmark script (`scripts/benchmark-recall.mjs`) comparing full memory dumps, uncapped recall, and the 0.4 relative cutoff.
+
+### Changed
+
+- **Breaking:** korsa now requires Node.js 22 or later (Node.js 20 reached end of life).
+- `AGENTS.md` omits active working handoffs by default so handoff updates do not change `AGENTS.md` or bust prompt caches; MCP and plugin hooks still load active handoffs. Set `agentsMd.includeWorking` to `true` to keep them in `AGENTS.md`.
+
 ### Security
 
+- When `agentsMd.includeWorking` is enabled, handoff summaries rendered inside `AGENTS.md` are wrapped in `<korsa_memory_data>` reference-data markers with embedded closing tags escaped.
 - Global sync checks parent directories for symbolic links and rejects targets outside the home folder or configured agent roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`).
 - The Claude Code plugin guard now intercepts `MultiEdit` and `NotebookEdit`, including `notebook_path`.
 - The Codex plugin guard now checks direct `file_path` and `path` arguments alongside patch headers.

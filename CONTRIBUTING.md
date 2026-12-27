@@ -20,7 +20,7 @@ Everything else can go straight to a pull request. Keep it small enough to revie
 
 ## Set up
 
-You need Node.js 20 or later and Git 2.38 or later.
+You need Node.js 22 or later and Git 2.38 or later.
 
 ```bash
 git clone https://github.com/andrian-syh/korsa.git
@@ -99,7 +99,7 @@ For the last two, name the agent and model if you know them, and say what the ag
 
 ## Compatibility
 
-Versions follow Semantic Versioning. Until 1.0.0, a beta can break the vault format, the command-line options, or the MCP tool schemas. Every breaking change needs an issue, a **Breaking** entry with migration steps in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md). From 1.0.0 on, it also needs a new major version.
+Versions follow Semantic Versioning. Until 1.0.0, a beta can break the vault format, the command-line options, or the MCP tool schemas. Every breaking change needs an issue, a **Breaking** entry with migration steps in [CHANGELOG.md](CHANGELOG.md), and updated steps in [INSTALL.md](INSTALL.md). From 1.0.0 on, the [compatibility contract](docs/reference.md#compatibility) applies and breaking changes need a new major version.
 
 ## Release
 

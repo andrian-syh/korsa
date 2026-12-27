@@ -27,7 +27,7 @@ const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   return c >>> 0;
 });
 
-/** zlib.crc32 needs Node.js 20.15, and korsa supports 20.0. */
+/** zlib.crc32 needs Node.js 22.2, and korsa supports 22.0. */
 export function crc32(data: Buffer): number {
   let c = 0xffffffff;
   for (const byte of data) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);

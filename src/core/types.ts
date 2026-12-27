@@ -70,6 +70,9 @@ export interface KorsaVaultConfig {
   defaultProject: string;
   targets: HarnessId[];
   globalReserveTokens: number;
+  agentsMd?: {
+    includeWorking?: boolean;
+  };
   storage: VaultStorageConfig;
   tokenEstimator: TokenEstimatorConfig;
   budgets?: BudgetLimitsConfig;

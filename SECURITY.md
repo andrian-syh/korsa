@@ -100,7 +100,7 @@ The inspector panel in Antigravity has the same rights as `korsa_file_change`, b
 - **Dashboard requests:** `korsa ui` checks the `Host` and `Origin` headers, requires a token for every change, and serves its pages under a Content Security Policy that blocks inline and third-party code.
 - **Recalled memory:** each response is wrapped in `<korsa_memory_data trust="historical-data">`, and matching tags in the content are escaped. This lowers the risk of prompt injection and cannot remove it.
 
-Two paths have less protection. The handoff summary in `AGENTS.md` is plain text without those markers. A Git server keeps every version it ever received, so a secret that reached it has to be revoked.
+By default, `AGENTS.md` omits active working handoffs so they reach agents through MCP and plugin hooks with `<korsa_memory_data>` markers; enabling `agentsMd.includeWorking` includes the summary inside those same markers. A Git server keeps every version it ever received, so a secret that reached it has to be revoked.
 
 ## Install and supply-chain verification
 

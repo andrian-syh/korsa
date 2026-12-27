@@ -201,6 +201,7 @@ These live in `korsa.yaml` and travel with the vault:
 | `defaultProject` | The project used without `--project` |
 | `targets` | Agents to write files for: `claude-code`, `antigravity`, `codex`, `opencode`, `cursor`, `copilot` |
 | `globalReserveTokens` | Antigravity tokens set aside for your global rules. Default: 4000 |
+| `agentsMd.includeWorking` | Include active working handoffs in `AGENTS.md`. Default: `false` (keep off for stable prompt caching) |
 | `storage.providers.gdrive.enabled`, `storage.providers.git.enabled` | Sync providers. Both start off. One that is not ready pauses its folders |
 | `storage.providers.git.remote`, `storage.providers.git.branch` | Where Git syncs. Default: `origin` and `main` |
 | `storage.providers.gdrive.space` | `drive` for a visible folder, `appDataFolder` for hidden app storage |
@@ -234,3 +235,21 @@ Token counts are estimates.
 | `KORSA_GDRIVE_CLIENT_ID`, `KORSA_GDRIVE_CLIENT_SECRET` | OAuth client for Google Drive |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | Followed when set, like the agents do |
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Move the device folders of korsa. Ignored with `--home` |
+
+## Compatibility
+
+From `1.0.0` onward, korsa follows Semantic Versioning across these public contracts. Breaking any item in the first list requires a new major version (`2.0.0`).
+
+### Stable in 1.x
+
+- **Plane A vault layout**: `korsa.yaml` (`version: 1`), `core/`, `projects/`, `shared/`, `skills/`, topic entry lines (`[id:][ts:][by:]`), numbered decisions, working handoffs, and recall `.jsonl` logs.
+- **Export and import format 1**: The folder, `.zip`, `.json`, and `.md` export layouts described in [Vault and export format](format.md).
+- **CLI surface**: Top-level commands, documented options, exit codes (`0` on success, `1` on error or failed check), and top-level keys of `--json` outputs.
+- **Model-visible MCP tools**: `korsa_recall`, `korsa_get`, `korsa_memory_add`, `korsa_memory_patch`, `korsa_decision_add`, `korsa_handoff_set`, `korsa_file_read`, `korsa_file_change`, and `korsa_inspector`, their required arguments, and JSON-RPC framing for MCP `2026-07-28` and `2025-11-25`.
+
+### May change in minor or patch releases
+
+- **Plane B device files**: Local caches, sync state, lock files, history storage layout, and conflict queues.
+- **Plane C generated files**: Output paths and formats under workspaces and agent folders, which track upstream agent tools, and `korsa.lock.json` internals.
+- **Dashboard and inspector internals**: Local HTTP routes, HTML and CSS structure, and `korsa_app_*` tools for the Antigravity panel.
+- **Human-readable text and estimates**: Non-JSON terminal wording, lint remarks, and estimated token counts.

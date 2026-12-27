@@ -81,7 +81,7 @@ Before you turn on sync or update, save a copy of the vault with `korsa export b
 
 ## Install
 
-Prerequisite: Node.js 20 or later (`node --version`). This creates a vault, makes it the default for this device, and writes the agent files into it:
+Prerequisite: Node.js 22 or later (`node --version`). This creates a vault, makes it the default for this device, and writes the agent files into it:
 
 ```bash
 npm install -g @andrian-syh/korsa@beta
@@ -198,7 +198,7 @@ Every option, the vault layout, and the `korsa.yaml` settings are in the [refere
 
 ## Documentation and contributing
 
-[Install guide](INSTALL.md) &middot; [Reference](docs/reference.md) &middot; [Architecture](docs/architecture.md) &middot; [Dashboard design](docs/DESIGN.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [Security](SECURITY.md) &middot; [Changelog](CHANGELOG.md)
+[Install guide](INSTALL.md) &middot; [Reference](docs/reference.md) &middot; [Compatibility](docs/reference.md#compatibility) &middot; [Architecture](docs/architecture.md) &middot; [Dashboard design](docs/DESIGN.md) &middot; [Contributing](CONTRIBUTING.md) &middot; [Security](SECURITY.md) &middot; [Changelog](CHANGELOG.md)
 
 ## License
 

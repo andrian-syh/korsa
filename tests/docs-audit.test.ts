@@ -67,6 +67,13 @@ test('Shipped GitHub docs pass prose hygiene, invisible Unicode, relative links,
       }
     }
   }
+
+  const mlConfig = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.markdownlint-cli2.jsonc'), 'utf8')) as { globs?: string[] };
+  const globs = new Set(mlConfig.globs ?? []);
+  for (const rel of DOC_FILES) {
+    const covered = globs.has(rel) || (rel.startsWith('docs/') && globs.has('docs/**/*.md'));
+    assert.equal(covered, true, `.markdownlint-cli2.jsonc must cover ${rel}`);
+  }
 });
 
 test('korsa setup persists Plane B machine config and connects MCP servers cleanly with --yes', async () => {

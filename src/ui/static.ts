@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { toPosixRelPath } from '../core/paths.js';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -16,7 +15,7 @@ export interface StaticAsset {
   contentType: string;
 }
 
-export const WEB_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'web');
+export const WEB_DIR = path.join(import.meta.dirname, 'web');
 
 function findLogoPath(webDir = WEB_DIR): string | undefined {
   const candidates = [
@@ -34,11 +33,10 @@ export function readLogoSvg(webDir = WEB_DIR): Buffer {
   return fs.readFileSync(logo);
 }
 
-/** Paths below a folder. The recursive option of readdir needs Node.js 20.1, and korsa supports 20.0. */
-const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-  const abs = path.join(dir, entry.name);
-  return entry.isDirectory() ? walk(abs) : entry.isFile() ? [abs] : [];
-});
+const walk = (dir: string): string[] =>
+  fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name));
 
 /** Every servable file under `web/`, keyed by URL path. A request never reaches the file system. */
 export function loadStaticAssets(webDir = WEB_DIR): Map<string, StaticAsset> {
