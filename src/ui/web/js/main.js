@@ -161,6 +161,7 @@ async function show({ quiet = false } = {}) {
     const json = JSON.stringify(data);
     if (quiet && json === shownJson) return;
     shownJson = json;
+    if (route.view !== 'memory') memory.clearHighlights();
     const page = view.render(data, route, app);
     if (quiet) delete mainEl.dataset.enter;
     else mainEl.dataset.enter = route.view === shownView && page.querySelector('.detail') ? 'detail' : 'page';
@@ -205,6 +206,7 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
 addEventListener('hashchange', async () => {
   noticeEl.replaceChildren();
   liveEl.textContent = '';
+  memory.clearHighlights();
   await show();
   arrived?.();
   arrived = null;
@@ -217,9 +219,20 @@ addEventListener('hashchange', async () => {
 });
 
 addEventListener('keydown', (event) => {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+  if (document.querySelector('dialog[open]')) return;
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    files.findFile(app);
+    return;
+  }
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target;
+  if (target && (['input', 'textarea', 'select'].includes(target.tagName?.toLowerCase()) || target.isContentEditable)) return;
+  const search = mainEl.querySelector('input[type="search"]');
+  if (!search) return;
   event.preventDefault();
-  if (!document.querySelector('dialog[open]')) files.findFile(app);
+  search.focus();
+  search.select();
 });
 
 subscribe(() => app.refresh());

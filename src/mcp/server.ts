@@ -4,8 +4,10 @@ import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { runCompilePipeline, vaultValidator } from '../cli/pipeline.js';
 import { estimateTokens } from '../core/budget.js';
+import { listChanges } from '../core/changes.js';
 import { loadVaultConfig } from '../core/config.js';
 import { applyPlannedWrites, checkDrift, getLockFilePath, readLockFile } from '../core/fs-atomic.js';
+import { buildLinkGraph, connectionsOf } from '../core/links.js';
 import {
   addTopicEntry,
   createDecision,
@@ -241,9 +243,14 @@ export const MCP_TOOLS = [
   // App-only tools (hidden from model -> 0 model tokens; called by ui://korsa/inspector.html)
   {
     name: 'korsa_app_overview',
-    description: 'Fetch vault overview, metrics, diagnostics, files, and conflicts for the Korsa Inspector UI.',
+    description: 'Fetch vault overview, metrics, diagnostics, changes, connections, files, and conflicts for the Korsa Inspector UI.',
     _meta: { ui: { visibility: ['app'] } },
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', description: 'Optional connection center ref (default: project:<project>)' },
+      },
+    },
   },
   {
     name: 'korsa_app_recall',
@@ -331,13 +338,15 @@ function assertOpenPath(ctx: McpRuntimeContext, relPath: string): void {
   if (owner !== null) assertOpenProject(ctx, owner);
 }
 
+const isPathOpen = (open: readonly string[], relPath: string): boolean => {
+  const owner = projectOfPath(relPath);
+  return owner === null || open.includes(owner);
+};
+
 /** Vault files without those of projects that are closed to agents. */
 function openFiles(ctx: McpRuntimeContext) {
   const open = openProjects(ctx);
-  return listPlaneAFiles(ctx.vaultDir).filter(({ relPath }) => {
-    const owner = projectOfPath(relPath);
-    return owner === null || open.includes(owner);
-  });
+  return listPlaneAFiles(ctx.vaultDir).filter(({ relPath }) => isPathOpen(open, relPath));
 }
 
 const MAX_LISTED_FILES = 200;
@@ -402,7 +411,7 @@ function workspaceOf(ctx: McpRuntimeContext, project: string): string | undefine
   });
 }
 
-async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
+async function buildInspectorOverview(ctx: McpRuntimeContext, project: string, connectionRef?: string) {
   const cfg = loadVaultConfig(ctx.vaultDir);
   const workspaceDir = workspaceOf(ctx, project);
   const compiled = await runCompilePipeline({
@@ -413,6 +422,26 @@ async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
     refreshCatalog: false,
   });
   const conflicts = loadConflicts(cfg.vault.id, ctx.homeDir);
+  const open = openProjects(ctx);
+  let recentChanges: Array<{ path: string; state: string; by: string | null; at: string | null; entriesCount: number }> = [];
+  let changesCount = 0;
+  try {
+    const listed = listChanges({ vaultDir: ctx.vaultDir, homeDir: ctx.homeDir });
+    const visibleChanges = listed.changes.filter((c) => isPathOpen(open, c.path));
+    changesCount = visibleChanges.length;
+    recentChanges = visibleChanges.slice(0, 30).map((c) => ({
+      path: c.path,
+      state: c.state,
+      by: c.by,
+      at: c.at,
+      entriesCount: c.entries?.length ?? 0,
+    }));
+  } catch {
+    // Non-fatal: overview still works if change history cannot be read.
+  }
+  const graph = buildLinkGraph(ctx.vaultDir, compiled.memory);
+  const defaultRef = `project:${compiled.ir.project}`;
+  const foundLinks = connectionsOf(graph, connectionRef || defaultRef) ?? connectionsOf(graph, defaultRef);
   return {
     vaultId: cfg.vault.id,
     project: compiled.ir.project,
@@ -423,6 +452,14 @@ async function buildInspectorOverview(ctx: McpRuntimeContext, project: string) {
     diagnostics: compiled.allDiagnostics,
     conflictsCount: conflicts.length,
     conflicts: conflicts.map((c) => ({ relPath: c.relPath, reason: c.reason, detectedAt: c.detectedAt })),
+    changesCount,
+    changes: recentChanges,
+    connections: foundLinks
+      ? {
+          center: foundLinks.center,
+          connections: foundLinks.connections.slice(0, 40),
+        }
+      : null,
     files: openFiles(ctx),
   };
 }
@@ -798,7 +835,8 @@ export async function handleMcpRequest(req: JsonRpcRequest, ctx: McpRuntimeConte
       }
 
       if (toolName === 'korsa_inspector' || toolName === 'korsa_app_overview') {
-        const overview = await buildInspectorOverview(ctx, project);
+        const connectionRef = toolName === 'korsa_app_overview' && typeof args.ref === 'string' && args.ref.trim() ? args.ref.trim() : undefined;
+        const overview = await buildInspectorOverview(ctx, project, connectionRef);
         const { claudeAgentTokens = 0, antigravityAggregateTokens = 0 } = overview.metrics;
         const budget = { 'claude-code': `Claude Code agents: ${claudeAgentTokens} tok | `, antigravity: `Antigravity always-on: ${antigravityAggregateTokens} tok | ` }[ctx.harness] ?? '';
         const drift = overview.driftOk === null ? 'unknown, run "korsa sync --workspace <folder>" once' : overview.driftOk ? 'OK' : 'DRIFT';

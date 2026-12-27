@@ -27,6 +27,7 @@
   code, pre, .mono { font-family: var(--font-mono); font-size: var(--text-code); }
   p code, li code { padding: 1px 5px; border-radius: 6px; background: var(--surface-hover); overflow-wrap: anywhere; }
   mark { color: inherit; background: var(--surface-selected); border-radius: 3px; box-shadow: 0 0 0 2px var(--surface-selected); }
+  ::highlight(korsa-match) { background-color: var(--surface-selected); color: var(--text-heading); text-decoration: underline; text-decoration-color: var(--link); text-decoration-thickness: 2px; text-underline-offset: 2px; }
 
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   main:focus-visible, h1:focus-visible, h2:focus-visible { outline: none; }

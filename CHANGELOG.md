@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Antigravity Inspector (`korsa_inspector`) gains `Changes` and `Links` tabs sharing `korsa_app_overview` so file changes and 1-hop memory connections are browsable without adding model-visible tool tokens.
+- Memory live search highlights matched words using `CSS.highlights` (`::highlight(korsa-match)`) with a `<mark>` fallback when unsupported.
+- Pressing `/` outside form controls focuses the active search or file filter input.
+- Overview hero and empty states echo the stem-and-nodes mark using monochrome theme tokens.
 - `korsa sync --gitignore` maintains a `# korsa:start` .. `# korsa:end` block in `<workspace>/.gitignore` with non-merged generated files while keeping surrounding user rules intact.
 - `korsa check --workspace <dir>` warns (`CODE_REF_MISSING`) when memory entries cite backticked repository paths that do not exist in the workspace.
 - `korsa mem normalize [--topic <slug>] [--shared]`, `POST /api/memory/normalize`, and the dashboard topic notice turn plain Markdown bullets (`- ` or `* `) into stamped facts and drop exact duplicates while preserving earlier file history.
@@ -21,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Breaking:** korsa now requires Node.js 22 or later (Node.js 20 reached end of life).
 - `AGENTS.md` omits active working handoffs by default so handoff updates do not change `AGENTS.md` or bust prompt caches; MCP and plugin hooks still load active handoffs. Set `agentsMd.includeWorking` to `true` to keep them in `AGENTS.md`.
+- Confirmation `<dialog>` uses `closedby="closerequest"` and resets `returnValue` after close without a redundant `role="alertdialog"`.
 
 ### Security
 

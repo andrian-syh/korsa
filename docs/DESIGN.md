@@ -81,12 +81,15 @@ The map has three columns: what points to the entry, the entry, and what it poin
 - A button that waits uses `aria-disabled` and ignores clicks. `disabled` would drop the keyboard focus.
 - A redraw returns focus to the same control or link, or else to the heading of the page.
 - A required field that is empty gets its error below it, linked with `aria-describedby`, and the first one takes the focus.
+- The confirmation dialog relies on native modal `<dialog>` with `closedby="closerequest"` and resets `returnValue` after close, without redundant ARIA modal roles.
+- Pressing `/` outside editable fields focuses the active page search or filter input.
+- Memory live search highlights matches with `CSS.highlights` (`::highlight(korsa-match)`) and falls back to `<mark>` where unsupported.
 - The title of the tab names the open file or topic before the screen.
 - `prefers-contrast: more` strengthens decorative lines and secondary text.
 
 ## Logo and icons
 
-The logo is a K built from the idea of korsa: one upright stem, the vault, branches out to nodes, the agents that read it. `assets/logo.svg` is its only source. The build copies it for the dashboard and the Antigravity plugin.
+The logo is a K built from the idea of korsa: one upright stem, the vault, branches out to nodes, the agents that read it. `assets/logo.svg` is its only source. The build copies it for the dashboard and the Antigravity plugin. The Overview hero panel and empty states echo that same stem-and-nodes shape using `currentColor`.
 
 The icons in `src/ui/web/icons.svg` were drawn for korsa and repeat that idea. They share four rules:
 

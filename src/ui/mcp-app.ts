@@ -68,6 +68,8 @@ export function renderMcpAppHtml(): string {
   <nav class="tabs" id="tabs" aria-label="Inspector views">
     <button class="tab" data-tab="overview" aria-current="page">Overview</button>
     <button class="tab" data-tab="recall">Search</button>
+    <button class="tab" data-tab="changes">Changes</button>
+    <button class="tab" data-tab="links">Links</button>
     <button class="tab" data-tab="files">Files</button>
     <button class="tab" data-tab="conflicts">Conflicts</button>
   </nav>
@@ -82,6 +84,7 @@ export function renderMcpAppHtml(): string {
   let activeTab = 'overview';
   let overview = null;
   let activeDoc = null;
+  let connectionRef = '';
   const docs = new Map();
 
   const viewEl = document.getElementById('view');
@@ -146,10 +149,29 @@ export function renderMcpAppHtml(): string {
 
   async function refreshOverview() {
     statusEl.textContent = 'Loading vault status...';
-    overview = await callTool('korsa_app_overview', {});
+    overview = await callTool('korsa_app_overview', connectionRef ? { ref: connectionRef } : {});
     metaEl.textContent = overview.project + ' · ' + overview.syncMode + ' · ' + overview.vaultId;
     statusEl.textContent = '';
     render();
+  }
+
+  function switchTab(tab) {
+    for (const t of document.querySelectorAll('.tab')) {
+      if (t.dataset.tab === tab) t.setAttribute('aria-current', 'page');
+      else t.removeAttribute('aria-current');
+    }
+    activeTab = tab;
+    render();
+  }
+
+  async function openDoc(relPath) {
+    try {
+      if (docs.get(relPath)?.draft === undefined) docs.set(relPath, await callTool('korsa_app_doc_read', { path: relPath }));
+      activeDoc = docs.get(relPath);
+      switchTab('files');
+    } catch (e) {
+      statusEl.textContent = 'Read failed: ' + e.message;
+    }
   }
 
   async function pinToChat(label, text) {
@@ -179,6 +201,7 @@ export function renderMcpAppHtml(): string {
       el('div', 'card', null, [el('div', 'muted', 'AGENTS.md'), el('div', 'metric', (m.rootAgentsLines || 0) + ' lines, ' + (m.rootAgentsBytes || 0) + ' B')]),
       el('div', 'card', null, [el('div', 'muted', 'Antigravity'), el('div', 'metric', (m.antigravityAggregateTokens || 0) + ' tokens')]),
       el('div', 'card', null, [el('div', 'muted', 'Agent files'), el('div', 'metric ' + (overview.driftOk ? 'ok' : overview.driftOk === null ? 'muted' : 'warn'), overview.driftOk ? 'Up to date' : overview.driftOk === null ? 'Not known here' : 'Out of date')]),
+      el('div', 'card', null, [el('div', 'muted', 'Changes'), el('div', 'metric', String(overview.changesCount || 0))]),
       el('div', 'card', null, [el('div', 'muted', 'Conflicts'), el('div', 'metric ' + ((overview.conflictsCount || 0) > 0 ? 'warn' : 'ok'), String(overview.conflictsCount || 0))]),
     ]);
     const diags = el('div', 'card', null, [
@@ -215,8 +238,14 @@ export function renderMcpAppHtml(): string {
           : hits.map((h) => {
               const pinBtn = el('button', 'btn', 'Pin to Chat');
               pinBtn.addEventListener('click', () => pinToChat(h.ref, h.text));
+              const linkBtn = el('button', 'btn', 'Links');
+              linkBtn.addEventListener('click', () => {
+                connectionRef = h.ref;
+                switchTab('links');
+                refreshOverview().catch((e) => { statusEl.textContent = 'Links failed: ' + e.message; });
+              });
               return el('div', 'card', null, [
-                el('div', 'row', null, [el('span', 'pill', h.kind), el('strong', '', h.ref), pinBtn]),
+                el('div', 'row', null, [el('span', 'pill', h.kind), el('strong', '', h.ref), pinBtn, linkBtn]),
                 // Drop the Spotlighting tags on screen only; "Pin to Chat" keeps them for the model.
                 el('pre', '', h.text.split('\\n').slice(1, -1).join('\\n')),
               ]);
@@ -233,16 +262,7 @@ export function renderMcpAppHtml(): string {
     const list = el('div', 'card files');
     for (const f of files) {
       const b = el('button', 'btn', f.relPath);
-      b.addEventListener('click', async () => {
-        try {
-          // Text that is not saved yet stays with its file while another one is open.
-          if (docs.get(f.relPath)?.draft === undefined) docs.set(f.relPath, await callTool('korsa_app_doc_read', { path: f.relPath }));
-          activeDoc = docs.get(f.relPath);
-          renderFiles();
-        } catch (e) {
-          statusEl.textContent = 'Read failed: ' + e.message;
-        }
-      });
+      b.addEventListener('click', () => openDoc(f.relPath));
       list.appendChild(b);
     }
     if (!activeDoc) {
@@ -322,9 +342,82 @@ export function renderMcpAppHtml(): string {
     viewEl.replaceChildren(...nodes);
   }
 
+  function renderChanges() {
+    const changes = (overview && overview.changes) || [];
+    if (changes.length === 0) {
+      viewEl.replaceChildren(el('div', 'card muted', 'No changes since last check.'));
+      return;
+    }
+    const header = el('div', 'card muted', (overview.changesCount || changes.length) + ' file(s) changed since last check');
+    const nodes = changes.map((c) => {
+      const children = [el('span', 'pill', c.state), el('strong', '', c.path)];
+      if (c.state !== 'deleted') {
+        const openBtn = el('button', 'btn', 'Open');
+        openBtn.addEventListener('click', () => openDoc(c.path));
+        children.push(openBtn);
+      }
+      const metaParts = [c.by ? 'by ' + c.by : 'edited locally', c.at ? c.at.slice(0, 19).replace('T', ' ') : '', c.entriesCount ? c.entriesCount + ' entries' : ''].filter(Boolean);
+      return el('div', 'card', null, [
+        el('div', 'row', null, children),
+        el('div', 'muted', metaParts.join(' · ')),
+      ]);
+    });
+    viewEl.replaceChildren(header, ...nodes);
+  }
+
+  function renderLinks() {
+    const data = overview && overview.connections;
+    if (!data || !data.center) {
+      viewEl.replaceChildren(el('div', 'card muted', 'No connections loaded yet.'));
+      return;
+    }
+    const rootRef = 'project:' + overview.project;
+    const headRow = [el('span', 'pill', data.center.kind), el('strong', '', data.center.title)];
+    if (data.center.ref !== rootRef) {
+      const rootBtn = el('button', 'btn', 'Project root');
+      rootBtn.addEventListener('click', () => {
+        connectionRef = '';
+        refreshOverview().catch((e) => { statusEl.textContent = 'Links failed: ' + e.message; });
+      });
+      headRow.push(rootBtn);
+    }
+    if (data.center.path) {
+      const openBtn = el('button', 'btn', 'Open');
+      openBtn.addEventListener('click', () => openDoc(data.center.path));
+      headRow.push(openBtn);
+    }
+    const centerCard = el('div', 'card', null, [
+      el('div', 'row', null, headRow),
+      el('div', 'muted', data.center.ref),
+    ]);
+    const listSection = (title, items) => {
+      if (items.length === 0) return el('div', 'card muted', title + ': none');
+      return el('div', 'card', null, [
+        el('div', 'muted', title + ' (' + items.length + ')'),
+        ...items.map((c) => {
+          const focusBtn = el('button', 'btn', c.node.title);
+          focusBtn.addEventListener('click', () => {
+            connectionRef = c.node.ref;
+            refreshOverview().catch((e) => { statusEl.textContent = 'Links failed: ' + e.message; });
+          });
+          return el('div', 'row', null, [
+            el('span', 'pill', c.kind),
+            focusBtn,
+            el('span', 'muted', c.node.kind + (c.more > 0 ? ' · +' + c.more : '')),
+          ]);
+        }),
+      ]);
+    };
+    const incoming = (data.connections || []).filter((c) => c.direction === 'in');
+    const outgoing = (data.connections || []).filter((c) => c.direction === 'out');
+    viewEl.replaceChildren(centerCard, listSection('Incoming', incoming), listSection('Outgoing', outgoing));
+  }
+
   function render() {
     if (activeTab === 'overview') renderOverview();
     else if (activeTab === 'recall') renderRecall();
+    else if (activeTab === 'changes') renderChanges();
+    else if (activeTab === 'links') renderLinks();
     else if (activeTab === 'files') renderFiles();
     else if (activeTab === 'conflicts') renderConflicts();
   }
@@ -332,10 +425,7 @@ export function renderMcpAppHtml(): string {
   document.getElementById('tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('.tab');
     if (!btn) return;
-    for (const t of document.querySelectorAll('.tab')) t.removeAttribute('aria-current');
-    btn.setAttribute('aria-current', 'page');
-    activeTab = btn.dataset.tab;
-    render();
+    switchTab(btn.dataset.tab);
   });
 
   document.getElementById('btn-refresh').addEventListener('click', () => refreshOverview().catch((e) => { statusEl.textContent = 'Refresh failed: ' + e.message; }));

@@ -20,6 +20,13 @@ function build(el, attrs = {}, children = []) {
 
 export const icon = (name) => svg('svg', { class: 'icon', 'aria-hidden': 'true' }, svg('use', { href: `/icons.svg#${name}` }));
 
+/** Stem-and-nodes emblem repeating assets/logo.svg geometry using currentColor. */
+export const stemMotif = (cls) => svg('svg', { class: cls, viewBox: '0 0 128 128', 'aria-hidden': 'true' },
+  svg('path', { d: 'M44 64c22 0 18-28 40-28M44 64c22 0 18 28 40 28', fill: 'none', stroke: 'currentColor', 'stroke-width': '11', 'stroke-linecap': 'round' }),
+  svg('path', { d: 'M40 34v60', fill: 'none', stroke: 'currentColor', 'stroke-width': '16', 'stroke-linecap': 'round' }),
+  svg('circle', { cx: '88', cy: '36', r: '13', fill: 'currentColor' }),
+  svg('circle', { cx: '88', cy: '92', r: '13', fill: 'currentColor' }));
+
 /** Turns `code` spans in a message from the server into <code> elements. `mark` can change the text of each part. */
 export const richText = (text, mark = (part) => [part]) =>
   text.split(/`([^`]+)`/).flatMap((part, i) => (i % 2 ? [h('code', {}, mark(part))] : mark(part)));
@@ -37,7 +44,7 @@ export function notice(tone, content, ...actions) {
 }
 
 export const empty = (title, text, ...actions) =>
-  h('div', { class: 'empty' }, h('h2', {}, title), h('p', {}, text), ...actions);
+  h('div', { class: 'empty' }, stemMotif('empty-mark'), h('h2', {}, title), h('p', {}, text), ...actions);
 
 export const pageHead = (title, text, ...actions) =>
   h('div', { class: 'page-head' }, h('div', {}, h('h1', { tabindex: '-1' }, title), h('p', {}, text)), ...actions);
@@ -87,6 +94,10 @@ export function confirmAction({ title, body, confirmLabel, cancelLabel }) {
   dialog.returnValue = '';
   dialog.showModal();
   return new Promise((resolve) => {
-    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true });
+    dialog.addEventListener('close', () => {
+      const confirmed = dialog.returnValue === 'ok';
+      dialog.returnValue = '';
+      resolve(confirmed);
+    }, { once: true });
   });
 }

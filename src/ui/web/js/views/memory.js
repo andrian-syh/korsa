@@ -22,24 +22,61 @@ export async function load({ path, params }) {
   return { memory, found, links: ref === null ? undefined : await loadLinks(ref) };
 }
 
-/** Wraps each query word found in the text in <mark>. */
+const supportsCustomHighlight = () =>
+  typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined';
+
+export function clearHighlights() {
+  if (supportsCustomHighlight()) CSS.highlights.delete('korsa-match');
+}
+
+const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const queryWords = (query) => (query.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter((w) => w.length > 1);
+
+function applyCustomHighlights(container, query) {
+  clearHighlights();
+  const words = queryWords(query);
+  if (!supportsCustomHighlight() || words.length === 0) return;
+  const re = new RegExp(words.map(escapeRegExp).join('|'), 'giu');
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const ranges = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? '';
+    re.lastIndex = 0;
+    for (let m; (m = re.exec(text)) !== null; ) {
+      const range = new Range();
+      range.setStart(node, m.index);
+      range.setEnd(node, m.index + m[0].length);
+      ranges.push(range);
+      if (m[0].length === 0) re.lastIndex += 1;
+    }
+  }
+  if (ranges.length > 0) CSS.highlights.set('korsa-match', new Highlight(...ranges));
+}
+
+/** Fallback: wraps each query word found in the text in <mark> when CSS Custom Highlights are unsupported. */
 function highlight(text, query) {
-  const words = (query.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).filter((w) => w.length > 1);
-  const mark = (part) => part.split(new RegExp(`(${words.join('|')})`, 'giu')).map((piece, i) => (i % 2 ? h('mark', {}, piece) : piece));
+  const words = queryWords(query);
+  const mark = (part) => part.split(new RegExp(`(${words.map(escapeRegExp).join('|')})`, 'giu')).map((piece, i) => (i % 2 ? h('mark', {}, piece) : piece));
   return richText(text, words.length > 0 ? mark : undefined);
 }
 
 function results({ query, hits }, { topics }) {
-  if (hits.length === 0) return empty(t('memory.none', { query }), t('memory.noneText'));
-  return h('ul', { class: 'results' }, hits.map((hit) => {
+  if (hits.length === 0) {
+    clearHighlights();
+    return empty(t('memory.none', { query }), t('memory.noneText'));
+  }
+  const useCustom = supportsCustomHighlight();
+  const ul = h('ul', { class: 'results' }, hits.map((hit) => {
     const topic = topics.find((x) => x.path === hit.path);
     return h('li', { class: 'card' },
       h('div', { class: 'result-head' },
         h('span', { class: 'badge' }, t(`memory.kind.${hit.kind}`)),
         h('a', { href: topic ? topicLink(topic) : link('files', hit.path) }, hit.path),
         hit.time && h('span', { class: 'muted' }, dateTime(hit.time))),
-      h('p', { class: 'result-text' }, highlight(hit.text, query)));
+      h('p', { class: 'result-text' }, useCustom ? richText(hit.text) : highlight(hit.text, query)));
   }));
+  if (useCustom) applyCustomHighlights(ul, query);
+  return ul;
 }
 
 /** Leads to what an entry mentions and what mentions it. Without any there is nothing to follow. */
@@ -118,6 +155,7 @@ function home({ memory, found: first }, app) {
 
   const paint = (found) => {
     const { query, hits } = found;
+    if (!query) clearHighlights();
     summary.textContent = !query ? '' : t(hits.length === LIMIT ? 'memory.top' : 'memory.count', { count: hits.length });
     list.replaceChildren(query ? results(found, memory) : browse(memory));
   };
@@ -134,7 +172,7 @@ function home({ memory, found: first }, app) {
       if (id === runId) list.replaceChildren(notice('error', errorText(err)));
     }
   };
-  const input = h('input', { class: 'input', type: 'search', id: 'query', 'data-keep': true, name: 'q', placeholder: t('memory.placeholder'), autocomplete: 'off', spellcheck: 'false', oninput: () => {
+  const input = h('input', { class: 'input', type: 'search', id: 'query', 'data-keep': true, name: 'q', 'aria-keyshortcuts': '/', placeholder: t('memory.placeholder'), autocomplete: 'off', spellcheck: 'false', oninput: () => {
     clearTimeout(timer);
     timer = setTimeout(run, DEBOUNCE_MS);
   } });

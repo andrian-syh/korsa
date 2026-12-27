@@ -1,5 +1,5 @@
 import { get, mutate } from '../api.js';
-import { actionButton, h, icon, richText, status } from '../dom.js';
+import { actionButton, h, icon, richText, status, stemMotif } from '../dom.js';
 import { clock, harnessName, isVaultPath, link, listOf, modeName } from '../format.js';
 import { errorText, number, rich, t } from '../i18n.js';
 import { autostart, plugins, targets } from './settings.js';
@@ -141,6 +141,7 @@ export function render(o, _route, app) {
 
   return h('div', { class: 'overview' },
     h('section', { class: 'hero' },
+      stemMotif('hero-motif'),
       h('div', {}, h('h1', { tabindex: '-1' }, rich(`overview.${top.kind}`, { count: top.count })),
         h('p', {}, t(`overview.${top.kind}Text`)), h('p', { class: 'checked' }, t('overview.checked', { time: clock() }))),
       top.action),
