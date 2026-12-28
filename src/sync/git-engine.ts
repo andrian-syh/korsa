@@ -101,6 +101,11 @@ const maybe = async (cwd: string, args: readonly string[]) => {
   const res = await git(cwd, args, { allow: [1, 2, 128] });
   return res.code === 0 ? res.stdout.toString('utf8').trim() : '';
 };
+/** Waits for every command, also after one failed: a Git process that still runs keeps its folder locked on Windows. */
+const allDone = async <T extends readonly unknown[]>(commands: readonly [...T]) => {
+  await Promise.allSettled(commands);
+  return Promise.all(commands);
+};
 const fields = (stdout: Buffer) => stdout.toString('utf8').split('\0').filter(Boolean);
 
 // --- Connection ---
@@ -250,7 +255,7 @@ export async function openForGit(vaultDir: string, config: KorsaVaultConfig): Pr
   if (!fs.existsSync(path.join(dir, '.git'))) return { waiting: [], left: [] };
   const plan = planSync(config.storage);
   const { remote, branch } = config.storage.providers.git;
-  const [index, bases, tracking] = await Promise.all([text(dir, ['rev-parse', '--git-path', 'index']), loadBases(dir), revision(dir, `refs/remotes/${remote}/${branch}`)]);
+  const [index, bases, tracking] = await allDone([text(dir, ['rev-parse', '--git-path', 'index']), loadBases(dir), revision(dir, `refs/remotes/${remote}/${branch}`)]);
   // A fetch moves the remote branch before its files arrive here, so only the commit both sides share tells what this device changed.
   const shared = tracking && (await maybe(dir, ['merge-base', 'HEAD', tracking]));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'korsa-index-'));
@@ -265,7 +270,7 @@ export async function openForGit(vaultDir: string, config: KorsaVaultConfig): Pr
     }
     const list = async (...args: string[]) => fields((await git(dir, args, { env })).stdout).filter((p) => isOwn(plan, p));
     const others = ['ls-files', '--others', '--exclude-standard', '-z'];
-    const [known, untracked, ignored] = await Promise.all([
+    const [known, untracked, ignored] = await allDone([
       shared ? list('diff', '--name-only', '--no-renames', '-z', shared) : list('ls-files', '-z'),
       list(...others),
       list(...others, '--ignored', '--', ...ownRoots(plan)),

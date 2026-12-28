@@ -131,6 +131,8 @@ test('Each provider lists the files that wait, and none after a sync', async (t)
 
   fs.writeFileSync(path.join(a.vaultDir, '.git', 'HEAD'), 'broken');
   assert.deepEqual((await describeFiles(ctx)).waiting, { gdrive: [], git: null });
+  // Windows refuses this while a Git process still runs in the folder.
+  fs.renameSync(a.vaultDir, `${a.vaultDir}-moved`);
 });
 
 test('A file with a conflict is not also listed as waiting', async (t) => {
