@@ -71,7 +71,7 @@ These parts have not been tried in real use yet:
 | Area | Tested so far | Not tried yet |
 | :--- | :--- | :--- |
 | Operating systems | Automated tests on Windows, macOS, and Linux; used by hand on Windows | Daily use on macOS and Linux |
-| Google Drive sync | Against a simulated Drive server, and with two copies of a vault on one computer and a real account | Two computers |
+| Google Drive sync | Against a simulated Drive server, and with a real account and one vault on two Windows computers | The same file changed on two computers at once |
 | Git sync | With two copies of a vault on one computer and a local repository | A hosted server such as GitHub, and two computers |
 | Agent plugins | Manifests checked with the Claude Code and Antigravity CLIs. OpenCode and the Antigravity CLI saved and found memory in live sessions | The Codex plugin in Codex, the Antigravity app and its panel, and whether each agent asks before it changes a rule |
 | Editors without a plugin | The format of the files korsa writes | Cursor and GitHub Copilot reading those files |
